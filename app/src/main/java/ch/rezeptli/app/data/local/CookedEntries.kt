@@ -1,8 +1,8 @@
 package ch.rezeptli.app.data.local
 
 /**
- * Wie die gekochten Gerichte in der Einstellungsdatei stehen: je Gericht eine Zeile
- * "Zeitpunkt|Erkennungszeichen".
+ * Wie die gekochten - und ebenso die zuletzt eingeplanten - Gerichte in der
+ * Einstellungsdatei stehen: je Gericht eine Zeile "Zeitpunkt|Erkennungszeichen".
  *
  * Der Zeitpunkt steht vorn, weil das Zeichen eine Adresse sein kann - und eine Adresse darf
  * jedes Trennzeichen enthalten.
@@ -26,11 +26,24 @@ internal object CookedEntries {
 
     /**
      * Die Zeilen nach einem neuen Vermerk: [keys] gelten als um [at] gekocht (`null` nimmt den
-     * Vermerk zurueck). Ein neuer Vermerk ersetzt den alten, und was lange her ist, faellt weg.
+     * Vermerk zurueck). Ein neuer Vermerk ersetzt den alten, und was laenger als [keepMs] her
+     * ist, faellt weg - ebenso alles ueber die juengsten [limit] Eintraege hinaus.
      */
-    fun updated(lines: Set<String>?, keys: Collection<String>, at: Long?, now: Long): Set<String> {
-        val kept = decode(lines).filter { (key, cookedAt) -> key !in keys && cookedAt >= now - KEEP_MS }
+    fun updated(
+        lines: Set<String>?,
+        keys: Collection<String>,
+        at: Long?,
+        now: Long,
+        keepMs: Long = KEEP_MS,
+        limit: Int = Int.MAX_VALUE,
+    ): Set<String> {
+        val kept = decode(lines).filter { (key, cookedAt) -> key !in keys && cookedAt >= now - keepMs }
         val added = if (at == null) emptyMap() else keys.associateWith { at }
-        return encode(kept + added)
+        val newest = (kept + added)
+            .toList()
+            .sortedByDescending { it.second }
+            .take(limit)
+            .toMap()
+        return encode(newest)
     }
 }

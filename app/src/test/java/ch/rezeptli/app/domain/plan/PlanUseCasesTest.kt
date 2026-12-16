@@ -393,6 +393,55 @@ class PlanUseCasesTest {
     }
 
     @Test
+    fun `wer dreimal neu baut, sieht drei verschiedene Wochen - nicht die erste noch einmal`() = runTest {
+        val planer = planer(profil { it.copy(mealSlots = setOf(MealSlot.ABEND)) })
+        val wochen = mutableListOf<List<String>>()
+
+        repeat(3) {
+            planer.bauen()
+            wochen += titelImPlan()
+        }
+
+        // Fuenfzehn Abendessen aus siebzehn Gerichten (sechzehn aus dem Netz, eines aus der
+        // Sammlung): Es reicht fuer drei Wochen ohne Wiederholung.
+        assertTrue(wochen.all { it.size == 5 }, "Wochen $wochen")
+        assertEquals(15, wochen.flatten().toSet().size, "Wochen $wochen")
+    }
+
+    @Test
+    fun `reicht Neues nicht mehr, kommt das Uebrige zuerst - und die Woche wird trotzdem voll`() = runTest {
+        val planer = planer(profil { it.copy(mealSlots = setOf(MealSlot.ABEND)) })
+        val gesehen = mutableSetOf<String>()
+        repeat(3) {
+            planer.bauen()
+            gesehen += titelImPlan()
+        }
+        val uebrig = mahlzeiten.map { it.first } + eigenes.title - gesehen
+
+        planer.bauen()
+
+        // Nach drei Wochen sind nur noch zwei Gerichte neu: Die kommen sicher, der Rest ist
+        // schon Gezeigtes - aber leer bleibt kein Abend.
+        assertEquals(2, uebrig.size, "Uebrig $uebrig")
+        assertTrue(titelImPlan().containsAll(uebrig), "Uebrig $uebrig, jetzt ${titelImPlan()}")
+        assertEquals(5, titelImPlan().size)
+    }
+
+    @Test
+    fun `was beim Ersetzen kam, gilt beim naechsten Neubau ebenfalls als gezeigt`() = runTest {
+        val planer = planer(profil { it.copy(mealSlots = setOf(MealSlot.ABEND)) })
+        planer.bauen()
+        planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND)
+        val ersatz = planRepository
+            .currentPlan()
+            .first { it.day == Weekday.MONTAG }
+            .let { recipes.getRecipe(it.recipeId) }
+
+        assertNotNull(ersatz)
+        assertTrue(PlanCandidate.keyOf(ersatz!!) in memory.planned())
+    }
+
+    @Test
     fun `ein neuer Plan vergisst Verworfenes, aber nicht, was gekocht wurde`() = runTest {
         val planer = planer()
         planer.bauen()

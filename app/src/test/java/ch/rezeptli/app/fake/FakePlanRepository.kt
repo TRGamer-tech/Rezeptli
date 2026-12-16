@@ -49,10 +49,11 @@ class FakePlanRepository(initial: List<PlanEntry> = emptyList()) : PlanRepositor
     )
 }
 
-/** Merkt sich im Speicher, was beim Tauschen verworfen und was gekocht wurde. */
+/** Merkt sich im Speicher, was beim Tauschen verworfen, was eingeplant und was gekocht wurde. */
 class FakePlanMemory : PlanMemory {
     private val keys = mutableSetOf<String>()
     private val cookedAt = mutableMapOf<String, Long>()
+    private val plannedAt = mutableMapOf<String, Long>()
 
     override suspend fun rejected(): Set<String> = keys.toSet()
 
@@ -68,5 +69,11 @@ class FakePlanMemory : PlanMemory {
 
     override suspend fun noteCooked(keys: Collection<String>, at: Long?) {
         keys.forEach { key -> if (at == null) cookedAt.remove(key) else cookedAt[key] = at }
+    }
+
+    override suspend fun planned(): Map<String, Long> = plannedAt.toMap()
+
+    override suspend fun notePlanned(keys: Collection<String>, at: Long) {
+        keys.forEach { key -> plannedAt[key] = at }
     }
 }

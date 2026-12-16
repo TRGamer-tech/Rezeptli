@@ -15,8 +15,8 @@ import javax.inject.Singleton
 private val Context.planMemoryDataStore: DataStore<Preferences> by preferencesDataStore(name = "plan")
 
 /**
- * Merkt sich als kleine Einstellungsdatei, was in dieser Woche verworfen und was in den
- * letzten Wochen gekocht wurde.
+ * Merkt sich als kleine Einstellungsdatei, was in dieser Woche verworfen, was zuletzt
+ * eingeplant und was in den letzten Wochen gekocht wurde.
  *
  * Es sind hoechstens ein paar Dutzend Adressen und Titel ohne Beziehung zu etwas anderem -
  * dafuer braucht es keine Tabelle. Die gekochten Gerichte stehen bewusst hier und nicht nur
@@ -47,8 +47,31 @@ class PlanMemoryStore @Inject constructor(
         }
     }
 
+    override suspend fun planned(): Map<String, Long> =
+        CookedEntries.decode(runCatching { context.planMemoryDataStore.data.first()[PLANNED] }.getOrNull())
+
+    override suspend fun notePlanned(keys: Collection<String>, at: Long) {
+        context.planMemoryDataStore.edit { stored ->
+            stored[PLANNED] = CookedEntries.updated(
+                lines = stored[PLANNED],
+                keys = keys,
+                at = at,
+                now = System.currentTimeMillis(),
+                keepMs = PLANNED_KEEP_MS,
+                limit = PLANNED_LIMIT,
+            )
+        }
+    }
+
     private companion object {
         val REJECTED = stringSetPreferencesKey("verworfen")
         val COOKED = stringSetPreferencesKey("gekocht")
+        val PLANNED = stringSetPreferencesKey("geplant")
+
+        /** Laenger schaut der Neubau nicht zurueck - siehe GeneratePlanUseCase. */
+        const val PLANNED_KEEP_MS = 21L * 24 * 60 * 60 * 1_000
+
+        /** Wer sehr oft neu baut, soll die Datei trotzdem nicht endlos wachsen lassen. */
+        const val PLANNED_LIMIT = 200
     }
 }

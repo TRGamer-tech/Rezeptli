@@ -52,11 +52,15 @@ interface PlanRepository {
 }
 
 /**
- * Was der Plan sich merkt: verworfene Vorschlaege und was zuletzt gekocht wurde.
+ * Was der Plan sich merkt: verworfene Vorschlaege, was zuletzt vorgeschlagen und was zuletzt
+ * gekocht wurde.
  *
  * Wer eine Mahlzeit tauscht, will dieses Rezept in dieser Woche nicht - also darf es beim
  * naechsten Tausch nicht wiederkommen. Ohne dieses Gedaechtnis drehte sich das Ersetzen im
  * Kreis: Das eben Verworfene war sofort wieder der beste freie Kandidat.
+ *
+ * Dasselbe gilt fuer den ganzen Plan: Wer ihn ein paar Mal neu baut, soll nicht zwischen
+ * denselben zwei Wochen hin und her springen - darum zaehlt nicht nur der Plan von eben.
  *
  * Und was gerade gekocht wurde, soll nicht gleich wieder im Plan stehen - auch dann nicht,
  * wenn das Rezept nur fuer den Plan geholt und inzwischen weggeraeumt wurde.
@@ -74,4 +78,10 @@ interface PlanMemory {
 
     /** Vermerkt die Gerichte [keys] als um [at] gekocht - `null` nimmt den Vermerk zurueck. */
     suspend fun noteCooked(keys: Collection<String>, at: Long?)
+
+    /** Erkennungszeichen der Gerichte, die zuletzt in einem Plan standen ([PlanCandidate.key]), und wann. */
+    suspend fun planned(): Map<String, Long>
+
+    /** Vermerkt die Gerichte [keys] als um [at] in den Plan genommen. */
+    suspend fun notePlanned(keys: Collection<String>, at: Long)
 }
