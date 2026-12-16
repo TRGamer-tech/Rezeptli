@@ -22,7 +22,6 @@ QUELLEN = [
     ("bettybossi", "https://www.bettybossi.ch/sitemap.xml", r"/rezepte/rezept/"),
     ("einfachkochen", "https://www.einfachkochen.de/sitemap.xml", r"/rezepte/"),
     ("ichkoche", "https://www.ichkoche.at/sitemap.xml", r"-rezept-\d+"),
-    ("kochrezepte", "https://www.kochrezepte.at/sitemap.xml", r"-rezept-\d+"),
     ("cuisineaz", "https://www.cuisineaz.com/xml/sitemap.xml", r"/recettes/.*\.aspx"),
     ("ptitchef", "https://www.ptitchef.com/sitemap.xml", r"/recettes/"),
     ("cookaround", "https://www.cookaround.com/sitemap/ricette.xml", r"/ricetta/"),

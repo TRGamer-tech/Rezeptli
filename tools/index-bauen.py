@@ -17,6 +17,7 @@ gepflegt werden muss.
 import gzip
 import io
 import json
+import os
 import random
 import re
 import sys
@@ -162,17 +163,23 @@ def eintraege(quelle: dict) -> list[tuple[str, str, str]]:
     return sorted((adresse, titel, bild) for adresse, (titel, bild) in gesammelt.items())
 
 
-def stapel_bauen(manifest: dict) -> None:
-    """Schreibt eine kleine Auswahl fuer den Wischstapel.
+def stapel_bauen(manifest: dict, tag: str) -> None:
+    """Schreibt eine kleine Auswahl fuer den Wischstapel - jeden Tag eine andere.
 
     Bevorzugt werden Eintraege mit Bild: Eine Karte ohne Foto muss die App sonst
     selbst nachladen, und das dauert pro Karte rund eine Sekunde. Wo eine Quelle
     keine Bilder nennt, kommen Eintraege ohne Bild dazu - lieber eine Karte, die
     ihr Foto nachlaedt, als eine Quelle, die im Stapel gar nicht vorkommt.
 
-    Gezogen wird mit festem Startwert, damit derselbe Index dieselbe Datei ergibt.
+    Aus dieser Auswahl schoepfen Wischstapel und Wochenplan. Frueher wurde mit dem
+    festen Startwert 1 gezogen: Solange sich eine Quelle nicht aenderte, kamen Tag fuer
+    Tag dieselben 400 Rezepte heraus - bei Gutekueche, ichkoche.at und Swissmilk wochenlang
+    dieselben. Der Plan bot so immer wieder dasselbe an, so oft man ihn auch neu baute.
+
+    Jetzt ist [tag] der Startwert, und jede Quelle zieht fuer sich: Ein zweiter Lauf am
+    selben Tag ergibt dieselbe Datei, der naechste Tag eine neue Auswahl. Dass eine Quelle
+    waechst oder ausfaellt, mischt die Auswahl der anderen nicht mehr um.
     """
-    zufall = random.Random(1)
     zeilen: list[str] = []
 
     for kennung in sorted(manifest["quellen"]):
@@ -186,6 +193,7 @@ def stapel_bauen(manifest: dict) -> None:
         mit_bild = [t for t in alle if len(t) >= 3 and t[2]]
         ohne_bild = [t for t in alle if not (len(t) >= 3 and t[2])]
 
+        zufall = random.Random(f"{tag}/{kennung}")
         gewaehlt = zufall.sample(mit_bild, min(STAPEL_JE_QUELLE, len(mit_bild)))
         fehlend = STAPEL_JE_QUELLE - len(gewaehlt)
         if fehlend > 0 and ohne_bild:
@@ -199,13 +207,13 @@ def stapel_bauen(manifest: dict) -> None:
 
         manifest["quellen"][kennung]["imStapel"] = len(gewaehlt)
 
-    zufall.shuffle(zeilen)
+    random.Random(tag).shuffle(zeilen)
     ziel = AUSGABE / "stapel.tsv.gz"
     with gzip.GzipFile(ziel, "wb", mtime=0) as datei:
         datei.write("\n".join(zeilen).encode("utf-8"))
 
-    manifest["stapel"] = {"eintraege": len(zeilen), "groesseBytes": ziel.stat().st_size}
-    print(f"\nStapel: {len(zeilen)} Rezepte, {ziel.stat().st_size // 1024} KB")
+    manifest["stapel"] = {"eintraege": len(zeilen), "groesseBytes": ziel.stat().st_size, "gezogenAm": tag}
+    print(f"\nStapel fuer {tag}: {len(zeilen)} Rezepte, {ziel.stat().st_size // 1024} KB")
 
 
 def main() -> int:
@@ -240,7 +248,10 @@ def main() -> int:
         print(f"  {len(gefunden)} Eintraege ({mit_bild} mit Bild), "
               f"{ziel.stat().st_size // 1024} KB")
 
-    stapel_bauen(manifest)
+    # Der Tag in UTC - so wie der Auftrag laeuft. Wer einen anderen Tag nachbauen will,
+    # gibt ihn als STAPEL_TAG mit.
+    tag = os.environ.get("STAPEL_TAG") or time.strftime("%Y-%m-%d", time.gmtime())
+    stapel_bauen(manifest, tag)
 
     (AUSGABE / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False),
@@ -252,8 +263,10 @@ def main() -> int:
     if fehlgeschlagen:
         print(f"Ohne Eintraege: {', '.join(fehlgeschlagen)}", file=sys.stderr)
 
-    # Ein Ausfall einzelner Quellen darf den Index nicht verhindern - der alte
-    # bleibt dann fuer diese Quelle einfach stehen.
+    # Ein Ausfall einzelner Quellen darf den Index nicht verhindern. Stehen bleibt fuer
+    # diese Quelle aber nichts: Die Seite wird jedes Mal ganz neu hochgeladen, ihre Datei
+    # fehlt dann, und die App geht das Verzeichnis der Quelle selbst durch. Darum schlaegt
+    # die Pruefung danach (index-pruefen.py) Alarm.
     return 0 if manifest["quellen"] else 1
 
 

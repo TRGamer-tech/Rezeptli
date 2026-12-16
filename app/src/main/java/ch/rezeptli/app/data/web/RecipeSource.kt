@@ -143,13 +143,20 @@ object RecipeSourceCatalog {
         sitemapUrls = listOf("https://www.ichkoche.at/sitemap.xml"),
     )
 
+    /**
+     * Seit dem 9. Dezember 2026 weist Kochrezepte.at den Indexdienst ab: Sitemap und sogar
+     * die robots.txt antworten mit 403. Das ist eine Absage an automatisierte Abrufe, und die
+     * wird respektiert - weder der Dienst noch die Handys gehen das Verzeichnis darum noch
+     * durch. Ein einzelnes Rezept laesst sich weiterhin ueber seinen Link holen, so wie man
+     * es im Browser oeffnen wuerde.
+     */
     val KOCHREZEPTE_AT = RecipeSource(
         id = "kochrezepte",
         country = Country.OESTERREICH,
         name = "Kochrezepte.at",
         homeUrl = "https://www.kochrezepte.at",
         urlPattern = Regex("kochrezepte\\.at/[^/]+-rezept-\\d+", RegexOption.IGNORE_CASE),
-        sitemapUrls = listOf("https://www.kochrezepte.at/sitemap.xml"),
+        note = "nur ueber einen Link",
     )
 
     // ------------------------------------------------------------- Frankreich
