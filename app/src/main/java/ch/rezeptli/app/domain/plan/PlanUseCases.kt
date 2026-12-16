@@ -216,11 +216,16 @@ class GeneratePlanUseCase @Inject constructor(
         val lastPlan = planRepository.currentPlan().mapNotNullTo(mutableSetOf()) { entry ->
             recipeRepository.getRecipe(entry.recipeId)?.let(PlanCandidate::keyOf)
         }
+        // Und nicht nur der Plan von eben: Mit ihm allein sprang der Neubau zwischen zwei
+        // Wochen hin und her - die zweite brachte Neues, die dritte wieder die erste.
+        val shownBefore = lastPlan +
+            memory.planned().filterValues { it >= now - SHOWN_WINDOW_MS }.keys +
+            memory.rejected()
         val draft = generator.generate(
             candidates = candidates,
             profile = profile,
             cooked = RecentlyCooked(memory.cooked(), now),
-            lastPlan = lastPlan,
+            lastPlan = shownBefore,
         )
         if (draft.isIncomplete) return PlanOutcome.Failed(PlanFailure.NOTHING_FITS)
 
@@ -228,7 +233,13 @@ class GeneratePlanUseCase @Inject constructor(
         // Eine neue Woche: Was in der alten verworfen wurde, darf wieder vorgeschlagen werden.
         memory.clearRejected()
         persister.save(draft, keep = false)
+        memory.notePlanned(draft.meals.map { it.candidate.key }, now)
         return PlanOutcome.Built(draft)
+    }
+
+    private companion object {
+        /** So lange kommt ein vorgeschlagenes Gericht erst wieder, wenn Neues nicht reicht. */
+        const val SHOWN_WINDOW_MS = 21L * 24 * 60 * 60 * 1_000
     }
 }
 
@@ -300,7 +311,9 @@ class ReplaceMealUseCase @Inject constructor(
         if (replaced === draft) return false
 
         memory.reject(current.candidate.key)
-        persister.saveReplacement(replaced.meals.first { it.place == place }, replaced.basket)
+        val replacement = replaced.meals.first { it.place == place }
+        persister.saveReplacement(replacement, replaced.basket)
+        memory.notePlanned(listOf(replacement.candidate.key), now)
         return true
     }
 

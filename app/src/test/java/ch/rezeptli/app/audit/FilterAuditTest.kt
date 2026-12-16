@@ -18,6 +18,7 @@ import ch.rezeptli.app.domain.plan.RecipeClassifier
 import ch.rezeptli.app.domain.plan.RecipeTraits
 import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.LanguageRegion
+import ch.rezeptli.app.domain.timer.MonotonicClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -67,7 +68,8 @@ class FilterAuditTest {
                     .connectTimeout(15, TimeUnit.SECONDS)
                     .readTimeout(20, TimeUnit.SECONDS)
                     .build()
-                val entries = PrebuiltIndexClient(client, Dispatchers.IO).deckSample()
+                val uhr = MonotonicClock { System.nanoTime() / 1_000_000 }
+                val entries = PrebuiltIndexClient(client, Dispatchers.IO, uhr).deckSample()
                 assertTrue(entries != null, "Das Verzeichnis war nicht zu erreichen")
                 val web: PageFetcher = RecipeWebClient(client, RobotsParser(), Dispatchers.IO)
                 val deutsch = RecipeSourceCatalog.SEARCHABLE.filter { it.country.region == LanguageRegion.DEUTSCH }
