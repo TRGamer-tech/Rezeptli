@@ -39,10 +39,11 @@ internal object CookedEntries {
     ): Set<String> {
         val kept = decode(lines).filter { (key, cookedAt) -> key !in keys && cookedAt >= now - keepMs }
         val added = if (at == null) emptyMap() else keys.associateWith { at }
-        val newest = (kept + added).entries
-            .sortedByDescending { it.value }
+        val newest = (kept + added)
+            .toList()
+            .sortedByDescending { it.second }
             .take(limit)
-            .associate { it.key to it.value }
+            .toMap()
         return encode(newest)
     }
 }
