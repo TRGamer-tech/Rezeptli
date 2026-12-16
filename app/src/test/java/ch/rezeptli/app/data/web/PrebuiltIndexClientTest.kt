@@ -1,6 +1,7 @@
 package ch.rezeptli.app.data.web
 
 import ch.rezeptli.app.domain.timer.MonotonicClock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
@@ -19,6 +20,7 @@ import java.util.zip.GZIPOutputStream
  * Die Stapeldatei wird zwischengespeichert - aber nicht fuer immer: Sie wird jeden Tag neu
  * gezogen, und ein Handy laesst die App gern tagelang im Hintergrund leben.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PrebuiltIndexClientTest {
     private val stunde = 60L * 60 * 1_000
     private var jetzt = 0L
