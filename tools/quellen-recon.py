@@ -39,6 +39,7 @@ SITES = [
     ("CH", "https://bettyskuechenschaetze.ch", True),
     ("CH", "https://lemenu.ch", True),
     # --- Schweiz (neu) ---
+    ("CH", "https://rezepte.lidl.ch", False),
     ("CH", "https://www.annemariewildeisen.ch", False),
     ("CH", "https://www.saisonkueche.ch", False),
     # --- Deutschland ---
@@ -210,6 +211,75 @@ def check_terms(base):
     return None, []
 
 
+def details(site, robots, sitemaps):
+    """Mehr als die Uebersicht - fuer die eine Quelle, die gerade aufgenommen werden soll.
+
+    Die ganze robots.txt, jedes Verzeichnis mit Groesse, Beispielen und Bildangaben und
+    die Felder einer Rezeptseite: Daraus entstehen Adressmuster und Katalogeintrag.
+    """
+    print("  --- robots.txt ---")
+    for line in robots.splitlines()[:80]:
+        print(f"  | {line}")
+    print("  --- Verzeichnisse ---")
+    for sitemap in (sitemaps or [site + "/sitemap.xml"])[:6]:
+        try:
+            xml, final = get(sitemap)
+        except Exception as exc:
+            print(f"  {sitemap}: {str(exc)[:80]}")
+            continue
+        locations = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", xml)
+        index = "<sitemapindex" in xml
+        print(f"  {final}: {'Index mit' if index else ''} {len(locations)} Eintraege")
+        for loc in locations[:4] + locations[-2:]:
+            print(f"    {loc}")
+        children = locations if index else []
+        for child in children[:12]:
+            time.sleep(1)
+            try:
+                inner, _ = get(child)
+            except Exception as exc:
+                print(f"    {child}: {str(exc)[:80]}")
+                continue
+            urls = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", inner)
+            images = inner.count("<image:loc>")
+            print(f"    {child}: {len(urls)} Adressen, {images} Bilder")
+            for url in urls[:3]:
+                print(f"      {url}")
+
+
+def recipe_fields(url):
+    """Was die App aus einer Rezeptseite lesen wuerde."""
+    html, final = get(url)
+    print(f"  --- Rezeptseite {final} ---")
+    recipe = None
+    for block in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", html, re.S):
+        try:
+            recipe = recipe or find_recipe(json.loads(block))
+        except Exception:
+            continue
+    if not recipe:
+        print("    kein Recipe in JSON-LD")
+        micro = html.count('itemprop="recipeIngredient"')
+        print(f"    Microdata-Zutaten: {micro}")
+        return
+    for key in ("name", "image", "recipeYield", "totalTime", "prepTime", "cookTime",
+                "recipeCategory", "recipeCuisine", "keywords", "inLanguage"):
+        value = recipe.get(key)
+        if value:
+            print(f"    {key}: {json.dumps(value, ensure_ascii=False)[:160]}")
+    ingredients = recipe.get("recipeIngredient") or []
+    print(f"    recipeIngredient: {len(ingredients)}")
+    for line in ingredients[:6]:
+        print(f"      {line}")
+    instructions = recipe.get("recipeInstructions")
+    if isinstance(instructions, list):
+        print(f"    recipeInstructions: {len(instructions)} Schritte")
+        first = instructions[0]
+        print(f"      {json.dumps(first, ensure_ascii=False)[:200]}")
+    else:
+        print(f"    recipeInstructions: {json.dumps(instructions, ensure_ascii=False)[:200]}")
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None
     for country, site, existing in SITES:
@@ -237,11 +307,21 @@ def main():
         if "/" in disallows:
             print("    ACHTUNG: Disallow: / fuer alle - Quelle scheidet aus")
 
+        if only:
+            details(site, robots, sitemaps)
+
         sitemap, total, hits = recipe_urls_from_sitemaps(sitemaps)
         if hits:
             print(f"  Verzeichnis: {sitemap}")
             print(f"    {total} URLs, davon {len(hits)} mit Rezeptbezug")
             print(f"    Beispiel: {hits[len(hits) // 2]}")
+            if only:
+                for url in (hits[0], hits[len(hits) // 2], hits[-1]):
+                    time.sleep(1)
+                    try:
+                        recipe_fields(url)
+                    except Exception as exc:
+                        print(f"  Rezeptseite {url} FEHLER: {str(exc)[:80]}")
         else:
             print("  Verzeichnis: keine Rezept-URLs ueber Sitemap gefunden")
 
@@ -271,6 +351,11 @@ def main():
                 print(f"  Rezeptseite FEHLER: {str(exc)[:80]}")
 
         url, term_hits = check_terms(site)
+        if not url and only:
+            # Rezeptportale grosser Haendler haben selten eigene Bedingungen - die stehen
+            # dann auf der Hauptseite.
+            haupt = "https://www." + ".".join(urllib.parse.urlsplit(site).hostname.split(".")[-2:])
+            url, term_hits = check_terms(haupt)
         if url:
             print(f"  Nutzungsbedingungen: {url}")
             if term_hits:
