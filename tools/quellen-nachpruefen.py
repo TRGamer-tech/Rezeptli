@@ -34,6 +34,7 @@ QUELLEN = [
     ("swissmilk", "https://www.swissmilk.ch/de/sitemap.xml", r"swissmilk\.ch/de/rezepte-kochideen/rezepte/"),
     ("bettybossi", "https://www.bettybossi.ch/sitemap.xml", r"bettybossi\.ch/de/Rezept/"),
     ("migusto", "https://migusto.migros.ch/de/sitemap.xml", r"migusto\.migros\.ch/de/rezepte/"),
+    ("lidl", "https://rezepte.lidl.ch/sitemap.xml", r"rezepte\.lidl\.ch/rezepte/[^/?#]+"),
 ]
 
 

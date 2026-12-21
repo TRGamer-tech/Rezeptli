@@ -90,6 +90,26 @@ object RecipeSourceCatalog {
     )
 
     /**
+     * Die Rezeptseite von Lidl Schweiz. Analysiert am 21. Dezember 2026: Die robots.txt
+     * sperrt nur /snap-and-cook/, ohne Crawl-delay; das Verzeichnis nennt rund tausend
+     * Rezepte unter /rezepte/ (daneben Zutaten-Seiten unter /recipe-components/, die das
+     * Muster bewusst auslaesst). Jede Rezeptseite liefert ein vollstaendiges JSON-LD
+     * `Recipe` mit Zutaten, Schritten, Portionen und Bild.
+     *
+     * Es gibt dieselben Rezepte auch auf Franzoesisch (recettes.lidl.ch) und Italienisch
+     * (ricette.lidl.ch). Aufgenommen ist nur die deutsche Seite - eine Schweizer Quelle
+     * gilt hier als deutschsprachig, wie Betty Bossi, Swissmilk und Migusto auch.
+     */
+    val LIDL = RecipeSource(
+        id = "lidl",
+        country = Country.SCHWEIZ,
+        name = "Lidl",
+        homeUrl = "https://rezepte.lidl.ch",
+        urlPattern = Regex("rezepte\\.lidl\\.ch/rezepte/[^/?#]+", RegexOption.IGNORE_CASE),
+        sitemapUrls = listOf("https://rezepte.lidl.ch/sitemap.xml"),
+    )
+
+    /**
      * Fooby untersagt in der robots.txt das Abfragen der eigenen Suche und verlangt
      * 10 Sekunden Abstand zwischen Anfragen. Ein Verzeichnis mit Rezeptlinks liess sich
      * nicht finden, deshalb hier nur Import ueber einen konkreten Link.
@@ -196,6 +216,7 @@ object RecipeSourceCatalog {
         GUTEKUECHE,
         MIGUSTO,
         BETTYS_KUECHENSCHAETZE,
+        LIDL,
         FOOBY,
         CHEFKOCH,
         EINFACH_KOCHEN,

@@ -297,6 +297,58 @@ class StructuredRecipeExtractorTest {
         assertEquals(listOf("Schwammerl putzen und mit der Zwiebel anbraten."), recipe?.instructionSteps)
     }
 
+    /**
+     * So liefert rezepte.lidl.ch aus (Analyse vom 21. Dezember 2026): das Rezept in einem
+     * `@graph` neben der Brotkrumenleiste, mehrere Bildformate als Liste, Portionen als
+     * Text und jeder Schritt mit einem Zeilenumbruch am Ende.
+     */
+    @Test
+    fun `liest ein Rezept von Lidl - Graph, Bildliste und Schritte mit Zeilenumbruch`() {
+        val seite = page(
+            """
+            {"@context":"https://schema.org","@graph":[
+              {"@type":"Recipe","@id":"https://rezepte.lidl.ch/rezepte/ofengegarter-hokkaido-kuerbis",
+               "name":"Ofengegarter Hokkaido-Kürbis in Pistazienmarinade",
+               "image":["https://cdn.recipes.lidl/images-v2/recipes/de-CH/d39a/1x1_kuerbis.jpg",
+                        "https://cdn.recipes.lidl/images-v2/recipes/de-CH/d39a/16x9_kuerbis.jpg"],
+               "author":{"@type":"Organization","name":"Lidl","url":"https://rezepte.lidl.ch"},
+               "cookTime":"PT45M","totalTime":"PT45M","recipeYield":"4 Personen",
+               "recipeCategory":"Hauptgang","keywords":"Obst & Gemüse, Vegetarisch",
+               "nutrition":{"@type":"NutritionInformation"},
+               "recipeIngredient":["1 Hokkaido-Kürbis","2 EL Olivenöl","0.5 TL Pfeffer","1 Prise Salz"],
+               "recipeInstructions":[
+                 {"@type":"HowToStep","position":1,"text":"Den Backofen auf 190 °C Ober-/Unterhitze vorheizen.\n"},
+                 {"@type":"HowToStep","position":2,"text":"Hokkaido waschen, entkernen und in Spalten schneiden.\n"}
+               ]},
+              {"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Rezepte"}]}
+            ]}
+            """,
+        )
+
+        val rezept = extractor.extract(
+            seite,
+            "https://rezepte.lidl.ch/rezepte/ofengegarter-hokkaido-kuerbis",
+            "Lidl",
+        )
+
+        requireNotNull(rezept)
+        assertEquals("Ofengegarter Hokkaido-Kürbis in Pistazienmarinade", rezept.title)
+        assertEquals(
+            listOf("1 Hokkaido-Kürbis", "2 EL Olivenöl", "0.5 TL Pfeffer", "1 Prise Salz"),
+            rezept.ingredientLines,
+        )
+        assertEquals(
+            listOf(
+                "Den Backofen auf 190 °C Ober-/Unterhitze vorheizen.",
+                "Hokkaido waschen, entkernen und in Spalten schneiden.",
+            ),
+            rezept.instructionSteps,
+        )
+        assertEquals("https://cdn.recipes.lidl/images-v2/recipes/de-CH/d39a/1x1_kuerbis.jpg", rezept.imageUrl)
+        assertEquals(45, rezept.totalMinutes)
+        assertNotNull(rezept.servings)
+    }
+
     @Nested
     @DisplayName("Bildadressen")
     inner class Bildadressen {

@@ -22,7 +22,7 @@ Ausgewertet wird, was die Seiten für Suchmaschinen ohnehin mitliefern: schema.o
 JSON-LD oder Microdata. Drei Strategien greifen nacheinander:
 
 1. **JSON-LD `Recipe`** – der Normalfall (Betty Bossi, Gutekueche, Migusto, Bettys
-   Küchenschätze).
+   Küchenschätze, später auch Lidl).
 2. **JSON-LD `HowTo` plus Microdata-Zutaten** – so liefert Swissmilk aus: Titel,
    Gesamtzeit und Schritte stehen im `HowTo`, die Zutaten als `itemprop="recipeIngredient"`
    im HTML.
