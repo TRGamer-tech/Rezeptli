@@ -32,8 +32,9 @@ QUELLEN = [
     ("ichkoche", "https://www.ichkoche.at/sitemap.xml", r"ichkoche\.at/.+-rezept-\d+"),
     ("cookaround", "https://www.cookaround.com/sitemap/ricette.xml", r"cookaround\.com/ricetta/"),
     ("swissmilk", "https://www.swissmilk.ch/de/sitemap.xml", r"swissmilk\.ch/de/rezepte-kochideen/rezepte/"),
-    ("bettybossi", "https://www.bettybossi.ch/sitemap.xml", r"bettybossi\.ch/de/Rezept/"),
+    ("bettybossi", "https://www.bettybossi.ch/sitemap.xml", r"bettybossi\.ch/de/rezepte/rezept/"),
     ("migusto", "https://migusto.migros.ch/de/sitemap.xml", r"migusto\.migros\.ch/de/rezepte/"),
+    ("lidl", "https://rezepte.lidl.ch/sitemap.xml", r"rezepte\.lidl\.ch/rezepte/[^/?#]+"),
 ]
 
 
@@ -70,7 +71,8 @@ def robots_erlaubt(url: str) -> str:
 def erste_adresse_in_kindern(kinder: list[str], muster: str, tiefe: int = 0) -> str | None:
     if tiefe > 2:
         return None
-    for kind in kinder[:6]:
+    # Betty Bossi allein hat sechzehn davon.
+    for kind in kinder[:20]:
         xml = hole(kind).decode("utf-8", "replace")
         adressen = LOC.findall(xml)
 
