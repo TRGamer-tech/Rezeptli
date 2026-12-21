@@ -40,6 +40,8 @@ SITES = [
     ("CH", "https://lemenu.ch", True),
     # --- Schweiz (neu) ---
     ("CH", "https://rezepte.lidl.ch", False),
+    ("CH", "https://recettes.lidl.ch", False),
+    ("CH", "https://ricette.lidl.ch", False),
     ("CH", "https://www.annemariewildeisen.ch", False),
     ("CH", "https://www.saisonkueche.ch", False),
     # --- Deutschland ---
@@ -229,9 +231,22 @@ def details(site, robots, sitemaps):
             continue
         locations = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", xml)
         index = "<sitemapindex" in xml
-        print(f"  {final}: {'Index mit' if index else ''} {len(locations)} Eintraege")
+        images = xml.count("<image:loc>")
+        print(f"  {final}: {'Index mit' if index else ''} {len(locations)} Eintraege, {images} Bilder")
         for loc in locations[:4] + locations[-2:]:
             print(f"    {loc}")
+        if not index:
+            # Wie sich die Adressen auf Rubriken verteilen - daraus entsteht das Adressmuster.
+            rubriken = {}
+            for loc in locations:
+                teile = [t for t in urllib.parse.urlsplit(loc).path.split("/") if t]
+                schluessel = f"/{teile[0]}/ ({len(teile)} Teile)" if teile else "/"
+                rubriken[schluessel] = rubriken.get(schluessel, 0) + 1
+            for schluessel, anzahl in sorted(rubriken.items(), key=lambda e: -e[1])[:12]:
+                print(f"    {anzahl:6d}  {schluessel}")
+            lastmods = re.findall(r"<lastmod>\s*([^<\s]+)\s*</lastmod>", xml)
+            if lastmods:
+                print(f"    lastmod: {min(lastmods)} bis {max(lastmods)}")
         children = locations if index else []
         for child in children[:12]:
             time.sleep(1)
@@ -257,6 +272,16 @@ def recipe_fields(url):
             recipe = recipe or find_recipe(json.loads(block))
         except Exception:
             continue
+    kinds = set()
+    for block in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", html, re.S):
+        try:
+            types_in(json.loads(block), kinds)
+        except Exception:
+            continue
+    titel = re.search(r"<title>(.*?)</title>", html, re.S)
+    print(f"    {len(html)} Zeichen, Titel: {titel.group(1).strip()[:90] if titel else '-'}")
+    print(f"    JSON-LD-Typen: {sorted(kinds) or 'keine'} | "
+          f"__NEXT_DATA__: {'__NEXT_DATA__' in html} | __NUXT__: {'__NUXT__' in html}")
     if not recipe:
         print("    kein Recipe in JSON-LD")
         micro = html.count('itemprop="recipeIngredient"')
@@ -316,7 +341,16 @@ def main():
             print(f"    {total} URLs, davon {len(hits)} mit Rezeptbezug")
             print(f"    Beispiel: {hits[len(hits) // 2]}")
             if only:
-                for url in (hits[0], hits[len(hits) // 2], hits[-1]):
+                # Rezeptseiten sind meist die haeufigste Rubrik mit Unterseiten - nicht die
+                # Uebersichten, die "rezept" bloss im Hostnamen tragen.
+                tief = [h for h in hits if len([t for t in urllib.parse.urlsplit(h).path.split("/") if t]) >= 2]
+                rubrik = {}
+                for h in tief:
+                    erste = urllib.parse.urlsplit(h).path.split("/")[1]
+                    rubrik[erste] = rubrik.get(erste, 0) + 1
+                haeufigste = max(rubrik, key=rubrik.get) if rubrik else None
+                proben = [h for h in tief if urllib.parse.urlsplit(h).path.split("/")[1] == haeufigste] or hits
+                for url in (proben[0], proben[len(proben) // 3], proben[2 * len(proben) // 3], proben[-1]):
                     time.sleep(1)
                     try:
                         recipe_fields(url)
