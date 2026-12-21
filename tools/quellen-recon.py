@@ -305,8 +305,32 @@ def recipe_fields(url):
         print(f"    recipeInstructions: {json.dumps(instructions, ensure_ascii=False)[:200]}")
 
 
+def page_anatomy(url):
+    """Wie eine Seite ohne strukturierte Daten aufgebaut ist - Grundlage fuer einen eigenen Leser."""
+    html, _ = get(url)
+    print(f"  --- Aufbau {url} ---")
+    for kind, body in re.findall(r"<script([^>]*)>(.*?)</script>", html, re.S):
+        art = re.search(r'type="([^"]+)"', kind)
+        kennung = re.search(r'id="([^"]+)"', kind)
+        if len(body) > 200:
+            print(f"    <script {art.group(1) if art else '-'} {kennung.group(1) if kennung else ''}> "
+                  f"{len(body)} Zeichen: {body.strip()[:160]!r}")
+    for meta in re.findall(r'<meta[^>]+property="og:[^"]+"[^>]*>', html)[:6]:
+        print(f"    {meta[:200]}")
+    for wort in ("Zutaten", "Zubereitung", "Portionen", "Personen", "Minuten", "itemprop", "ingredient"):
+        stelle = html.find(wort)
+        if stelle >= 0:
+            schnipsel = re.sub(r"\s+", " ", html[max(0, stelle - 250):stelle + 450])
+            print(f"    [{wort}] {schnipsel!r}")
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None
+    if only and only.startswith("http"):
+        # Eine einzelne Seite: was die App daraus lesen wuerde, und wie sie gebaut ist.
+        recipe_fields(only)
+        page_anatomy(only)
+        return
     for country, site, existing in SITES:
         if only and only not in site:
             continue
