@@ -22,7 +22,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "1.1.0"
+        versionName = "1.2.0"
 
         // Adresse des Pairing-Dienstes. Nur der Mehrspieler-Modus nutzt sie;
         // alles andere in der App kommt ohne Server aus.

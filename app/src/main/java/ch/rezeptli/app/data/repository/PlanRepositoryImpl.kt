@@ -62,6 +62,8 @@ class PlanRepositoryImpl @Inject constructor(
         cost = cost,
         label = MealLabel.entries.firstOrNull { it.name == label } ?: MealLabel.ALLTAG,
         cookedAt = cookedAt,
+        isSaved = inCollection,
+        cookCount = cookCount,
     )
 
     private companion object {

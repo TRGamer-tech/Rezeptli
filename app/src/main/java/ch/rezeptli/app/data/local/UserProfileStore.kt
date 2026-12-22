@@ -18,6 +18,7 @@ import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.Intolerance
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -74,6 +75,7 @@ class UserProfileStore @Inject constructor(
             updated.weeklyBudget?.let { preferences[WEEKLY_BUDGET] = it } ?: preferences.remove(WEEKLY_BUDGET)
             preferences[MOODS] = updated.moods.mapTo(mutableSetOf()) { it.name }
             preferences[APPLIANCES] = updated.appliances.mapTo(mutableSetOf()) { it.name }
+            preferences[RECIPE_CHOICE] = updated.recipeChoice.name
             preferences[ONBOARDING_DONE] = updated.onboardingCompleted
         }
     }
@@ -97,6 +99,7 @@ class UserProfileStore @Inject constructor(
         weeklyBudget = this[WEEKLY_BUDGET],
         moods = this[MOODS].orEmpty().mapNotNullTo(linkedSetOf(), Mood::fromName),
         appliances = this[APPLIANCES].orEmpty().mapNotNullTo(linkedSetOf(), Appliance::fromName),
+        recipeChoice = RecipeChoice.fromName(this[RECIPE_CHOICE]) ?: RecipeChoice.GEMISCHT,
         onboardingCompleted = this[ONBOARDING_DONE] ?: false,
     )
 
@@ -135,6 +138,7 @@ class UserProfileStore @Inject constructor(
         val WEEKLY_BUDGET = intPreferencesKey("wochenbudget")
         val MOODS = stringSetPreferencesKey("stimmungen")
         val APPLIANCES = stringSetPreferencesKey("geraete")
+        val RECIPE_CHOICE = stringPreferencesKey("plan_auswahl")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_erledigt")
     }
 }

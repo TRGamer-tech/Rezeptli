@@ -92,6 +92,9 @@ fun PreferencesRoute(
             }
 
             GroupTitle(R.string.vorlieben_gruppe_planung)
+            SectionCard(title = stringResource(R.string.auswahl_frage), index = 6) {
+                RecipeChoicePicker(selected = profile.recipeChoice, onSelect = viewModel::onRecipeChoice)
+            }
             SectionCard(title = stringResource(R.string.setup_personen_titel), index = 6) {
                 Hint(R.string.setup_personen_text)
                 PersonStepper(persons = profile.persons, onChange = viewModel::onPersonsChange)

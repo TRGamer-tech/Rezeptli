@@ -99,6 +99,8 @@ fun rememberSwipeCardStackState(): SwipeCardStackState = remember { SwipeCardSta
  * Mit [onInfo] laesst sich die oberste Karte antippen: Dann zeigt der Aufrufer, woher das
  * Rezept kommt und was hineingehoert. Ein kleines Info-Zeichen in der Ecke verraet, dass
  * das geht.
+ *
+ * [badge] setzt ein Etikett auf eine Karte, etwa "Gespeichert" im gemischten Stapel.
  */
 @Composable
 fun SwipeCardStack(
@@ -107,6 +109,7 @@ fun SwipeCardStack(
     modifier: Modifier = Modifier,
     state: SwipeCardStackState = rememberSwipeCardStackState(),
     onInfo: ((RecipeSummary) -> Unit)? = null,
+    badge: @Composable (RecipeSummary) -> String? = { null },
 ) {
     // Nur die obersten Karten zeichnen. Wer den ganzen Stapel hereingibt, bekam
     // sonst jede Karte gezeichnet - bei dreissig Karten ein Faecher aus dreissig
@@ -124,12 +127,13 @@ fun SwipeCardStack(
                 if (indexFromTop == 0) {
                     TopSwipeCard(
                         card = card,
+                        badge = badge(card),
                         state = state,
                         onSwiped = { liked -> onSwiped(card, liked) },
                         onInfo = onInfo?.let { zeigen -> { zeigen(card) } },
                     )
                 } else {
-                    BackgroundCard(card = card, indexFromTop = indexFromTop)
+                    BackgroundCard(card = card, badge = badge(card), indexFromTop = indexFromTop)
                 }
             }
         }
@@ -142,6 +146,7 @@ private fun TopSwipeCard(
     state: SwipeCardStackState,
     onSwiped: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    badge: String? = null,
     onInfo: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -259,6 +264,7 @@ private fun TopSwipeCard(
                 )
             },
         decisionProgress = progress,
+        badge = badge,
         showsInfo = onInfo != null,
     )
 }
@@ -273,6 +279,7 @@ private fun returnSpec(motion: MotionScheme): FiniteAnimationSpec<Float> = if (m
 @Composable
 private fun BackgroundCard(
     card: RecipeSummary,
+    badge: String?,
     indexFromTop: Int,
     modifier: Modifier = Modifier,
 ) {
@@ -290,6 +297,7 @@ private fun BackgroundCard(
     )
     SwipeCardContent(
         card = card,
+        badge = badge,
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -308,6 +316,7 @@ private fun SwipeCardContent(
     card: RecipeSummary,
     decisionProgress: Float,
     modifier: Modifier = Modifier,
+    badge: String? = null,
     isInteractive: Boolean = true,
     showsInfo: Boolean = false,
 ) {
@@ -365,11 +374,12 @@ private fun SwipeCardContent(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (card.prepTimeMinutes != null || card.tags.isNotEmpty()) {
+            if (badge != null || card.prepTimeMinutes != null || card.tags.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    badge?.let { PhotoTag(text = it) }
                     card.prepTimeMinutes?.let { minutes ->
                         PhotoTag(text = stringResource(R.string.recipe_prep_time, minutes), withClock = true)
                     }

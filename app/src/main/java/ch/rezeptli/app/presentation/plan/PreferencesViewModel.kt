@@ -12,6 +12,7 @@ import ch.rezeptli.app.domain.profile.Intolerance
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
 import ch.rezeptli.app.domain.profile.ProfileEdits
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -86,6 +87,8 @@ class PreferencesViewModel @Inject constructor(
     fun onDayToggle(day: Weekday) = edit { ProfileEdits.toggleDay(it, day) }
 
     fun onSlotToggle(slot: MealSlot) = edit { ProfileEdits.toggleSlot(it, slot) }
+
+    fun onRecipeChoice(choice: RecipeChoice) = edit { ProfileEdits.recipeChoice(it, choice) }
 
     fun onBudgetChange(value: Int) = edit { ProfileEdits.budget(it, value) }
 

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
@@ -48,6 +50,7 @@ import ch.rezeptli.app.domain.plan.MealLabel
 import ch.rezeptli.app.domain.plan.PlanEntry
 import ch.rezeptli.app.domain.profile.Currency
 import ch.rezeptli.app.domain.profile.MealSlot
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.presentation.common.ObserveAsEvents
 import ch.rezeptli.app.presentation.common.components.BouncyButton
@@ -88,6 +91,8 @@ fun PlanRoute(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             PlanEvent.NoAlternative -> scope.launch { snackbarHostState.showSnackbar(noAlternative) }
+
+            PlanEvent.Build -> onBuildPlan()
         }
     }
 
@@ -96,10 +101,11 @@ fun PlanRoute(
         snackbarHostState = snackbarHostState,
         onOpenRecipe = onOpenRecipe,
         onOpenShoppingList = onOpenShoppingList,
-        onBuildPlan = onBuildPlan,
         onReplace = viewModel::onReplace,
-        onRebuildRequest = viewModel::onRebuildRequest,
-        onRebuildDismiss = viewModel::onRebuildDismiss,
+        onBuildRequest = viewModel::onBuildRequest,
+        onChoiceSelect = viewModel::onChoiceSelect,
+        onBuildConfirm = viewModel::onBuildConfirm,
+        onBuildDismiss = viewModel::onBuildDismiss,
     )
 }
 
@@ -109,10 +115,11 @@ fun PlanScreen(
     snackbarHostState: SnackbarHostState,
     onOpenRecipe: (Long) -> Unit,
     onOpenShoppingList: () -> Unit,
-    onBuildPlan: () -> Unit,
     onReplace: (Weekday, MealSlot) -> Unit,
-    onRebuildRequest: () -> Unit,
-    onRebuildDismiss: () -> Unit,
+    onBuildRequest: () -> Unit,
+    onChoiceSelect: (RecipeChoice) -> Unit,
+    onBuildConfirm: () -> Unit,
+    onBuildDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val eintritt = rememberEntranceState()
@@ -123,7 +130,7 @@ fun PlanScreen(
         when {
             uiState.isLoading -> RezeptliLoader(modifier = Modifier.padding(padding))
 
-            !uiState.hasPlan -> EmptyPlan(onBuildPlan, Modifier.padding(padding))
+            !uiState.hasPlan -> EmptyPlan(onBuildRequest, Modifier.padding(padding))
 
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
@@ -188,7 +195,7 @@ fun PlanScreen(
                 }
                 item(key = "neu") {
                     BouncyOutlinedButton(
-                        onClick = onRebuildRequest,
+                        onClick = onBuildRequest,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp),
@@ -198,22 +205,66 @@ fun PlanScreen(
         }
     }
 
-    if (uiState.showRebuildDialog) {
-        AlertDialog(
-            onDismissRequest = onRebuildDismiss,
-            title = { Text(stringResource(R.string.plan_neu_bauen_titel)) },
-            text = { Text(stringResource(R.string.plan_neu_bauen_text)) },
-            confirmButton = {
-                BouncyTextButton(onClick = {
-                    onRebuildDismiss()
-                    onBuildPlan()
-                }) { Text(stringResource(R.string.plan_neu_bauen_bestaetigen)) }
-            },
-            dismissButton = {
-                BouncyTextButton(onClick = onRebuildDismiss) { Text(stringResource(R.string.action_cancel)) }
-            },
+    uiState.buildQuestion?.let { question ->
+        BuildDialog(
+            question = question,
+            onSelect = onChoiceSelect,
+            onConfirm = onBuildConfirm,
+            onDismiss = onBuildDismiss,
         )
     }
+}
+
+/**
+ * Woraus soll die Woche entstehen?
+ *
+ * Die Frage steht im selben Fenster wie die Rueckfrage "neu bauen?", die es ohnehin gab: ein
+ * Tipp mehr hoechstens, und keiner, wenn die letzte Auswahl noch stimmt.
+ */
+@Composable
+private fun BuildDialog(
+    question: BuildQuestion,
+    onSelect: (RecipeChoice) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (question.replacesPlan) R.string.plan_neu_bauen_titel else R.string.plan_bauen_titel,
+                ),
+            )
+        },
+        text = {
+            // Auf kleinen Telefonen oder mit grosser Schrift rollt der Inhalt, die Knoepfe bleiben.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (question.replacesPlan) Text(stringResource(R.string.plan_neu_bauen_text))
+                Text(
+                    text = stringResource(R.string.auswahl_frage),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                RecipeChoicePicker(selected = question.selected, onSelect = onSelect, offer = question.offer)
+            }
+        },
+        confirmButton = {
+            BouncyTextButton(onClick = onConfirm) {
+                Text(
+                    stringResource(
+                        if (question.replacesPlan) R.string.plan_neu_bauen_bestaetigen else R.string.plan_leer_aktion,
+                    ),
+                )
+            }
+        },
+        dismissButton = {
+            BouncyTextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 /** Noch kein Plan: der Topf brodelt und wartet auf die erste Woche. */
@@ -541,17 +592,28 @@ private fun MealCard(
                     style = RezeptliTheme.amountStyle,
                 )
             }
+            val portionen = if (meal.servings == 1) {
+                stringResource(R.string.plan_karte_portion)
+            } else {
+                stringResource(R.string.plan_karte_portionen, meal.servings)
+            }
             Text(
-                text = if (meal.servings == 1) {
-                    stringResource(R.string.plan_karte_portion)
-                } else {
-                    stringResource(R.string.plan_karte_portionen, meal.servings)
-                },
+                // Woher das Gericht kommt: Wer "meine Rezepte" gewaehlt hat und zu wenige hat,
+                // sieht hier, womit aufgefuellt wurde.
+                text = portionen + " · " + meal.originLabel(),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+}
+
+/** "Neu", "Gespeichert" oder wie oft es schon auf dem Tisch stand. */
+@Composable
+private fun PlanEntry.originLabel(): String = when {
+    cookCount > 0 -> stringResource(R.string.herkunft_gekocht, cookCount)
+    isSaved -> stringResource(R.string.herkunft_gespeichert)
+    else -> stringResource(R.string.herkunft_neu)
 }
 
 /** Der farbige Chip einer Mahlzeit - "Schnell", "Proteinreich", "Fakeaway" … */

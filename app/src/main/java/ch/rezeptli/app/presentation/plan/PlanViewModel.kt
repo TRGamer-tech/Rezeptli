@@ -3,25 +3,31 @@ package ch.rezeptli.app.presentation.plan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ch.rezeptli.app.domain.plan.FindUnfittingMealsUseCase
+import ch.rezeptli.app.domain.plan.GetPlanOfferUseCase
 import ch.rezeptli.app.domain.plan.ObservePlanUseCase
 import ch.rezeptli.app.domain.plan.PlanEntry
+import ch.rezeptli.app.domain.plan.PlanOffer
 import ch.rezeptli.app.domain.plan.PlanPlace
 import ch.rezeptli.app.domain.plan.ReplaceMealUseCase
 import ch.rezeptli.app.domain.plan.StoreComparison
 import ch.rezeptli.app.domain.plan.StoreEstimate
 import ch.rezeptli.app.domain.profile.Currency
 import ch.rezeptli.app.domain.profile.MealSlot
+import ch.rezeptli.app.domain.profile.ProfileEdits
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -32,6 +38,19 @@ import javax.inject.Inject
 data class PlanDay(
     val day: Weekday,
     val meals: List<PlanEntry>,
+)
+
+/**
+ * Die eine Frage vor dem Bauen: woraus soll die Woche entstehen?
+ *
+ * Vorgewaehlt ist, was beim letzten Mal galt - wer nichts aendern will, tippt einmal.
+ */
+data class BuildQuestion(
+    /** Steht schon ein Plan da, der dafuer weicht? */
+    val replacesPlan: Boolean,
+    val selected: RecipeChoice,
+    /** Wie weit jede Auswahl reicht; `null`, bis nachgezaehlt ist. */
+    val offer: PlanOffer? = null,
 )
 
 data class PlanUiState(
@@ -50,7 +69,8 @@ data class PlanUiState(
     /** Dieselbe Rechnung fuer die anderen gewaehlten Laeden - nur zum Vergleich. */
     val comparisons: List<StoreEstimate> = emptyList(),
     val replacing: PlanPlace? = null,
-    val showRebuildDialog: Boolean = false,
+    /** Die Frage, woraus die Woche entstehen soll - `null`, solange sie nicht gestellt ist. */
+    val buildQuestion: BuildQuestion? = null,
     /** Mahlzeiten, die nicht (mehr) zu den Vorlieben passen - etwa nach einer neuen Abneigung. */
     val unfitting: Set<PlanPlace> = emptySet(),
 ) {
@@ -76,16 +96,20 @@ data class PlanUiState(
 
 sealed interface PlanEvent {
     data object NoAlternative : PlanEvent
+
+    /** Die Auswahl ist gespeichert - jetzt wird gebaut. */
+    data object Build : PlanEvent
 }
 
 /** Die Startseite: Woche, Kosten und Einkauf auf einen Blick. */
 @HiltViewModel
 class PlanViewModel @Inject constructor(
-    profileRepository: UserProfileRepository,
+    private val profileRepository: UserProfileRepository,
     observePlan: ObservePlanUseCase,
     observeShoppingList: ObserveShoppingListUseCase,
     private val replaceMeal: ReplaceMealUseCase,
     findUnfittingMeals: FindUnfittingMealsUseCase,
+    private val getPlanOffer: GetPlanOfferUseCase,
 ) : ViewModel() {
     private val local = MutableStateFlow(LocalState())
 
@@ -116,7 +140,7 @@ class PlanViewModel @Inject constructor(
             estimatedCost = cost,
             comparisons = StoreComparison.of(profile, cost),
             replacing = state.replacing,
-            showRebuildDialog = state.showRebuildDialog,
+            buildQuestion = state.buildQuestion,
             unfitting = unpassend,
         )
     }.stateIn(
@@ -138,13 +162,65 @@ class PlanViewModel @Inject constructor(
         }
     }
 
-    fun onRebuildRequest() = local.update { it.copy(showRebuildDialog = true) }
+    /** Laeuft das Nachzaehlen noch? Ein zweiter Tipp soll nicht zweimal bauen. */
+    private var asking: Job? = null
 
-    fun onRebuildDismiss() = local.update { it.copy(showRebuildDialog = false) }
+    /**
+     * Fragt, woraus die Woche entstehen soll.
+     *
+     * Wer noch gar nichts Passendes gespeichert hat, hat keine Wahl - dann wird auch nicht
+     * gefragt, und der erste Plan steht nach einem Tipp.
+     */
+    fun onBuildRequest() {
+        if (local.value.buildQuestion != null || asking?.isActive == true) return
+        asking = viewModelScope.launch {
+            val replacesPlan = uiState.value.hasPlan
+            val remembered = profileRepository.profile.first().recipeChoice
+            // Der bestehende Plan ist schnell zerstoert - die Frage steht darum sofort da, die
+            // Zahlen kommen nach.
+            if (replacesPlan) {
+                local.update { it.copy(buildQuestion = BuildQuestion(replacesPlan = true, selected = remembered)) }
+            }
+            val offer = getPlanOffer()
+            if (!replacesPlan && offer.saved == 0) {
+                _events.send(PlanEvent.Build)
+                return@launch
+            }
+            local.update { state ->
+                // Inzwischen kann die Frage weggetippt sein - dann kommt sie nicht zurueck.
+                val question = state.buildQuestion
+                    ?: BuildQuestion(replacesPlan = false, selected = remembered).takeIf { !replacesPlan }
+                    ?: return@update state
+                state.copy(
+                    buildQuestion = question.copy(
+                        offer = offer,
+                        // Was gerade nichts hergibt, bleibt nicht vorgewaehlt.
+                        selected = question.selected.takeIf(offer::isAvailable) ?: RecipeChoice.GEMISCHT,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun onChoiceSelect(choice: RecipeChoice) = local.update { state ->
+        state.copy(buildQuestion = state.buildQuestion?.copy(selected = choice))
+    }
+
+    fun onBuildDismiss() = local.update { it.copy(buildQuestion = null) }
+
+    /** Merkt sich die Auswahl und baut. Auch das Tauschen einer Mahlzeit haelt sich danach daran. */
+    fun onBuildConfirm() {
+        val choice = local.value.buildQuestion?.selected ?: return
+        local.update { it.copy(buildQuestion = null) }
+        viewModelScope.launch {
+            profileRepository.update { ProfileEdits.recipeChoice(it, choice) }
+            _events.send(PlanEvent.Build)
+        }
+    }
 
     private data class LocalState(
         val replacing: PlanPlace? = null,
-        val showRebuildDialog: Boolean = false,
+        val buildQuestion: BuildQuestion? = null,
     )
 
     private companion object {

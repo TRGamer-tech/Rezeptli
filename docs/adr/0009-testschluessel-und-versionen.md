@@ -51,7 +51,7 @@ Rückfall auf einen Zufallsschlüssel erst wieder auf einem Telefon auf.
 ### Die Build-Nummer kommt aus der CI
 
 `versionCode` ist die Laufnummer des Workflows (`github.run_number`), lokal 1.
-`versionName` wird von Hand gepflegt (jetzt 1.1.0). Die Laufnummer steigt mit jedem Lauf
+`versionName` wird von Hand gepflegt (jetzt 1.2.0). Die Laufnummer steigt mit jedem Lauf
 von selbst – niemand muss daran denken, und ein älterer Build lässt sich nicht versehentlich
 über einen neueren installieren.
 

@@ -35,6 +35,8 @@ data class Recipe(
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val lastCookedAt: Long? = null,
+    /** Wie oft das Rezept schon gekocht wurde - siehe [CookMark]. */
+    val cookCount: Int = 0,
     /** Herkunft eines importierten Rezepts. Eigene Rezepte haben keine. */
     val sourceUrl: String? = null,
     val sourceName: String? = null,
@@ -46,7 +48,10 @@ data class Recipe(
      * ausdruecklich behaelt.
      */
     val inCollection: Boolean = true,
-)
+) {
+    /** Schon einmal gekocht? */
+    val wasCooked: Boolean get() = cookCount > 0 || lastCookedAt != null
+}
 
 /**
  * Eine einzelne Zutat eines Rezepts.
@@ -83,6 +88,7 @@ data class RecipeSummary(
     val prepTimeMinutes: Int? = null,
     val tags: List<String> = emptyList(),
     val lastCookedAt: Long? = null,
+    val cookCount: Int = 0,
 )
 
 /** Filter fuer Rezeptliste und Swipe-Session. */

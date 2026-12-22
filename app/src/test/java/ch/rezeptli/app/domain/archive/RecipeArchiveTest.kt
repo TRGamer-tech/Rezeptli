@@ -12,6 +12,7 @@ import ch.rezeptli.app.domain.profile.Intolerance
 import ch.rezeptli.app.domain.profile.Market
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -68,6 +69,7 @@ class RecipeArchiveTest {
         createdAt = 1_700_000_000_000L,
         updatedAt = 1_700_000_500_000L,
         lastCookedAt = 1_700_000_900_000L,
+        cookCount = 6,
     )
 
     private val roesti = Recipe(
@@ -331,6 +333,7 @@ class RecipeArchiveTest {
         assertNull(seltsam.photoUri)
         assertEquals(0L, seltsam.createdAt)
         assertNull(seltsam.lastCookedAt)
+        assertEquals(0, seltsam.cookCount)
         assertEquals(listOf(RecipeStep(position = 0, text = "Rühren")), seltsam.steps)
         // Der Fliesstext fehlte - er wird aus den Schritten gebaut.
         assertEquals("Rühren", seltsam.instructions)
@@ -339,6 +342,20 @@ class RecipeArchiveTest {
             seltsam.ingredients,
         )
         assertEquals(listOf("a", "7"), seltsam.tags)
+    }
+
+    @Test
+    fun `eine Datei von vor dem Kochzaehler - was einen Vermerk hat, wurde einmal gekocht`() {
+        val json = """{"format":"rezeptli-rezepte","version":1,"rezepte":[
+            {"titel":"Rösti","zuletztGekocht":1700000900000},
+            {"titel":"Risotto"},
+            {"titel":"Gulasch","zuletztGekocht":1700000900000,"oftGekocht":-3},
+            {"titel":"Fondue","oftGekocht":4}
+        ]}"""
+
+        val gelesen = gelesen(json.toByteArray())
+
+        assertEquals(listOf(1, 0, 1, 4), gelesen.map { it.cookCount })
     }
 
     // ------------------------------------------------------------------ Vorlieben
@@ -359,6 +376,7 @@ class RecipeArchiveTest {
             weeklyBudget = 180,
             moods = setOf(Mood.SCHNELL),
             appliances = setOf(Appliance.HERD, Appliance.BACKOFEN),
+            recipeChoice = RecipeChoice.GESPEICHERT,
         ),
         theme = ThemeChoice.DUNKEL,
         reduceMotion = true,

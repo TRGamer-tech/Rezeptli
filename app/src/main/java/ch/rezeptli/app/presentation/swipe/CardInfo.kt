@@ -1,7 +1,9 @@
 package ch.rezeptli.app.presentation.swipe
 
 import ch.rezeptli.app.domain.model.Ingredient
+import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.nutrition.NutritionFacts
+import ch.rezeptli.app.domain.nutrition.RecipeNutrition
 
 /**
  * Was ein Antippen der Wischkarte zeigt: woher das Rezept kommt und was hineingehoert.
@@ -33,4 +35,17 @@ data class CardInfo(
 
     /** Unter den Zutaten stehen die Naehrwerte - oder der Satz, dass sie sich nicht schaetzen liessen. */
     val showsNutrition: Boolean get() = !isLoading && !failed && (hasIngredients || nutrition != null)
+
+    companion object {
+        /** Die Angaben zu einem gespeicherten Rezept - alles liegt schon vor. */
+        fun of(recipe: Recipe) = CardInfo(
+            title = recipe.title,
+            sourceName = recipe.sourceName,
+            sourceUrl = recipe.sourceUrl,
+            minutes = recipe.prepTimeMinutes,
+            servings = recipe.servings?.toString(),
+            ingredients = recipe.ingredients,
+            nutrition = RecipeNutrition.of(recipe),
+        )
+    }
 }

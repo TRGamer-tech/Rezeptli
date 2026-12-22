@@ -35,7 +35,7 @@ import ch.rezeptli.app.presentation.common.components.popOnChange
  * Die fuenf Orte, die immer erreichbar sind.
  *
  * Der Plan steht vorn: Die App beantwortet die Frage "was koche ich diese Woche". Wischen
- * ist der Weg zu neuen Ideen - allein oder zu zweit -, Rezepte die eigene Sammlung, und
+ * ist der Weg zu Ideen, neuen wie eigenen - allein oder zu zweit -, Rezepte die Sammlung, und
  * unter Vorlieben steht alles, was die App ueber einen weiss. Einen eigenen Tab
  * "Einstellungen" gibt es nicht mehr: Das Wort brach in der Leiste um, und was dort stand,
  * waren ohnehin Vorlieben.

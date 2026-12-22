@@ -76,6 +76,7 @@
     <string name="plan_leer_titel">Noch kein Plan</string>
     <string name="plan_leer_text">Rezeptli baut dir eine Woche aus Rezepten, die zu deinen Vorlieben passen.</string>
     <string name="plan_leer_aktion">Plan bauen</string>
+    <string name="plan_bauen_titel">Plan bauen</string>
     <string name="plan_unvollstaendig">Nur %1$d von %2$d Mahlzeiten gefunden. Lockere eine Vorliebe oder bau den Plan neu.</string>
 
     <!-- Vorlieben -->
@@ -173,6 +174,7 @@
     <string name="rezept_gekocht_vermerkt">«%1$s» als gekocht vermerkt</string>
     <string name="rezept_gekocht_zurueckgenommen">Vermerk bei «%1$s» entfernt</string>
     <string name="rezept_gekocht_am">Gekocht am %1$s</string>
+    <string name="rezept_gekocht_mal">%1$d-mal gekocht, zuletzt am %2$s</string>
     <string name="rezepte_wischhinweis">Nach rechts wischen: gekocht. Nach links: entfernen.</string>
     <string name="rezepte_filter_alle">Alle</string>
     <string name="rezepte_filter_gekocht">Gekocht</string>
@@ -374,4 +376,44 @@
         <item quantity="one">Euer Treffer ist auf diesem Telefon noch nirgends gespeichert – weder in deinen Rezepten noch im Wochenplan. Wenn du jetzt gehst, ist er weg.</item>
         <item quantity="other">Eure %d Treffer sind auf diesem Telefon noch nirgends gespeichert – weder in deinen Rezepten noch im Wochenplan. Wenn du jetzt gehst, sind sie weg.</item>
     </plurals>
+
+    <!-- Woraus der Wochenplan und der Wischstapel entstehen -->
+    <string name="auswahl_frage">Woraus soll die Woche entstehen?</string>
+    <string name="auswahl_gemischt">Gemischt</string>
+    <string name="auswahl_gemischt_text">Gespeicherte und neue Rezepte</string>
+    <string name="auswahl_gekocht">Häufig gekocht</string>
+    <string name="auswahl_gekocht_text">Was du schon gekocht hast, das Häufigste zuerst</string>
+    <string name="auswahl_gekocht_leer">Noch nichts Passendes als gekocht vermerkt</string>
+    <plurals name="auswahl_gekocht_anzahl">
+        <item quantity="one">%1$d passendes Gericht</item>
+        <item quantity="other">%1$d passende Gerichte, das Häufigste zuerst</item>
+    </plurals>
+    <string name="auswahl_gespeichert">Meine Rezepte</string>
+    <string name="auswahl_gespeichert_text">Alles aus deiner Sammlung</string>
+    <string name="auswahl_gespeichert_leer">Noch nichts Passendes gespeichert</string>
+    <plurals name="auswahl_gespeichert_anzahl">
+        <item quantity="one">%1$d passendes Gericht aus deiner Sammlung</item>
+        <item quantity="other">%1$d passende Gerichte aus deiner Sammlung</item>
+    </plurals>
+    <string name="auswahl_neu">Nur Neues</string>
+    <string name="auswahl_neu_text">Was du weder gespeichert noch gekocht hast</string>
+    <string name="auswahl_reicht_nicht_gekocht">Das reicht für %1$d von %2$d Mahlzeiten. Dann kommen andere gespeicherte Rezepte, zuletzt neue.</string>
+    <string name="auswahl_reicht_nicht_gespeichert">Das reicht für %1$d von %2$d Mahlzeiten. Der Rest sind neue Rezepte.</string>
+    <string name="herkunft_neu">Neu</string>
+    <string name="stapel_auswahl_frage">Woraus soll der Stapel sein?</string>
+    <string name="stapel_nur_eigene">Du wischst durch deine eigene Sammlung. Das geht auch ohne Internet.</string>
+    <string name="stapel_nur_gekochte">Du siehst, was du schon gekocht hast, das Häufigste zuerst.</string>
+    <string name="stapel_gemischt">Deine gespeicherten Rezepte und neue, etwa halb und halb.</string>
+    <string name="stapel_nichts_gekocht">Dazu gibt es noch nichts: Entweder ist noch kein Rezept als gekocht vermerkt, oder es passt gerade keines zu deinen Vorlieben.</string>
+    <string name="stapel_nichts_gespeichert">Dazu gibt es in deiner Sammlung noch nichts, das zu deinen Vorlieben passt.</string>
+    <string name="stapel_aus_sammlung">Aus deiner Sammlung</string>
+    <string name="stapel_in_den_plan">In den Wochenplan</string>
+    <string name="stapel_plan_laeuft">Einen Moment …</string>
+    <string name="stapel_zum_plan">Zum Wochenplan</string>
+    <plurals name="stapel_woche_voll_text">
+        <item quantity="one">%1$d Gericht hat in deiner Woche keinen freien Platz mehr. Soll es eine geplante Mahlzeit ersetzen, die noch nicht gekocht ist?</item>
+        <item quantity="other">%1$d Gerichte haben in deiner Woche keinen freien Platz mehr. Sollen sie geplante Mahlzeiten ersetzen, die noch nicht gekocht sind?</item>
+    </plurals>
+    <string name="herkunft_gespeichert">Gespeichert</string>
+    <string name="herkunft_gekocht">%1$d-mal gekocht</string>
 </resources>

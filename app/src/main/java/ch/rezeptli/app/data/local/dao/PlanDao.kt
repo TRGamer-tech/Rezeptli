@@ -15,7 +15,8 @@ abstract class PlanDao {
         """
         SELECT p.day AS day, p.slot AS slot, p.recipeId AS recipeId, p.servings AS servings, p.cost AS cost,
                p.label AS label, p.cookedAt AS cookedAt,
-               r.title AS title, r.photoUri AS photoUri, r.prepTimeMinutes AS prepTimeMinutes
+               r.title AS title, r.photoUri AS photoUri, r.prepTimeMinutes AS prepTimeMinutes,
+               r.inCollection AS inCollection, r.cookCount AS cookCount
         FROM plan_entries p JOIN recipes r ON r.id = p.recipeId
         """,
     )
@@ -25,7 +26,8 @@ abstract class PlanDao {
         """
         SELECT p.day AS day, p.slot AS slot, p.recipeId AS recipeId, p.servings AS servings, p.cost AS cost,
                p.label AS label, p.cookedAt AS cookedAt,
-               r.title AS title, r.photoUri AS photoUri, r.prepTimeMinutes AS prepTimeMinutes
+               r.title AS title, r.photoUri AS photoUri, r.prepTimeMinutes AS prepTimeMinutes,
+               r.inCollection AS inCollection, r.cookCount AS cookCount
         FROM plan_entries p JOIN recipes r ON r.id = p.recipeId
         """,
     )

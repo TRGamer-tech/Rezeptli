@@ -1,6 +1,7 @@
 package ch.rezeptli.app.fake
 
 import androidx.paging.PagingData
+import ch.rezeptli.app.domain.model.CookMark
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
@@ -137,7 +138,9 @@ class FakeRecipeRepository(
     override suspend fun markCooked(id: Long, cookedAt: Long?) {
         if (cookedAt != null) cookedIds.add(id)
         recipes.value[id]?.let { recipe ->
-            recipes.value = recipes.value + (id to recipe.copy(lastCookedAt = cookedAt))
+            val mark = CookMark(recipe.lastCookedAt, recipe.cookCount).after(cookedAt)
+            recipes.value =
+                recipes.value + (id to recipe.copy(lastCookedAt = mark.lastCookedAt, cookCount = mark.count))
         }
     }
 
@@ -151,5 +154,6 @@ class FakeRecipeRepository(
         prepTimeMinutes = prepTimeMinutes,
         tags = tags,
         lastCookedAt = lastCookedAt,
+        cookCount = cookCount,
     )
 }

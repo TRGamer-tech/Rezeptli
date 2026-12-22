@@ -4,6 +4,7 @@ import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.shopping.ShoppingListAggregator
 import javax.inject.Inject
@@ -26,6 +27,10 @@ import kotlin.random.Random
  *
  * Ueber allem steht die Abwechslung: Was in den letzten zwei Wochen gekocht wurde, kommt
  * erst in den Plan, wenn sonst nichts Passendes mehr da ist - siehe [RecentlyCooked].
+ *
+ * Nur eines geht noch vor: woraus der Plan entstehen soll ([UserProfile.recipeChoice]). Wer
+ * "haeufig gekocht" waehlt, will genau diese Gerichte, auch wenn eines davon vor zehn Tagen
+ * auf dem Tisch stand - siehe [tierOf].
  */
 class PlanGenerator @Inject constructor(
     private val aggregator: ShoppingListAggregator,
@@ -45,34 +50,39 @@ class PlanGenerator @Inject constructor(
         val persons = profile.persons
         val places = placesOf(profile)
 
-        val usable = candidates
-            .filter { isAllowed(it, profile) }
-            .distinctBy { it.key }
-        val priced = usable.map { it to mealCost(it.recipe, persons, profile) }
+        val choice = profile.recipeChoice
+        val priced = usable(candidates, profile).map { it to mealCost(it.recipe, persons, profile) }
 
-        val ranked = priced.sortedByDescending { (candidate, _) ->
-            score(candidate, profile) - cooked.fade(candidate.recipe) + random.nextDouble()
+        // Bei "haeufig gekocht" zaehlt zuerst, wie oft - Stimmung und Zufall entscheiden nur noch
+        // zwischen gleich oft Gekochtem.
+        val ranked = priced
+            .map { entry ->
+                val points = score(entry.first, profile) - cooked.fade(entry.first.recipe) + random.nextDouble()
+                Triple(entry, habit(entry.first, choice), points)
+            }.sortedWith(compareBy({ -it.second }, { -it.third }))
+            .map { it.first }
+        // Zuerst, was gewaehlt ist: Erst wenn davon nichts mehr da ist, kommt die naechste Stufe.
+        val tiers = ranked
+            .mapNotNull { entry -> choice.tierOf(entry.first.recipe, cooked)?.let { it to entry } }
+            .groupBy({ it.first }, { it.second })
+            .toSortedMap()
+            .map { (tier, entries) ->
+                // Streng nach Haeufigkeit geht es nur beim Gekochten selbst - aufgefuellt wird bunt.
+                val byHabit = choice == RecipeChoice.HAEUFIG_GEKOCHT && tier == 0
+                Tier(entries, cooked, lastPlan, strictOrder = byHabit)
+            }
+        var chosen = tiers.fold(emptyList<Pair<PlanCandidate, Double>>()) { chosen, tier ->
+            chosen + tier.pick(places.size - chosen.size)
         }
-        // Abwechslung in drei Stufen: zuerst, was es nicht eben erst gab. Reicht das nicht,
-        // die Gerichte des alten Plans. Und ganz zuletzt, was kuerzlich gekocht wurde - davon
-        // zuerst, was am laengsten zurueckliegt.
-        val (recent, notRecent) = ranked.partition { cooked.isRecent(it.first.recipe) }
-        val (again, fresh) = notRecent.partition { it.first.key in lastPlan }
-        val reserve = recent.sortedByDescending { cooked.daysSince(it.first.recipe) ?: 0 }
-        var chosen = pickVaried(fresh, places.size)
-        chosen = chosen + pickVaried(again, places.size - chosen.size)
-        chosen = chosen + reserve.take(places.size - chosen.size)
 
         var basket = basketFor(chosen, persons, profile)
         var cost = basket.sumOf { it.price ?: 0.0 }
         var rounds = 0
         while (cost > profile.budget && rounds < MAX_SWAPS) {
-            // Getauscht wird nie gegen kuerzlich Gekochtes: Sparen ist kein Grund, das Essen von
-            // gestern zu wiederholen. Und gegen Gerichte des alten Plans erst, wenn Frisches fehlt.
-            val unused = fresh.filter { entry -> chosen.none { it.first == entry.first } }.ifEmpty {
-                again.filter { entry -> chosen.none { it.first == entry.first } }
-            }
             val dearest = chosen.maxByOrNull { it.second } ?: break
+            // Getauscht wird nur innerhalb derselben Stufe: Auch Sparen macht aus "meine
+            // Rezepte" keine fremden.
+            val unused = tiers.first { dearest in it }.unused(chosen)
             val cheaper = unused
                 .filter { it.second < dearest.second }
                 .maxByOrNull { score(it.first, profile) - it.second * COST_WEIGHT }
@@ -84,6 +94,57 @@ class PlanGenerator @Inject constructor(
         }
 
         return PlanDraft(meals = assign(chosen, places, persons), basket = basket, budget = profile.budget)
+    }
+
+    /**
+     * Die Gerichte einer Stufe, geordnet nach Abwechslung: zuerst, was es nicht eben erst gab.
+     * Reicht das nicht, die Gerichte des alten Plans. Und ganz zuletzt, was kuerzlich gekocht
+     * wurde - davon zuerst, was am laengsten zurueckliegt.
+     */
+    private inner class Tier(
+        private val ranked: List<Pair<PlanCandidate, Double>>,
+        cooked: RecentlyCooked,
+        lastPlan: Set<String>,
+        /** Die Rangfolge entscheidet allein, wer dabei ist - die Abwechslung ordnet nur noch. */
+        private val strictOrder: Boolean,
+    ) {
+        private val fresh: List<Pair<PlanCandidate, Double>>
+        private val again: List<Pair<PlanCandidate, Double>>
+        private val reserve: List<Pair<PlanCandidate, Double>>
+
+        init {
+            val (recent, notRecent) = ranked.partition { cooked.isRecent(it.first.recipe) }
+            val (shown, unseen) = notRecent.partition { it.first.key in lastPlan }
+            fresh = unseen
+            again = shown
+            reserve = recent.sortedByDescending { cooked.daysSince(it.first.recipe) ?: 0 }
+        }
+
+        operator fun contains(entry: Pair<PlanCandidate, Double>): Boolean = ranked.any { it.first == entry.first }
+
+        fun pick(count: Int): List<Pair<PlanCandidate, Double>> {
+            if (count <= 0) return emptyList()
+
+            // Sonst zoege die Regel "nicht zweimal dieselbe Art hintereinander" ein einmal
+            // Gekochtes vor das Lieblingsgericht.
+            fun List<Pair<PlanCandidate, Double>>.best(count: Int) = if (strictOrder) take(count) else this
+
+            var picked = pickVaried(fresh.best(count), count)
+            val missing = count - picked.size
+            picked = picked + pickVaried(again.best(missing), missing)
+            return picked + reserve.take(count - picked.size)
+        }
+
+        /**
+         * Was zum Sparen noch bereitliegt. Kuerzlich Gekochtes gehoert nie dazu: Sparen ist kein
+         * Grund, das Essen von gestern zu wiederholen. Und Gerichte des alten Plans erst, wenn
+         * Frisches fehlt.
+         */
+        fun unused(chosen: List<Pair<PlanCandidate, Double>>): List<Pair<PlanCandidate, Double>> {
+            fun List<Pair<PlanCandidate, Double>>.free() =
+                filter { entry -> chosen.none { it.first == entry.first } }
+            return fresh.free().ifEmpty { again.free() }
+        }
     }
 
     /**
@@ -111,15 +172,25 @@ class PlanGenerator @Inject constructor(
         val free = candidates
             .filter { isAllowed(it, profile) && it.key !in taken && it.key !in avoid }
             .distinctBy { it.key }
-        if (free.isEmpty()) return draft
+        // Auch der Ersatz kommt zuerst aus dem, woraus der Plan entstehen soll.
+        val choice = profile.recipeChoice
+        val nearest = free
+            .mapNotNull { candidate -> choice.tierOf(candidate.recipe, cooked)?.let { it to candidate } }
+            .groupBy({ it.first }, { it.second })
+            .minByOrNull { it.key }
+            ?.value
+            ?: return draft
 
         // Auch beim Tauschen gilt: kuerzlich Gekochtes nur, wenn nichts anderes frei ist.
-        val replacement = free
+        val replacement = nearest
             .filterNot { cooked.isRecent(it.recipe) }
-            .ifEmpty { free }
-            .sortedByDescending {
-                score(it, profile) - cooked.fade(it.recipe) + slotFit(it, place.slot) + random.nextDouble()
-            }.take(REPLACEMENT_CHOICES)
+            .ifEmpty { nearest }
+            .map {
+                val points = score(it, profile) - cooked.fade(it.recipe) + slotFit(it, place.slot) + random.nextDouble()
+                Triple(it, habit(it, choice), points)
+            }.sortedWith(compareBy({ -it.second }, { -it.third }))
+            .map { it.first }
+            .take(REPLACEMENT_CHOICES)
             .random(random)
 
         val meals = draft.meals.map {
@@ -140,14 +211,24 @@ class PlanGenerator @Inject constructor(
 
     /**
      * Wie viele Rezepte nach den harten Regeln in Frage kommen - ohne [without] und ohne das,
-     * was laut [cooked] eben erst auf dem Tisch stand.
+     * was laut [cooked] eben erst auf dem Tisch stand. Was die gewaehlte Herkunft ganz
+     * ausschliesst (siehe [tierOf]), zaehlt nicht mit.
      */
     fun countUsable(
         candidates: List<PlanCandidate>,
         profile: UserProfile,
         without: Set<String> = emptySet(),
         cooked: RecentlyCooked = RecentlyCooked.NONE,
-    ): Int = candidates.count { isAllowed(it, profile) && it.key !in without && !cooked.isRecent(it.recipe) }
+    ): Int = candidates.count {
+        isAllowed(it, profile) &&
+            it.key !in without &&
+            !cooked.isRecent(it.recipe) &&
+            profile.recipeChoice.tierOf(it.recipe, cooked) != null
+    }
+
+    /** Welche Rezepte nach den harten Regeln in Frage kommen - jedes nur einmal. */
+    fun usable(candidates: List<PlanCandidate>, profile: UserProfile): List<PlanCandidate> =
+        candidates.filter { isAllowed(it, profile) }.distinctBy { it.key }
 
     fun basketFor(
         meals: List<Pair<PlanCandidate, Double>>,
@@ -247,6 +328,10 @@ class PlanGenerator @Inject constructor(
         if (candidate.recipe.photoUri != null) score += IMAGE_POINTS
         return score
     }
+
+    /** Bei "haeufig gekocht" zaehlt, wie oft - sonst sind alle gleich. */
+    private fun habit(candidate: PlanCandidate, choice: RecipeChoice): Int =
+        if (choice == RecipeChoice.HAEUFIG_GEKOCHT) candidate.recipe.cookCount else 0
 
     /** Wie gut ein Rezept zu einer Tageszeit passt: Mittags zaehlt, was schnell geht oder leicht ist. */
     private fun slotFit(candidate: PlanCandidate, slot: MealSlot): Double {

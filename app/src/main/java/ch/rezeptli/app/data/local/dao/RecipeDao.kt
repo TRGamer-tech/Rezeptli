@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import ch.rezeptli.app.data.local.entity.CookMarkRow
 import ch.rezeptli.app.data.local.entity.IngredientEntity
 import ch.rezeptli.app.data.local.entity.RecipeEntity
 import ch.rezeptli.app.data.local.entity.RecipeIdentity
@@ -14,6 +15,7 @@ import ch.rezeptli.app.data.local.entity.RecipeStepEntity
 import ch.rezeptli.app.data.local.entity.RecipeSummaryProjection
 import ch.rezeptli.app.data.local.entity.RecipeTagEntity
 import ch.rezeptli.app.data.local.entity.RecipeWithDetails
+import ch.rezeptli.app.domain.model.CookMark
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -34,6 +36,7 @@ abstract class RecipeDao {
             r.photoUri AS photoUri,
             r.prepTimeMinutes AS prepTimeMinutes,
             r.lastCookedAt AS lastCookedAt,
+            r.cookCount AS cookCount,
             (SELECT group_concat(rt.tag, '|') FROM recipe_tags rt WHERE rt.recipeId = r.id) AS tags
         FROM recipes r
         WHERE
@@ -103,6 +106,7 @@ abstract class RecipeDao {
             r.photoUri AS photoUri,
             r.prepTimeMinutes AS prepTimeMinutes,
             r.lastCookedAt AS lastCookedAt,
+            r.cookCount AS cookCount,
             (SELECT group_concat(rt.tag, '|') FROM recipe_tags rt WHERE rt.recipeId = r.id) AS tags
         FROM recipes r
         WHERE r.id IN (:ids)
@@ -172,8 +176,19 @@ abstract class RecipeDao {
     @Query("DELETE FROM recipes WHERE inCollection = 0 AND id NOT IN (SELECT recipeId FROM plan_entries)")
     abstract suspend fun deleteUnusedPlanRecipes()
 
-    @Query("UPDATE recipes SET lastCookedAt = :cookedAt WHERE id = :id")
-    abstract suspend fun updateLastCookedAt(id: Long, cookedAt: Long?)
+    @Query("SELECT lastCookedAt, cookCount FROM recipes WHERE id = :id")
+    abstract suspend fun cookMark(id: Long): CookMarkRow?
+
+    @Query("UPDATE recipes SET lastCookedAt = :cookedAt, cookCount = :cookCount WHERE id = :id")
+    abstract suspend fun setCookMark(id: Long, cookedAt: Long?, cookCount: Int)
+
+    /** Vermerkt, dass gekocht wurde, und zaehlt mit - `null` nimmt den letzten Vermerk zurueck. */
+    @Transaction
+    open suspend fun markCooked(id: Long, cookedAt: Long?) {
+        val before = cookMark(id) ?: return
+        val after = CookMark(before.lastCookedAt, before.cookCount).after(cookedAt)
+        setCookMark(id, after.lastCookedAt, after.count)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertIngredients(ingredients: List<IngredientEntity>)

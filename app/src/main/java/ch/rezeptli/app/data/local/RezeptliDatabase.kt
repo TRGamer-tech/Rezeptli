@@ -38,7 +38,7 @@ import ch.rezeptli.app.domain.steps.InstructionSplitter
         RecipeStepEntity::class,
         PlanEntryEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -218,8 +218,28 @@ abstract class RezeptliDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 8 zaehlt mit, wie oft ein Rezept gekocht wurde.
+         *
+         * Bisher stand da nur, wann zuletzt. Was schon einen Vermerk hat, beginnt bei eins -
+         * mehr laesst sich im Nachhinein nicht wissen.
+         */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `recipes` ADD COLUMN `cookCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `recipes` SET `cookCount` = 1 WHERE `lastCookedAt` IS NOT NULL")
+            }
+        }
+
         /** Alle Migrationen in aufsteigender Reihenfolge. */
-        val MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        val MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+        )
     }
 }

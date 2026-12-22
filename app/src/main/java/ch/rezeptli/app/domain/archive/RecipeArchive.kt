@@ -13,6 +13,7 @@ import ch.rezeptli.app.domain.profile.Market
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
 import ch.rezeptli.app.domain.profile.ProfileEdits
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -136,6 +137,7 @@ object RecipeArchive {
         profile.weeklyBudget?.let { put("wochenbudget", it) }
         put("stimmungen", list(profile.moods.map { it.name }))
         put("geraete", list(profile.appliances.map { it.name }))
+        put("planAuswahl", profile.recipeChoice.name)
         theme?.let { put("aussehen", it.name) }
         reduceMotion?.let { put("wenigerBewegung", it) }
     }
@@ -183,6 +185,7 @@ object RecipeArchive {
         recipe.sourceName?.let { put("quelleName", it) }
         if (recipe.createdAt > 0) put("erstellt", recipe.createdAt)
         recipe.lastCookedAt?.let { put("zuletztGekocht", it) }
+        if (recipe.cookCount > 0) put("oftGekocht", recipe.cookCount)
     }
 
     // --------------------------------------------------------------------------------- lesen
@@ -238,6 +241,7 @@ object RecipeArchive {
             weeklyBudget = int("wochenbudget")?.takeIf { it in UserProfile.MIN_BUDGET..UserProfile.MAX_BUDGET },
             moods = names("stimmungen").mapNotNull(Mood::fromName).take(UserProfile.MAX_MOODS).toSet(),
             appliances = names("geraete").mapNotNullTo(linkedSetOf(), Appliance::fromName),
+            recipeChoice = RecipeChoice.fromName(string("planAuswahl")) ?: RecipeChoice.GEMISCHT,
         )
         profile = ProfileEdits.name(profile, string("vorname").orEmpty().trim())
         // Eigene Stichworte laufen durch dieselbe Pruefung wie beim Eintippen: Laenge, Anzahl, keine Dubletten.
@@ -274,6 +278,7 @@ object RecipeArchive {
                 )
             }.mapIndexed { index, ingredient -> ingredient.copy(position = index) }
 
+        val lastCookedAt = long("zuletztGekocht")?.takeIf { it > 0 }
         val recipe = Recipe(
             title = title,
             // Fehlt der Fliesstext, wird er aus den Schritten zusammengesetzt - so steht das
@@ -289,7 +294,9 @@ object RecipeArchive {
             sourceUrl = string("quelleUrl")?.takeIf { isWebAddress(it) }?.take(MAX_ADDRESS),
             sourceName = string("quelleName")?.take(MAX_NAME),
             createdAt = long("erstellt")?.takeIf { it > 0 } ?: 0L,
-            lastCookedAt = long("zuletztGekocht")?.takeIf { it > 0 },
+            lastCookedAt = lastCookedAt,
+            // Dateien von vor Version 1.2 kennen nur den Zeitpunkt: Dann war es mindestens einmal.
+            cookCount = int("oftGekocht")?.takeIf { it in 1..MAX_COOKED } ?: if (lastCookedAt != null) 1 else 0,
         )
         val photo = string("foto")?.takeIf {
             it.length <= MAX_ADDRESS &&
@@ -333,5 +340,6 @@ object RecipeArchive {
     private const val MAX_SERVINGS = 100
     private const val MAX_KCAL = 4_000
     private const val MAX_PROTEIN = 300.0
+    private const val MAX_COOKED = 10_000
     private const val MAX_WORDS = 100
 }

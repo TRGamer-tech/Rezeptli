@@ -99,16 +99,20 @@ fun RecipeListCard(
                     )
                 }
             }
-            recipe.lastCookedAt?.let { CookedLabel(it) }
+            recipe.lastCookedAt?.let { CookedLabel(cookedAt = it, count = recipe.cookCount) }
         }
     }
 }
 
-/** "Gekocht am …" mit gruenem Haken - damit man in der Liste sieht, was schon auf dem Tisch stand. */
+/**
+ * "Gekocht am …" mit gruenem Haken - damit man in der Liste sieht, was schon auf dem Tisch
+ * stand. Ab dem zweiten Mal steht auch da, wie oft.
+ */
 @Composable
 fun CookedLabel(
     cookedAt: Long,
     modifier: Modifier = Modifier,
+    count: Int = 1,
 ) {
     Row(
         modifier = modifier,
@@ -122,7 +126,11 @@ fun CookedLabel(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            text = stringResource(R.string.rezept_gekocht_am, formatCookedDate(cookedAt)),
+            text = if (count > 1) {
+                stringResource(R.string.rezept_gekocht_mal, count, formatCookedDate(cookedAt))
+            } else {
+                stringResource(R.string.rezept_gekocht_am, formatCookedDate(cookedAt))
+            },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )

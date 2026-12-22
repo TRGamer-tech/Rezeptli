@@ -76,6 +76,6 @@ interface RecipeRepository {
     /** Entfernt Rezepte, die nur fuer den Plan geholt wurden und dort nicht mehr stehen. */
     suspend fun deleteUnusedPlanRecipes()
 
-    /** Haelt fest, wann ein Rezept zuletzt gekocht wurde - `null` nimmt den Vermerk zurueck. */
+    /** Haelt fest, wann ein Rezept zuletzt gekocht wurde, und zaehlt mit - `null` nimmt den Vermerk zurueck. */
     suspend fun markCooked(id: Long, cookedAt: Long?)
 }

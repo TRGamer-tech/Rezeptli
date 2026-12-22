@@ -376,7 +376,7 @@ private fun RecipeDetailContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                recipe.lastCookedAt?.let { CookedLabel(it) }
+                recipe.lastCookedAt?.let { CookedLabel(cookedAt = it, count = recipe.cookCount) }
                 // Ein Rezept aus dem Wochenplan gehoert nicht von selbst zur Sammlung.
                 if (!recipe.inCollection) {
                     Column(

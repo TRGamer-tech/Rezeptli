@@ -28,6 +28,9 @@ class RecentlyCooked(
         return days.takeIf { it < FADE_DAYS }?.toInt()
     }
 
+    /** Stand das Gericht ueberhaupt schon einmal auf dem Tisch, soweit der Plan sich erinnert? */
+    fun knows(recipe: Recipe): Boolean = keysOf(recipe).any(cookedAt::containsKey)
+
     /** Erst vor Kurzem gekocht: Das kommt nur in den Plan, wenn sonst nichts da ist. */
     fun isRecent(recipe: Recipe): Boolean = daysSince(recipe)?.let { it < AVOID_DAYS } == true
 

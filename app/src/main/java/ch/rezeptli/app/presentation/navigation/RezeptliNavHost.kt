@@ -171,6 +171,7 @@ fun RezeptliNavHost(
                 DeckRoute(
                     onOpenTogether = { navController.navigate(Destinations.MULTIPLAYER) },
                     onLeave = { navController.popBackStack() },
+                    onOpenPlan = { navController.openTab(TabZiel.PLAN) },
                 )
             }
 
