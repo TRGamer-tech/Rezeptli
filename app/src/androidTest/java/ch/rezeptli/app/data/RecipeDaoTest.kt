@@ -252,12 +252,14 @@ class RecipeDaoTest {
     fun derVermerkGekochtLaesstSichSetzenUndZuruecknehmen() = runTest {
         val id = insertRecipe(title = "Rösti")
 
-        dao.updateLastCookedAt(id, 42L)
+        dao.markCooked(id, 42L)
         assertEquals(42L, dao.recipeWithDetails(id)?.recipe?.lastCookedAt)
+        assertEquals(1, dao.recipeWithDetails(id)?.recipe?.cookCount)
         assertEquals(listOf("Rösti"), titel(cooked = true))
 
-        dao.updateLastCookedAt(id, null)
+        dao.markCooked(id, null)
         assertNull(dao.recipeWithDetails(id)?.recipe?.lastCookedAt)
+        assertEquals(0, dao.recipeWithDetails(id)?.recipe?.cookCount)
         assertEquals(listOf("Rösti"), titel(cooked = false))
     }
 

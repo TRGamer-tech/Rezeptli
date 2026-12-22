@@ -185,10 +185,34 @@ class MigrationTest {
         assertTrue("Ein Platz im Plan fasst genau eine Mahlzeit", doppelt.isFailure)
     }
 
+    @Test
+    fun derKochzaehlerBeginntBeiEinsWoSchonEinVermerkSteht() {
+        helper.createDatabase(TEST_DB_COOKED, 7).use { db ->
+            db.execSQL(
+                "INSERT INTO recipes (id, title, instructions, createdAt, updatedAt, lastCookedAt) " +
+                    "VALUES (1, 'Rösti', 'Braten.', 1, 1, 1700000000000)",
+            )
+            db.execSQL(
+                "INSERT INTO recipes (id, title, instructions, createdAt, updatedAt) " +
+                    "VALUES (2, 'Risotto', 'Rühren.', 1, 1)",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB_COOKED, CURRENT_VERSION, true, *RezeptliDatabase.MIGRATIONS)
+
+        db.query("SELECT cookCount FROM recipes ORDER BY id").use { cursor ->
+            assertTrue("Die Rezepte muessen die Migration ueberleben", cursor.moveToFirst())
+            assertEquals("Einmal gekocht ist belegt", 1, cursor.getInt(0))
+            assertTrue(cursor.moveToNext())
+            assertEquals("Ohne Vermerk noch nie", 0, cursor.getInt(0))
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
         const val TEST_DB_PLAN = "migration-test-plan"
         const val TEST_DB_NUTRITION = "migration-test-nutrition"
-        const val CURRENT_VERSION = 7
+        const val TEST_DB_COOKED = "migration-test-cooked"
+        const val CURRENT_VERSION = 8
     }
 }

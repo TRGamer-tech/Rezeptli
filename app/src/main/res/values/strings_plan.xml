@@ -173,6 +173,7 @@
     <string name="rezept_gekocht_vermerkt">«%1$s» als gekocht vermerkt</string>
     <string name="rezept_gekocht_zurueckgenommen">Vermerk bei «%1$s» entfernt</string>
     <string name="rezept_gekocht_am">Gekocht am %1$s</string>
+    <string name="rezept_gekocht_mal">%1$d-mal gekocht, zuletzt am %2$s</string>
     <string name="rezepte_wischhinweis">Nach rechts wischen: gekocht. Nach links: entfernen.</string>
     <string name="rezepte_filter_alle">Alle</string>
     <string name="rezepte_filter_gekocht">Gekocht</string>

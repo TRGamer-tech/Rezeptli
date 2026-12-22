@@ -130,7 +130,7 @@ class RecipeRepositoryImpl @Inject constructor(
     }
 
     override suspend fun markCooked(id: Long, cookedAt: Long?) = withContext(ioDispatcher) {
-        recipeDao.updateLastCookedAt(id, cookedAt)
+        recipeDao.markCooked(id, cookedAt)
     }
 
     private companion object {

@@ -36,6 +36,9 @@ data class RecipeEntity(
      */
     @ColumnInfo(defaultValue = "1")
     val inCollection: Boolean = true,
+    /** Wie oft das Rezept schon gekocht wurde. */
+    @ColumnInfo(defaultValue = "0")
+    val cookCount: Int = 0,
 )
 
 @Entity(
@@ -125,6 +128,12 @@ data class RecipeWithDetails(
     val steps: List<RecipeStepEntity>,
 )
 
+/** Der Kochvermerk eines Rezepts, wie er in der Datenbank steht. */
+data class CookMarkRow(
+    val lastCookedAt: Long?,
+    val cookCount: Int,
+)
+
 /** Woran ein Rezept wiedererkannt wird - ohne es ganz zu laden. */
 data class RecipeIdentity(
     val id: Long,
@@ -143,6 +152,7 @@ data class RecipeSummaryProjection(
     val photoUri: String?,
     val prepTimeMinutes: Int?,
     val lastCookedAt: Long?,
+    val cookCount: Int,
     @ColumnInfo(name = "tags")
     val tags: String?,
 )
@@ -221,4 +231,6 @@ data class PlanEntryRow(
     val title: String,
     val photoUri: String?,
     val prepTimeMinutes: Int?,
+    val inCollection: Boolean,
+    val cookCount: Int,
 )

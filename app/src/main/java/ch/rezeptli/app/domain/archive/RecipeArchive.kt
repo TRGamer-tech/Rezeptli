@@ -183,6 +183,7 @@ object RecipeArchive {
         recipe.sourceName?.let { put("quelleName", it) }
         if (recipe.createdAt > 0) put("erstellt", recipe.createdAt)
         recipe.lastCookedAt?.let { put("zuletztGekocht", it) }
+        if (recipe.cookCount > 0) put("oftGekocht", recipe.cookCount)
     }
 
     // --------------------------------------------------------------------------------- lesen
@@ -274,6 +275,7 @@ object RecipeArchive {
                 )
             }.mapIndexed { index, ingredient -> ingredient.copy(position = index) }
 
+        val lastCookedAt = long("zuletztGekocht")?.takeIf { it > 0 }
         val recipe = Recipe(
             title = title,
             // Fehlt der Fliesstext, wird er aus den Schritten zusammengesetzt - so steht das
@@ -289,7 +291,9 @@ object RecipeArchive {
             sourceUrl = string("quelleUrl")?.takeIf { isWebAddress(it) }?.take(MAX_ADDRESS),
             sourceName = string("quelleName")?.take(MAX_NAME),
             createdAt = long("erstellt")?.takeIf { it > 0 } ?: 0L,
-            lastCookedAt = long("zuletztGekocht")?.takeIf { it > 0 },
+            lastCookedAt = lastCookedAt,
+            // Dateien von vor Version 1.2 kennen nur den Zeitpunkt: Dann war es mindestens einmal.
+            cookCount = int("oftGekocht")?.takeIf { it in 1..MAX_COOKED } ?: if (lastCookedAt != null) 1 else 0,
         )
         val photo = string("foto")?.takeIf {
             it.length <= MAX_ADDRESS &&
@@ -333,5 +337,6 @@ object RecipeArchive {
     private const val MAX_SERVINGS = 100
     private const val MAX_KCAL = 4_000
     private const val MAX_PROTEIN = 300.0
+    private const val MAX_COOKED = 10_000
     private const val MAX_WORDS = 100
 }

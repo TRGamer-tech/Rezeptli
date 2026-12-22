@@ -18,6 +18,10 @@ data class PlanEntry(
     val label: MealLabel,
     /** Wann diese Mahlzeit gekocht wurde - `null`, solange sie noch aussteht. */
     val cookedAt: Long? = null,
+    /** Steht das Rezept in der eigenen Sammlung - oder wurde es nur fuer den Plan geholt? */
+    val isSaved: Boolean = true,
+    /** Wie oft das Rezept schon gekocht wurde. */
+    val cookCount: Int = 0,
 ) {
     val place: PlanPlace get() = PlanPlace(day, slot)
     val isCooked: Boolean get() = cookedAt != null

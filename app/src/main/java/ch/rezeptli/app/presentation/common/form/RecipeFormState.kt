@@ -78,6 +78,7 @@ data class RecipeFormState(
     val nextIngredientKey: Long = 1L,
     val createdAt: Long = 0L,
     val lastCookedAt: Long? = null,
+    val cookCount: Int = 0,
     val sourceUrl: String? = null,
     val sourceName: String? = null,
     /**
@@ -120,6 +121,7 @@ data class RecipeFormState(
         photoUri = photoUri,
         createdAt = createdAt,
         lastCookedAt = lastCookedAt,
+        cookCount = cookCount,
         sourceUrl = sourceUrl,
         sourceName = sourceName,
         steps = importedSteps,
@@ -179,6 +181,7 @@ data class RecipeFormState(
             nextIngredientKey = recipe.ingredients.size.toLong() + 1,
             createdAt = recipe.createdAt,
             lastCookedAt = recipe.lastCookedAt,
+            cookCount = recipe.cookCount,
             sourceUrl = recipe.sourceUrl,
             sourceName = recipe.sourceName,
             servings = recipe.servings,

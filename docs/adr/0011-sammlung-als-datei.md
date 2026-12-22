@@ -25,7 +25,7 @@ Format trägt eine Versionsnummer; eine Datei aus einer neueren App wird abgeleh
 verstanden.
 
 Mit gehen die Rezepte aus "Meine Rezepte" samt Zutaten, Schritten, Timern, Schlagworten,
-Quelle und dem Vermerk "zuletzt gekocht". **Nicht** mit gehen Wochenplan, Einkaufsliste und
+Quelle und dem Vermerk "zuletzt gekocht" (und wie oft). **Nicht** mit gehen Wochenplan, Einkaufsliste und
 Vorlieben – das ist der Stand einer Woche auf einem Telefon, keine Sammlung. Fotos, die im
 Netz liegen (bei Rezepten aus dem Web), bleiben eine Adresse: Sie mitzunehmen hiesse,
 fremde Bilder zu kopieren.

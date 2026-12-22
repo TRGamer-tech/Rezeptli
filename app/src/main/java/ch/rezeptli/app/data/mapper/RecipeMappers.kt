@@ -34,6 +34,7 @@ fun RecipeWithDetails.toDomain(): Recipe = Recipe(
     createdAt = recipe.createdAt,
     updatedAt = recipe.updatedAt,
     lastCookedAt = recipe.lastCookedAt,
+    cookCount = recipe.cookCount,
     sourceUrl = recipe.sourceUrl,
     sourceName = recipe.sourceName,
     inCollection = recipe.inCollection,
@@ -89,6 +90,7 @@ fun Recipe.toEntity(now: Long): RecipeEntity = RecipeEntity(
     createdAt = if (createdAt == 0L) now else createdAt,
     updatedAt = now,
     lastCookedAt = lastCookedAt,
+    cookCount = cookCount,
     sourceUrl = sourceUrl,
     sourceName = sourceName,
     inCollection = inCollection,
@@ -106,6 +108,7 @@ fun RecipeSummaryProjection.toDomain(): RecipeSummary = RecipeSummary(
         ?.sorted()
         .orEmpty(),
     lastCookedAt = lastCookedAt,
+    cookCount = cookCount,
 )
 
 fun SwipeSessionEntity.toDomain(): SwipeSession = SwipeSession(
