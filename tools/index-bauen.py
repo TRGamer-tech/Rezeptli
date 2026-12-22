@@ -14,7 +14,9 @@ Die Quellenliste wird aus dem Kotlin-Katalog gelesen, damit sie nicht zweimal
 gepflegt werden muss.
 """
 
+import datetime
 import gzip
+import http.client
 import io
 import json
 import os
@@ -35,6 +37,16 @@ UA = "Rezeptli-Index/1.0 (+https://github.com/TRGamer-tech/Rezeptli)"
 
 MAX_UNTERVERZEICHNISSE = 12
 MAX_TIEFE = 2
+
+# Ein Server darf sich verschlucken: So lange wird vor dem zweiten und dritten Versuch gewartet.
+PAUSEN_VOR_NEUEM_VERSUCH = (10, 30)
+
+# Der Index, der gerade veroeffentlicht ist. Faellt eine Quelle aus, kommt ihre Datei von dort.
+VEROEFFENTLICHT = os.environ.get("INDEX_VORHER", "https://rezeptli.app/index").rstrip("/")
+
+# Laenger als das wird eine alte Datei nicht weitergereicht - dann ist die Quelle nicht kurz weg,
+# sondern wirklich verschwunden, und das soll jemand sehen.
+HOECHSTENS_ALT_TAGE = 7
 
 # So viele Rezepte je Quelle kommen in die Stapeldatei. Der Wischstapel braucht
 # keine 320'000 Adressen - er zeigt ein paar Dutzend Karten. Frueher lud die App
@@ -81,13 +93,37 @@ def quellen() -> list[dict]:
     return gefunden
 
 
-def laden(url: str, timeout: int = 60) -> str:
+def holen(url: str, timeout: int = 60) -> bytes:
     anfrage = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(anfrage, timeout=timeout) as antwort:
-        roh = antwort.read()
-    if roh[:2] == b"\x1f\x8b":
-        roh = gzip.GzipFile(fileobj=io.BytesIO(roh)).read()
-    return roh.decode("utf-8", "replace")
+        return antwort.read()
+
+
+def voruebergehend(fehler: Exception) -> bool:
+    """Lohnt sich ein neuer Versuch?
+
+    Eine Zeitueberschreitung, eine abgerissene Verbindung oder ein Serverfehler geht oft von
+    selbst vorbei. Eine Absage (403) oder eine fehlende Datei (404) nicht - und eine Absage
+    beantwortet man nicht mit Nachfragen.
+    """
+    if isinstance(fehler, urllib.error.HTTPError):
+        return fehler.code in (408, 429) or fehler.code >= 500
+    return isinstance(fehler, (OSError, http.client.HTTPException, EOFError))
+
+
+def laden(url: str, timeout: int = 60, pausen: tuple[int, ...] = PAUSEN_VOR_NEUEM_VERSUCH) -> str:
+    for pause in (*pausen, None):
+        try:
+            roh = holen(url, timeout)
+            if roh[:2] == b"\x1f\x8b":
+                roh = gzip.GzipFile(fileobj=io.BytesIO(roh)).read()
+            return roh.decode("utf-8", "replace")
+        except Exception as fehler:
+            if pause is None or not voruebergehend(fehler):
+                raise
+            print(f"    {url}: {str(fehler)[:70]} - neuer Versuch in {pause} s", file=sys.stderr)
+            time.sleep(pause)
+    raise AssertionError("unerreichbar")
 
 
 RUBRIKEN = {"de", "fr", "it", "en", "rezepte", "rezept", "recipes", "recipe", "recettes", "recette",
@@ -116,7 +152,20 @@ def titel_aus_adresse(url: str) -> str:
     return ""
 
 
-def eintraege(quelle: dict) -> list[tuple[str, str, str]]:
+class Ausfall:
+    """Was beim Lesen einer Quelle schiefging - leer, wenn alles kam."""
+
+    def __init__(self) -> None:
+        self.gruende: list[str] = []
+        self.absage = False
+
+    def merke(self, fehler: Exception) -> None:
+        self.gruende.append(str(fehler)[:70])
+        if isinstance(fehler, urllib.error.HTTPError) and fehler.code in (401, 403, 410, 451):
+            self.absage = True
+
+
+def eintraege(quelle: dict, ausfall: Ausfall) -> list[tuple[str, str, str]]:
     """Alle Rezeptadressen einer Quelle, mit Titel und - falls vorhanden - Bild."""
     gesammelt: dict[str, tuple[str, str]] = {}
 
@@ -124,9 +173,12 @@ def eintraege(quelle: dict) -> list[tuple[str, str, str]]:
         if tiefe > MAX_TIEFE:
             return
         try:
-            xml = laden(url)
+            # Antwortet die Quelle schon einmal gar nicht, wird fuer ihre uebrigen Verzeichnisse
+            # nicht auch noch je eine Minute gewartet.
+            xml = laden(url, pausen=() if ausfall.gruende else PAUSEN_VOR_NEUEM_VERSUCH)
         except Exception as fehler:
             print(f"    {url}: {str(fehler)[:70]}", file=sys.stderr)
+            ausfall.merke(fehler)
             return
 
         adressen = LOC.findall(xml)
@@ -161,6 +213,51 @@ def eintraege(quelle: dict) -> list[tuple[str, str, str]]:
         verarbeite(sitemap, 0)
 
     return sorted((adresse, titel, bild) for adresse, (titel, bild) in gesammelt.items())
+
+
+class Vorher:
+    """Der Index, der gerade online steht - geladen erst, wenn eine Quelle ausfaellt.
+
+    Die Seite wird bei jedem Lauf ganz neu hochgeladen. Fehlt darin die Datei einer Quelle,
+    verschwinden ihre Rezepte fuer einen Tag aus Stapel und Plan, und jedes Handy geht bei der
+    Suche ihr Verzeichnis selbst durch - ausgerechnet bei einem Server, der gerade nicht mag.
+    """
+
+    def __init__(self) -> None:
+        self._manifest: dict | None = None
+
+    def manifest(self) -> dict:
+        if self._manifest is None:
+            try:
+                self._manifest = json.loads(laden(f"{VEROEFFENTLICHT}/manifest.json"))
+            except Exception as fehler:
+                print(f"  Der veroeffentlichte Index ist nicht lesbar: {str(fehler)[:70]}", file=sys.stderr)
+                self._manifest = {}
+        return self._manifest
+
+    def stand(self, kennung: str) -> str | None:
+        """Von welchem Tag die veroeffentlichte Datei dieser Quelle stammt."""
+        eintrag = self.manifest().get("quellen", {}).get(kennung)
+        if eintrag is None:
+            return None
+        if "stand" in eintrag:
+            return eintrag["stand"]
+        # Aeltere Manifeste nennen nur, wann der ganze Index gebaut wurde.
+        gebaut = self.manifest().get("gebautAm")
+        return time.strftime("%Y-%m-%d", time.gmtime(gebaut / 1000)) if gebaut else None
+
+    def eintraege(self, kennung: str) -> list[tuple[str, str, str]]:
+        try:
+            zeilen = laden(f"{VEROEFFENTLICHT}/{kennung}.tsv.gz").splitlines()
+        except Exception as fehler:
+            print(f"  Die letzte Datei ist nicht ladbar: {str(fehler)[:70]}", file=sys.stderr)
+            return []
+        teile = [(zeile.split("\t") + ["", ""])[:3] for zeile in zeilen if zeile.strip()]
+        return [(adresse, titel, bild) for adresse, titel, bild in teile]
+
+
+def tage_zwischen(frueher: str, spaeter: str) -> int:
+    return (datetime.date.fromisoformat(spaeter) - datetime.date.fromisoformat(frueher)).days
 
 
 def stapel_bauen(manifest: dict, tag: str) -> None:
@@ -218,17 +315,35 @@ def stapel_bauen(manifest: dict, tag: str) -> None:
 
 def main() -> int:
     AUSGABE.mkdir(parents=True, exist_ok=True)
-    manifest = {"gebautAm": int(time.time() * 1000), "quellen": {}}
+    manifest = {"gebautAm": int(time.time() * 1000), "quellen": {}, "ausgefallen": {}}
     fehlgeschlagen = []
+    vorher = Vorher()
+
+    # Der Tag in UTC - so wie der Auftrag laeuft. Wer einen anderen Tag nachbauen will,
+    # gibt ihn als STAPEL_TAG mit.
+    tag = os.environ.get("STAPEL_TAG") or time.strftime("%Y-%m-%d", time.gmtime())
 
     for quelle in quellen():
         kennung = quelle["id"]
         print(f"{kennung} ...", flush=True)
-        gefunden = eintraege(quelle)
+        ausfall = Ausfall()
+        gefunden = eintraege(quelle, ausfall)
+        stand = tag
+
+        # Kam etwas nicht durch, ist die letzte veroeffentlichte Datei besser als eine leere
+        # oder halbe. Nach einer Absage nicht: Die gilt, und jemand soll sie sehen.
+        if ausfall.gruende and not ausfall.absage:
+            alt = vorher.stand(kennung)
+            if alt is not None and tage_zwischen(alt, tag) <= HOECHSTENS_ALT_TAGE:
+                bisher = vorher.eintraege(kennung)
+                if len(bisher) > len(gefunden):
+                    print(f"  nicht vollstaendig erreichbar - es bleibt beim Stand vom {alt}", file=sys.stderr)
+                    gefunden, stand = bisher, alt
 
         if not gefunden:
             print(f"  keine Eintraege - Quelle wird uebersprungen", file=sys.stderr)
             fehlgeschlagen.append(kennung)
+            manifest["ausgefallen"][kennung] = ausfall.gruende[:1] or ["kein Rezept im Verzeichnis"]
             continue
 
         ziel = AUSGABE / f"{kennung}.tsv.gz"
@@ -244,13 +359,15 @@ def main() -> int:
             "eintraege": len(gefunden),
             "mitBild": mit_bild,
             "groesseBytes": ziel.stat().st_size,
+            # Von welchem Tag die Adressen sind. Aelter als heute heisst: Die Quelle war heute
+            # nicht erreichbar, und ihre letzte Datei gilt weiter.
+            "stand": stand,
         }
+        if stand != tag:
+            manifest["quellen"][kennung]["grund"] = ausfall.gruende[0]
         print(f"  {len(gefunden)} Eintraege ({mit_bild} mit Bild), "
               f"{ziel.stat().st_size // 1024} KB")
 
-    # Der Tag in UTC - so wie der Auftrag laeuft. Wer einen anderen Tag nachbauen will,
-    # gibt ihn als STAPEL_TAG mit.
-    tag = os.environ.get("STAPEL_TAG") or time.strftime("%Y-%m-%d", time.gmtime())
     stapel_bauen(manifest, tag)
 
     (AUSGABE / "manifest.json").write_text(
@@ -263,10 +380,9 @@ def main() -> int:
     if fehlgeschlagen:
         print(f"Ohne Eintraege: {', '.join(fehlgeschlagen)}", file=sys.stderr)
 
-    # Ein Ausfall einzelner Quellen darf den Index nicht verhindern. Stehen bleibt fuer
-    # diese Quelle aber nichts: Die Seite wird jedes Mal ganz neu hochgeladen, ihre Datei
-    # fehlt dann, und die App geht das Verzeichnis der Quelle selbst durch. Darum schlaegt
-    # die Pruefung danach (index-pruefen.py) Alarm.
+    # Ein Ausfall einzelner Quellen darf den Index nicht verhindern. War die Quelle nur kurz
+    # weg, steht oben ihre letzte Datei. Fehlt sie ganz, schlaegt die Pruefung danach
+    # (index-pruefen.py) Alarm.
     return 0 if manifest["quellen"] else 1
 
 
