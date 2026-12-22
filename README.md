@@ -31,6 +31,11 @@ gemeinsam mit jemandem entscheiden. Beides ist freiwillig, beides steht unten un
   wieder, wenn sonst nichts passt, und ein neu gebauter Plan bringt andere Gerichte als
   der alte. Ändern sich die Vorlieben, bleibt die Woche stehen; eine Mahlzeit, die nicht
   mehr passt, ist markiert und lässt sich mit einem Tipp tauschen.
+- **Den Zufall lenken** – vor dem Bauen sagst du, woraus die Woche entstehen soll: gemischt,
+  häufig gekocht, aus deinen Rezepten oder nur Neues. Die App merkt sich die Wahl, auch fürs
+  Tauschen. Reicht sie nicht für alle Mahlzeiten, steht das vorher da, und der Rest wird
+  aufgefüllt; jede Karte zeigt, ob ein Gericht neu, gespeichert oder schon gekocht ist. Ein
+  Plan aus der eigenen Sammlung braucht kein Internet.
 - **Einkaufsliste mit Packungen** – ein eigener Tab. Bedarf in der Menge des Rezepts,
   darunter die Packung, die man kauft, und der geschätzte Preis. Abgehaktes sinkt ans Ende
   der Gruppe; die Liste lässt sich kopieren und teilen und um eigene Posten ergänzen. Auf
@@ -46,8 +51,9 @@ gemeinsam mit jemandem entscheiden. Beides ist freiwillig, beides steht unten un
   bisherigen Plan; für jedes Gericht wählt man den Tag. Schickt ein Telefon seine Karten
   nicht, geht es nach einer Minute ohne es weiter. *Fertig* beendet die Runde; nachgefragt
   wird nur, wenn mit den Treffern noch nichts geschehen ist – dann wären sie verloren.
-- **Wischen allein** – Kartenstapel aus dem Rezeptverzeichnis: nur Neues (nichts, was
-  schon gespeichert ist), wahlweise Essen, Getränke oder beides. Ein Tipp auf die Karte
+- **Wischen allein** – durch neue Rezepte, durch die eigenen, durch das, was du oft kochst,
+  oder gemischt; wahlweise Essen, Getränke oder beides. Was dir gefällt, kommt mit einem Tipp
+  in den Wochenplan, Neues auf Wunsch in die Sammlung. Ein Tipp auf die Karte
   zeigt Quelle und Zutaten, die letzte Entscheidung lässt sich zurücknehmen. Die
   Vorlieben gelten sofort – auch für eine Runde, die schon läuft – und ebenso beim
   Wischen durch die eigene Sammlung. Geprüft wird an Titel und Zutaten; Fleisch, Fisch und
