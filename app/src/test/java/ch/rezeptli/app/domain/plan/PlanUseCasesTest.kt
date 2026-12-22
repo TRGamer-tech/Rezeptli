@@ -14,6 +14,7 @@ import ch.rezeptli.app.domain.profile.Country
 import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.ProfileEdits
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -144,6 +145,7 @@ class PlanUseCasesTest {
         loadWebRecipe = LoadWebRecipeUseCase(web, IngredientTextParser(), InstructionSplitter(), NoTranslation),
         recipeRepository = recipes,
         classifier = classifier,
+        dispatcher = UnconfinedTestDispatcher(),
     )
 
     private class Planer(val bauen: GeneratePlanUseCase, val ersetzen: ReplaceMealUseCase)
@@ -439,6 +441,134 @@ class PlanUseCasesTest {
 
         assertNotNull(ersatz)
         assertTrue(PlanCandidate.keyOf(ersatz!!) in memory.planned())
+    }
+
+    // ------------------------------------------------------------ woraus der Plan entsteht
+
+    /** Legt [titel] in die Sammlung - die ersten [gekocht] davon schon einmal gekocht. */
+    private suspend fun sammle(titel: List<String>, gekocht: Int = 0) = titel.forEachIndexed { index, name ->
+        recipes.saveRecipe(
+            eigenes.copy(id = 0L, title = name, cookCount = if (index < gekocht) 1 else 0),
+        )
+    }
+
+    private fun nurAbends(choice: RecipeChoice) =
+        profil { it.copy(mealSlots = setOf(MealSlot.ABEND), recipeChoice = choice) }
+
+    @Test
+    fun `reicht die eigene Sammlung, wird nichts aus dem Netz geladen`() = runTest {
+        sammle(listOf("Hackbraten eins", "Hackbraten zwei", "Hackbraten drei", "Hackbraten vier"))
+
+        planer(nurAbends(RecipeChoice.GESPEICHERT)).bauen()
+
+        assertEquals(5, titelImPlan().size)
+        assertTrue(titelImPlan().all { "ackbraten" in it }, "${titelImPlan()}")
+        assertTrue(web.loadCalls.isEmpty(), "Der Plan steht auch ohne Netz: ${web.loadCalls}")
+        assertEquals(0, web.deckPoolCalls)
+    }
+
+    @Test
+    fun `reicht sie nicht, wird mit Neuem aufgefuellt - die Woche bleibt voll`() = runTest {
+        sammle(listOf("Hackbraten eins", "Hackbraten zwei"), gekocht = 1)
+
+        planer(nurAbends(RecipeChoice.HAEUFIG_GEKOCHT)).bauen()
+
+        val plan = titelImPlan()
+        assertEquals(5, plan.size)
+        assertEquals(3, plan.count { "ackbraten" in it }, "Alles Eigene ist dabei: $plan")
+    }
+
+    @Test
+    fun `nur Neues laesst das Gespeicherte draussen - auch, was eben erst gespeichert wurde`() = runTest {
+        val planer = planer(nurAbends(RecipeChoice.NEU))
+        planer.bauen()
+        assertTrue("Omas Hackbraten" !in titelImPlan())
+
+        // Ein Gericht aus dem Plan kommt in die Sammlung: Ab jetzt ist es nicht mehr neu, auch
+        // wenn es noch im geladenen Vorrat liegt.
+        val behalten = planRepository.currentPlan().first()
+        KeepRecipeUseCase(recipes)(behalten.recipeId)
+        repeat(4) {
+            planer.bauen()
+            assertTrue(behalten.title !in titelImPlan(), "${behalten.title} in ${titelImPlan()}")
+        }
+    }
+
+    @Test
+    fun `nur Neues ohne Netz sagt, dass nichts geladen wurde - statt still Bekanntes zu nehmen`() = runTest {
+        web.unreachable = mahlzeiten.map { adresse(it.first) }.toSet()
+
+        val ergebnis = planer(nurAbends(RecipeChoice.NEU)).bauen()
+
+        assertEquals(PlanOutcome.Failed(PlanFailure.NO_RECIPES), ergebnis)
+    }
+
+    @Test
+    fun `tauschen bleibt in der eigenen Sammlung, bis sie ausgeschoepft ist`() = runTest {
+        sammle((1..6).map { "Hackbraten $it" })
+        val planer = planer(nurAbends(RecipeChoice.GESPEICHERT))
+        planer.bauen()
+
+        // Sieben eigene Gerichte, fuenf im Plan: Zwei sind noch frei.
+        repeat(2) {
+            assertTrue(planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND))
+            assertTrue(titelImPlan().all { "ackbraten" in it }, "${titelImPlan()}")
+        }
+        assertTrue(web.loadCalls.isEmpty())
+
+        assertTrue(planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND))
+        assertEquals(4, titelImPlan().count { "ackbraten" in it }, "Jetzt kommt Neues dazu: ${titelImPlan()}")
+    }
+
+    @Test
+    fun `was nur geplant und nicht gekocht wurde, kommt aus der eigenen Sammlung in zwei Wochen wieder`() = runTest {
+        // Zwoelf Gerichte, unterschiedlich oft gekocht; geplant wird jede Woche, gekocht gerade nichts.
+        val tag = 24L * 60 * 60 * 1_000
+        (1..12).forEach { recipes.saveRecipe(eigenes.copy(id = 0L, title = "Hackbraten $it", cookCount = it)) }
+        val planer = planer(nurAbends(RecipeChoice.HAEUFIG_GEKOCHT))
+
+        suspend fun woche(nummer: Int): Set<String> {
+            planer.bauen(now = (1_000 + 7 * nummer) * tag)
+            return titelImPlan().toSet()
+        }
+
+        val erste = woche(0)
+        val zweite = woche(1)
+        val dritte = woche(2)
+
+        assertEquals((8..12).map { "Hackbraten $it" }.toSet(), erste)
+        assertEquals((3..7).map { "Hackbraten $it" }.toSet(), zweite, "Die Woche darauf bringt anderes")
+        assertEquals(erste, dritte, "Danach sind die Lieblingsgerichte wieder dran")
+    }
+
+    @Test
+    fun `wer in derselben Woche neu baut, sieht auch aus der eigenen Sammlung anderes`() = runTest {
+        (1..15).forEach { recipes.saveRecipe(eigenes.copy(id = 0L, title = "Hackbraten $it")) }
+        val planer = planer(nurAbends(RecipeChoice.GESPEICHERT))
+
+        val wochen = List(3) {
+            planer.bauen()
+            titelImPlan()
+        }
+
+        assertEquals(15, wochen.flatten().toSet().size, "$wochen")
+    }
+
+    @Test
+    fun `vor dem Bauen steht fest, wie weit jede Auswahl reicht`() = runTest {
+        sammle(listOf("Hackbraten eins", "Hackbraten zwei", "Schokoladenkuchen"), gekocht = 1)
+        val profile = nurAbends(RecipeChoice.GEMISCHT)
+
+        val angebot = GetPlanOfferUseCase(profile, source(profile), generator)()
+
+        // Der Kuchen ist kein Abendessen und zaehlt nicht.
+        assertEquals(PlanOffer(meals = 5, saved = 3, cooked = 1), angebot)
+        assertTrue(angebot.isShort(RecipeChoice.HAEUFIG_GEKOCHT))
+        assertTrue(angebot.isShort(RecipeChoice.GESPEICHERT))
+        assertFalse(angebot.isShort(RecipeChoice.GEMISCHT))
+        assertFalse(angebot.copy(cooked = 0).isAvailable(RecipeChoice.HAEUFIG_GEKOCHT))
+        assertTrue(angebot.isAvailable(RecipeChoice.NEU))
+        assertFalse(angebot.copy(saved = 5).isShort(RecipeChoice.GESPEICHERT))
     }
 
     @Test

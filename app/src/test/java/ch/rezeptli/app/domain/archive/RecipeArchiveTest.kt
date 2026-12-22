@@ -12,6 +12,7 @@ import ch.rezeptli.app.domain.profile.Intolerance
 import ch.rezeptli.app.domain.profile.Market
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -375,6 +376,7 @@ class RecipeArchiveTest {
             weeklyBudget = 180,
             moods = setOf(Mood.SCHNELL),
             appliances = setOf(Appliance.HERD, Appliance.BACKOFEN),
+            recipeChoice = RecipeChoice.GESPEICHERT,
         ),
         theme = ThemeChoice.DUNKEL,
         reduceMotion = true,

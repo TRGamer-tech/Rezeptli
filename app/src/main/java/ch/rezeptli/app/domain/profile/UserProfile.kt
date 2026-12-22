@@ -32,6 +32,8 @@ data class UserProfile(
     val weeklyBudget: Int? = null,
     val moods: Set<Mood> = emptySet(),
     val appliances: Set<Appliance> = emptySet(),
+    /** Woraus der Wochenplan entsteht - aus Eigenem, aus Neuem oder aus beidem. */
+    val recipeChoice: RecipeChoice = RecipeChoice.GEMISCHT,
     /** Wurde das Onboarding gesehen - unabhaengig davon, ob etwas ausgefuellt wurde. */
     val onboardingCompleted: Boolean = false,
 ) {

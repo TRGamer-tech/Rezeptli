@@ -67,10 +67,11 @@ class UnfittingMealTest {
                     snackbarHostState = SnackbarHostState(),
                     onOpenRecipe = {},
                     onOpenShoppingList = {},
-                    onBuildPlan = {},
                     onReplace = { _, _ -> },
-                    onRebuildRequest = {},
-                    onRebuildDismiss = {},
+                    onBuildRequest = {},
+                    onChoiceSelect = {},
+                    onBuildConfirm = {},
+                    onBuildDismiss = {},
                 )
             }
         }

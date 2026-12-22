@@ -31,6 +31,9 @@ object ProfileEdits {
         )
     }
 
+    /** Woraus der Wochenplan entsteht. */
+    fun recipeChoice(profile: UserProfile, choice: RecipeChoice): UserProfile = profile.copy(recipeChoice = choice)
+
     fun toggleCuisine(profile: UserProfile, cuisine: Cuisine): UserProfile =
         profile.copy(cuisines = profile.cuisines.toggle(cuisine))
 

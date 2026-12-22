@@ -13,6 +13,7 @@ import ch.rezeptli.app.domain.profile.Market
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
 import ch.rezeptli.app.domain.profile.ProfileEdits
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
@@ -136,6 +137,7 @@ object RecipeArchive {
         profile.weeklyBudget?.let { put("wochenbudget", it) }
         put("stimmungen", list(profile.moods.map { it.name }))
         put("geraete", list(profile.appliances.map { it.name }))
+        put("planAuswahl", profile.recipeChoice.name)
         theme?.let { put("aussehen", it.name) }
         reduceMotion?.let { put("wenigerBewegung", it) }
     }
@@ -239,6 +241,7 @@ object RecipeArchive {
             weeklyBudget = int("wochenbudget")?.takeIf { it in UserProfile.MIN_BUDGET..UserProfile.MAX_BUDGET },
             moods = names("stimmungen").mapNotNull(Mood::fromName).take(UserProfile.MAX_MOODS).toSet(),
             appliances = names("geraete").mapNotNullTo(linkedSetOf(), Appliance::fromName),
+            recipeChoice = RecipeChoice.fromName(string("planAuswahl")) ?: RecipeChoice.GEMISCHT,
         )
         profile = ProfileEdits.name(profile, string("vorname").orEmpty().trim())
         // Eigene Stichworte laufen durch dieselbe Pruefung wie beim Eintippen: Laenge, Anzahl, keine Dubletten.
