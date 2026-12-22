@@ -3,6 +3,7 @@ package ch.rezeptli.app.presentation.deck
 import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
 import ch.rezeptli.app.domain.deck.DeckEntry
 import ch.rezeptli.app.domain.deck.DeckTitles
+import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.multiplayer.SharedSelectionHolder
@@ -10,22 +11,35 @@ import ch.rezeptli.app.domain.nutrition.NutritionBasis
 import ch.rezeptli.app.domain.nutrition.NutritionValue
 import ch.rezeptli.app.domain.nutrition.SourceNutrition
 import ch.rezeptli.app.domain.parser.IngredientTextParser
+import ch.rezeptli.app.domain.plan.AddToPlanUseCase
 import ch.rezeptli.app.domain.plan.CheckRecipeCardUseCase
 import ch.rezeptli.app.domain.plan.CourseChoice
+import ch.rezeptli.app.domain.plan.MealLabel
+import ch.rezeptli.app.domain.plan.PlanAddition
+import ch.rezeptli.app.domain.plan.PlanEntry
+import ch.rezeptli.app.domain.plan.PlanGenerator
+import ch.rezeptli.app.domain.plan.PlanPersister
 import ch.rezeptli.app.domain.plan.ReadRecipeCardUseCase
 import ch.rezeptli.app.domain.plan.RecipeClassifier
 import ch.rezeptli.app.domain.profile.Country
 import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.Intolerance
+import ch.rezeptli.app.domain.profile.MealSlot
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.UserProfile
+import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.ranking.SourceOrigin
 import ch.rezeptli.app.domain.repository.DeckPool
+import ch.rezeptli.app.domain.shopping.ShoppingListAggregator
 import ch.rezeptli.app.domain.steps.InstructionSplitter
 import ch.rezeptli.app.domain.translate.NoTranslation
+import ch.rezeptli.app.domain.usecase.BuildOwnDeckUseCase
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
+import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
+import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
@@ -92,8 +106,10 @@ class DeckViewModelTest {
         recipeRepository: FakeRecipeRepository = FakeRecipeRepository(),
         profile: UserProfile = UserProfile(country = Country.SCHWEIZ),
         profileRepository: FakeUserProfileRepository = FakeUserProfileRepository(profile),
+        planRepository: FakePlanRepository = FakePlanRepository(),
     ): DeckViewModel {
         val readCard = ReadRecipeCardUseCase(webRepository, IngredientTextParser(), RecipeClassifier())
+        recipeRepository.plan = planRepository
         return DeckViewModel(
             buildDeck = BuildSwipeDeckUseCase(
                 webRepository = webRepository,
@@ -102,7 +118,8 @@ class DeckViewModelTest {
                 titles = DeckTitles(RecipeClassifier()),
                 dispatcher = mainDispatcher.testDispatcher,
             ),
-            selectionHolder = SharedSelectionHolder(),
+            buildOwnDeck = BuildOwnDeckUseCase(recipeRepository, RecipeClassifier(), mainDispatcher.testDispatcher),
+            selectionHolder = auswahl,
             webRepository = webRepository,
             loadWebRecipe = LoadWebRecipeUseCase(
                 webRepository,
@@ -115,8 +132,18 @@ class DeckViewModelTest {
             recipeRepository = recipeRepository,
             checkCard = CheckRecipeCardUseCase(readCard),
             readCard = readCard,
+            addToPlan = AddToPlanUseCase(
+                profileRepository,
+                planRepository,
+                recipeRepository,
+                RecipeClassifier(),
+                PlanGenerator(ShoppingListAggregator()),
+                PlanPersister(recipeRepository, FakeShoppingListRepository(), planRepository),
+            ),
         )
     }
+
+    private val auswahl = SharedSelectionHolder()
 
     private fun DeckViewModel.sichtbareTitel() = uiState.value.remainingCards.map { it.title }
 
@@ -623,5 +650,337 @@ class DeckViewModelTest {
                 .isEmpty(),
         )
         assertFalse(viewModel.uiState.value.canUndo)
+    }
+
+    // ------------------------------------------------------------------ eigene Rezepte wischen
+
+    private fun eigenes(id: Long, titel: String, gekocht: Int = 0, vararg zutaten: String = arrayOf("Kartoffeln")) =
+        Recipe(
+            id = id,
+            title = titel,
+            instructions = "Braten.",
+            ingredients = (zutaten.toList() + "Butter").map { Ingredient(name = it) },
+            prepTimeMinutes = 25,
+            cookCount = gekocht,
+            lastCookedAt = if (gekocht > 0) 1L else null,
+        )
+
+    private val sammlung = listOf(
+        eigenes(1L, "Omas Hackbraten", gekocht = 2),
+        eigenes(2L, "Rösti", gekocht = 7),
+        eigenes(3L, "Kartoffelgratin"),
+        eigenes(4L, "Älplermagronen", gekocht = 4),
+        eigenes(5L, "Nur im Plan").copy(inCollection = false),
+    )
+
+    private val ohneNetz get() = FakeWebRecipeRepository(pool = DeckPool())
+
+    private fun DeckViewModel.starte(choice: RecipeChoice, ziel: Int? = null) {
+        onChoiceChange(choice)
+        onTargetChange(ziel)
+        onStart()
+    }
+
+    @Test
+    fun `durch die eigene Sammlung wischen geht ohne Netz und ohne Foto`() = runTest {
+        val web = ohneNetz
+        val viewModel = createViewModel(webRepository = web, recipeRepository = FakeRecipeRepository(sammlung))
+
+        viewModel.starte(RecipeChoice.GESPEICHERT)
+
+        assertEquals(DeckStep.WISCHEN, viewModel.uiState.value.step)
+        assertEquals(
+            setOf("Omas Hackbraten", "Rösti", "Kartoffelgratin", "Älplermagronen"),
+            viewModel.sichtbareTitel().toSet(),
+        )
+        assertEquals(0, web.deckPoolCalls)
+        assertTrue(web.loadCalls.isEmpty() && web.cardImageCalls.isEmpty())
+        assertEquals(
+            25,
+            viewModel.uiState.value.remainingCards
+                .first()
+                .prepTimeMinutes,
+        )
+    }
+
+    @Test
+    fun `haeufig gekocht zeigt nur Gekochtes, das Haeufigste zuoberst`() = runTest {
+        val viewModel = createViewModel(webRepository = ohneNetz, recipeRepository = FakeRecipeRepository(sammlung))
+
+        viewModel.starte(RecipeChoice.HAEUFIG_GEKOCHT)
+
+        assertEquals(listOf("Rösti", "Älplermagronen", "Omas Hackbraten"), viewModel.sichtbareTitel())
+        assertEquals(
+            listOf(7, 4, 2),
+            viewModel.uiState.value.remainingCards
+                .map { it.cookCount },
+        )
+    }
+
+    @Test
+    fun `gemischt legt Eigenes und Neues in denselben Stapel`() = runTest {
+        val viewModel = createViewModel(
+            webRepository = FakeWebRecipeRepository(pool = vieleKarten),
+            recipeRepository = FakeRecipeRepository(sammlung),
+        )
+
+        viewModel.starte(RecipeChoice.GEMISCHT)
+
+        val karten = viewModel.uiState.value.cards
+        assertEquals(4, karten.count { it.isOwn })
+        assertEquals(16, karten.count { !it.isOwn }, "Neues fuellt auf, wo die Sammlung klein ist")
+    }
+
+    @Test
+    fun `gemischt ohne Netz bleibt beim Eigenen, statt zu scheitern`() = runTest {
+        val viewModel = createViewModel(webRepository = ohneNetz, recipeRepository = FakeRecipeRepository(sammlung))
+
+        viewModel.starte(RecipeChoice.GEMISCHT)
+
+        assertEquals(4, viewModel.sichtbareTitel().size)
+        assertFalse(viewModel.uiState.value.loadFailed)
+    }
+
+    @Test
+    fun `die Vorlieben gelten auch fuer eigene Rezepte - und sofort, wenn sie sich aendern`() = runTest {
+        val vorlieben = FakeUserProfileRepository(UserProfile(country = Country.SCHWEIZ))
+        val viewModel = createViewModel(
+            webRepository = ohneNetz,
+            recipeRepository = FakeRecipeRepository(
+                sammlung + eigenes(6L, "Risotto", zutaten = arrayOf("Reis", "Champignons")),
+            ),
+            profileRepository = vorlieben,
+        )
+        viewModel.starte(RecipeChoice.GESPEICHERT)
+        assertTrue("Risotto" in viewModel.sichtbareTitel())
+        viewModel.wischen("Rösti", liked = false)
+
+        vorlieben.update { it.copy(dislikes = setOf(Dislike.PILZE)) }
+
+        // Das Risotto ist weg, der Rest liegt weiter da - und schon Gewischtes kommt nicht zurueck.
+        assertEquals(
+            setOf("Omas Hackbraten", "Kartoffelgratin", "Älplermagronen"),
+            viewModel.sichtbareTitel().toSet(),
+        )
+    }
+
+    @Test
+    fun `ist die Sammlung durch, endet die Runde - und die naechste zeigt sie wieder`() = runTest {
+        val viewModel = createViewModel(webRepository = ohneNetz, recipeRepository = FakeRecipeRepository(sammlung))
+        viewModel.starte(RecipeChoice.HAEUFIG_GEKOCHT)
+        listOf("Rösti", "Älplermagronen", "Omas Hackbraten").forEach { viewModel.wischen(it, liked = it == "Rösti") }
+        assertEquals(DeckStep.FERTIG, viewModel.uiState.value.step)
+        assertTrue(viewModel.uiState.value.exhausted)
+
+        viewModel.onRestart()
+        assertEquals(RecipeChoice.HAEUFIG_GEKOCHT, viewModel.uiState.value.choice, "Die Auswahl bleibt stehen")
+        viewModel.onStart()
+
+        assertEquals(3, viewModel.sichtbareTitel().size)
+    }
+
+    @Test
+    fun `ohne ein passendes eigenes Rezept heisst es nicht, das Netz fehle`() = runTest {
+        val viewModel = createViewModel(webRepository = ohneNetz)
+
+        viewModel.starte(RecipeChoice.HAEUFIG_GEKOCHT)
+
+        assertTrue(viewModel.uiState.value.nothingFits)
+        assertFalse(viewModel.uiState.value.loadFailed)
+        viewModel.onChoiceChange(RecipeChoice.NEU)
+        assertFalse(viewModel.uiState.value.nothingFits, "Mit einer anderen Auswahl gilt der Hinweis nicht mehr")
+    }
+
+    @Test
+    fun `antippen einer eigenen Karte zeigt ihre Zutaten aus der Sammlung`() = runTest {
+        val web = ohneNetz
+        val viewModel = createViewModel(webRepository = web, recipeRepository = FakeRecipeRepository(sammlung))
+        viewModel.starte(RecipeChoice.HAEUFIG_GEKOCHT)
+
+        viewModel.onInfoRequest(
+            viewModel.uiState.value.remainingCards
+                .first()
+                .id,
+        )
+
+        val info = viewModel.uiState.value.info!!
+        assertEquals("Rösti", info.title)
+        assertEquals(listOf("Kartoffeln", "Butter"), info.ingredients.map { it.name })
+        assertFalse(info.isLoading)
+        assertTrue(web.loadCalls.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ was nach der Runde geschieht
+
+    @Test
+    fun `die Ausbeute kommt in den Wochenplan - Eigenes als Eigenes, Neues ohne Umweg ueber die Sammlung`() = runTest {
+        val suppe = karte("Linsensuppe")
+        val rezepte = FakeRecipeRepository(sammlung)
+        val plan = FakePlanRepository()
+        val web = FakeWebRecipeRepository(
+            pool = pool(suppe),
+            recipeByUrl = mapOf(seite(suppe, "300 g Linsen", "2 Karotten")),
+        )
+        val viewModel =
+            createViewModel(webRepository = web, recipeRepository = rezepte, planRepository = plan)
+        viewModel.starte(RecipeChoice.GEMISCHT)
+        viewModel.wischen("Rösti", liked = true)
+        viewModel.wischen("Linsensuppe", liked = true)
+        viewModel.onFinishEarly()
+        assertTrue(viewModel.uiState.value.hasUnusedFinds)
+
+        viewModel.onPlanLiked()
+
+        val imPlan = plan.currentPlan().mapNotNull { rezepte.getRecipe(it.recipeId) }
+        assertEquals(setOf("Rösti", "Linsensuppe"), imPlan.map { it.title }.toSet())
+        assertEquals(2L, imPlan.first { it.title == "Rösti" }.id, "Keine zweite Kopie des eigenen Rezepts")
+        assertFalse(imPlan.first { it.title == "Linsensuppe" }.inCollection)
+        val outcome = viewModel.uiState.value.outcome
+        assertEquals(2, outcome.planned?.added)
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertFalse(viewModel.uiState.value.hasUnusedFinds, "Nichts geht mehr verloren")
+
+        // Und behalten laesst sich das Neue danach trotzdem noch - ohne Dublette, und ohne die
+        // Seite ein zweites Mal zu laden.
+        assertEquals(listOf(suppe.url), web.loadCalls)
+        viewModel.onKeepLiked()
+        assertEquals(listOf(suppe.url), web.loadCalls)
+        assertEquals(1, viewModel.uiState.value.outcome.kept)
+        assertEquals(1, rezepte.everything.count { it.title == "Linsensuppe" })
+        assertTrue(rezepte.everything.first { it.title == "Linsensuppe" }.inCollection)
+    }
+
+    /** Jeder Platz der Woche ist belegt - ueberall steht Gratin. */
+    private val volleWoche = Weekday.entries.flatMap { tag ->
+        MealSlot.entries.map { slot ->
+            PlanEntry(
+                day = tag,
+                slot = slot,
+                recipeId = 3L,
+                title = "Kartoffelgratin",
+                photoUri = null,
+                prepTimeMinutes = null,
+                servings = 2,
+                cost = 5.0,
+                label = MealLabel.ALLTAG,
+            )
+        }
+    }
+
+    @Test
+    fun `ist die Woche voll, wird gefragt, bevor etwas weicht`() = runTest {
+        val rezepte = FakeRecipeRepository(sammlung)
+        val plan = FakePlanRepository(volleWoche)
+        val viewModel = createViewModel(webRepository = ohneNetz, recipeRepository = rezepte, planRepository = plan)
+        viewModel.starte(RecipeChoice.HAEUFIG_GEKOCHT, ziel = 1)
+        viewModel.wischen("Rösti", liked = true)
+
+        viewModel.onPlanLiked()
+        assertEquals(1, viewModel.uiState.value.outcome.askToReplace)
+        assertTrue(plan.currentPlan().none { it.recipeId == 2L }, "Ungefragt weicht nichts")
+
+        viewModel.onReplaceInPlan()
+        val outcome = viewModel.uiState.value.outcome
+        assertEquals(0, outcome.askToReplace)
+        assertEquals(1, outcome.planned?.replaced)
+        assertEquals(1, plan.currentPlan().count { it.recipeId == 2L })
+    }
+
+    @Test
+    fun `laesst sich nichts laden, gilt die Ausbeute nicht als erledigt`() = runTest {
+        val suppe = karte("Linsensuppe")
+        val viewModel = createViewModel(webRepository = FakeWebRecipeRepository(pool = pool(suppe)))
+        viewModel.onTargetChange(1)
+        viewModel.onStart()
+        viewModel.wischen("Linsensuppe", liked = true)
+
+        viewModel.onPlanLiked()
+
+        assertEquals(0, viewModel.uiState.value.outcome.inPlan)
+        assertEquals(1, viewModel.uiState.value.outcome.notLoaded)
+        assertTrue(viewModel.uiState.value.hasUnusedFinds)
+        assertFalse(viewModel.uiState.value.isSaving)
+    }
+
+    @Test
+    fun `fehlt nach dem Einplanen ein Rezept, holt der zweite Anlauf nur dieses nach`() = runTest {
+        val suppe = karte("Linsensuppe")
+        val curry = karte("Gemüsecurry")
+        val web = FakeWebRecipeRepository(
+            pool = pool(suppe, curry),
+            recipeByUrl = mapOf(
+                seite(suppe, "300 g Linsen", "2 Karotten"),
+                seite(curry, "400 g Kichererbsen", "4 dl Kokosmilch"),
+            ),
+        ).apply { unreachable = setOf(curry.url) }
+        val plan = FakePlanRepository()
+        val viewModel = createViewModel(webRepository = web, planRepository = plan)
+        viewModel.onTargetChange(2)
+        viewModel.onStart()
+        viewModel.wischen("Linsensuppe", liked = true)
+        viewModel.wischen("Gemüsecurry", liked = true)
+
+        viewModel.onPlanLiked()
+        assertEquals(1, viewModel.uiState.value.outcome.inPlan)
+        assertEquals(1, viewModel.uiState.value.outcome.notLoaded)
+
+        web.unreachable = emptySet()
+        web.loadCalls.clear()
+        viewModel.onPlanLiked()
+
+        val outcome = viewModel.uiState.value.outcome
+        assertEquals(listOf(curry.url), web.loadCalls, "Die Suppe steht schon im Plan")
+        assertEquals(PlanAddition(added = 2), outcome.planned)
+        assertEquals(0, outcome.notLoaded)
+        assertEquals(2, plan.currentPlan().size)
+    }
+
+    @Test
+    fun `wer die volle Woche so laesst, kann es sich noch anders ueberlegen`() = runTest {
+        val rezepte = FakeRecipeRepository(sammlung)
+        val plan = FakePlanRepository(volleWoche)
+        val viewModel = createViewModel(webRepository = ohneNetz, recipeRepository = rezepte, planRepository = plan)
+        viewModel.starte(RecipeChoice.HAEUFIG_GEKOCHT, ziel = 1)
+        viewModel.wischen("Rösti", liked = true)
+
+        viewModel.onPlanLiked()
+        viewModel.onKeepPlanAsIs()
+        assertEquals(0, viewModel.uiState.value.outcome.askToReplace)
+        assertEquals(
+            1,
+            viewModel.uiState.value.outcome.planned
+                ?.noRoom
+                ?.size,
+        )
+        assertTrue(viewModel.uiState.value.hasUnusedFinds, "Eingeplant ist nichts - die Ausbeute waere verloren")
+
+        viewModel.onPlanLiked()
+        assertEquals(1, viewModel.uiState.value.outcome.askToReplace)
+    }
+
+    @Test
+    fun `wer nur Getraenke sucht, bekommt den Wochenplan nicht angeboten`() = runTest {
+        val viewModel = createViewModel(webRepository = FakeWebRecipeRepository(pool = pool(karte("Mojito"))))
+        viewModel.onCourseChange(CourseChoice.GETRAENKE)
+        viewModel.onTargetChange(1)
+        viewModel.onStart()
+        viewModel.wischen("Mojito", liked = true)
+
+        assertFalse(viewModel.uiState.value.canPlan)
+    }
+
+    @Test
+    fun `zu zweit weiter - Selbsterfasstes geht ohne erfundene Adresse und ohne privates Foto mit`() = runTest {
+        val mitFoto = eigenes(1L, "Omas Hackbraten").copy(photoUri = "file:///data/hackbraten.jpg")
+        val viewModel =
+            createViewModel(webRepository = ohneNetz, recipeRepository = FakeRecipeRepository(listOf(mitFoto)))
+        viewModel.starte(RecipeChoice.GESPEICHERT, ziel = 1)
+        viewModel.wischen("Omas Hackbraten", liked = true)
+
+        viewModel.prepareTogether()
+
+        val geteilt = auswahl.peek().single()
+        assertTrue(geteilt.isHandwritten)
+        assertNull(geteilt.imageUrl)
     }
 }

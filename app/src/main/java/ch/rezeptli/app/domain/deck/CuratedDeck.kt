@@ -12,6 +12,10 @@ import kotlin.random.Random
  *
  * Mehr als das weiss das Verzeichnis nicht. Zutaten und Zubereitung holt die App erst,
  * wenn jemand das Rezept behalten will.
+ *
+ * Auf dem Stapel liegen auch Karten aus der eigenen Sammlung ([own]). Ihr Rezept ist schon
+ * da - zu laden oder zu pruefen gibt es nichts mehr. Ihre [url] ist nur ein Erkennungszeichen:
+ * Ein selbst erfasstes Rezept hat keine Adresse.
  */
 data class DeckEntry(
     val url: String,
@@ -19,7 +23,25 @@ data class DeckEntry(
     val imageUrl: String? = null,
     val sourceId: String,
     val sourceName: String,
-)
+    val own: Own? = null,
+) {
+    val isOwn: Boolean get() = own != null
+
+    /** Was die App ueber ein eigenes Rezept schon weiss. */
+    data class Own(
+        val recipeId: Long,
+        /** Die Seite, von der es einmal kam - `null` bei einem selbst erfassten Rezept. */
+        val sourceUrl: String? = null,
+        val prepTimeMinutes: Int? = null,
+        val cookCount: Int = 0,
+    )
+
+    companion object {
+        const val OWN_SOURCE = "eigene"
+
+        fun ownUrl(recipeId: Long): String = "rezeptli:rezept/$recipeId"
+    }
+}
 
 /**
  * Stellt den Stapel zusammen, mit dem die App startet.

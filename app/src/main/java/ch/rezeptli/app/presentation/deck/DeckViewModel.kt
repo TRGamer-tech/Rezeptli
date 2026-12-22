@@ -4,18 +4,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
 import ch.rezeptli.app.domain.deck.DeckEntry
+import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.multiplayer.SharedRecipe
 import ch.rezeptli.app.domain.multiplayer.SharedSelectionHolder
+import ch.rezeptli.app.domain.plan.AddToPlanUseCase
 import ch.rezeptli.app.domain.plan.CardRules
 import ch.rezeptli.app.domain.plan.CheckRecipeCardUseCase
 import ch.rezeptli.app.domain.plan.CourseChoice
 import ch.rezeptli.app.domain.plan.DietaryFilter
+import ch.rezeptli.app.domain.plan.PlanAddMode
+import ch.rezeptli.app.domain.plan.PlanAddition
 import ch.rezeptli.app.domain.plan.ReadRecipeCardUseCase
 import ch.rezeptli.app.domain.profile.LanguageRegion
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.repository.WebRecipeRepository
+import ch.rezeptli.app.domain.usecase.BuildOwnDeckUseCase
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
@@ -54,10 +60,17 @@ data class DeckUiState(
     val target: Int? = DEFAULT_TARGET,
     /** Wonach gesucht wird: Essen, Getraenke oder beides. */
     val course: CourseChoice = CourseChoice.ESSEN,
+    /** Woraus der Stapel entsteht: aus neuen Rezepten, aus der eigenen Sammlung oder aus beidem. */
+    val choice: RecipeChoice = RecipeChoice.NEU,
     val cards: List<DeckEntry> = emptyList(),
     val liked: List<DeckEntry> = emptyList(),
     val isSaving: Boolean = false,
-    val savedCount: Int = 0,
+    /** So viele Rezeptseiten muessen dafuer geholt werden ... */
+    val toFetch: Int = 0,
+    /** ... und so viele sind erledigt. */
+    val fetched: Int = 0,
+    /** Was mit der Ausbeute schon geschehen ist. */
+    val outcome: DeckOutcome = DeckOutcome(),
     val loadFailed: Boolean = false,
     /** Das Verzeichnis ist da, aber nichts darin passt zur Auswahl - oder alles ist schon gespeichert. */
     val nothingFits: Boolean = false,
@@ -79,20 +92,36 @@ data class DeckUiState(
      * waere nur eine leere Flaeche mit Titel. Karten ohne Bild bleiben im Hintergrund
      * liegen, bis ihr Bild da ist (oder sie ganz herausfallen, wenn keins zu holen war),
      * und tauchen dann von selbst auf.
+     *
+     * Eigene Rezepte erscheinen auch ohne Foto: Die kennt man am Titel, und wer Omas
+     * Hackbraten nie fotografiert hat, soll ihn trotzdem vorgelegt bekommen.
      */
     val remainingCards: List<RecipeSummary>
         get() = cards
-            .filter { it.imageUrl != null && (!rules.needsPage || it.url in approved) }
+            .filter { it.isOwn || (it.imageUrl != null && (!rules.needsPage || it.url in approved)) }
             .map { eintrag ->
                 RecipeSummary(
                     id = eintrag.url.hashCode().toLong(),
                     title = eintrag.title,
                     photoUri = eintrag.imageUrl,
-                    prepTimeMinutes = null,
+                    prepTimeMinutes = eintrag.own?.prepTimeMinutes,
+                    cookCount = eintrag.own?.cookCount ?: 0,
                 )
             }
 
+    /** Gehoert die Karte mit dieser Nummer (siehe [remainingCards]) zur eigenen Sammlung? */
+    fun isOwnCard(cardId: Long): Boolean = cards.any { it.isOwn && it.url.hashCode().toLong() == cardId }
+
     val foundCount: Int get() = liked.size
+
+    /** Was von der Ausbeute noch nicht in der Sammlung steht. Eigenes muss niemand noch einmal speichern. */
+    val likedNew: List<DeckEntry> get() = liked.filterNot { it.isOwn }
+
+    /** In den Wochenplan gehoeren Mahlzeiten - eine Runde nur mit Getraenken bietet das nicht an. */
+    val canPlan: Boolean get() = liked.isNotEmpty() && course != CourseChoice.GETRAENKE
+
+    /** Geht beim Verlassen etwas verloren? Nicht mehr, sobald mit der Ausbeute etwas geschehen ist. */
+    val hasUnusedFinds: Boolean get() = step == DeckStep.FERTIG && liked.isNotEmpty() && !outcome.isUsed
 
     /** Wie viel vom Ziel geschafft ist - fuer den Fortschrittsbalken. Ohne Ziel unbenutzt. */
     val progress: Float get() = when (val ziel = target) {
@@ -104,24 +133,49 @@ data class DeckUiState(
     val isEmpty: Boolean get() = remainingCards.isEmpty()
 }
 
+/**
+ * Was nach der Runde mit den Rezepten geschehen ist, die gefallen haben.
+ *
+ * Behalten und einplanen schliessen sich nicht aus - darum bleibt die Ausbeute stehen, bis
+ * jemand eine neue Runde beginnt.
+ */
+data class DeckOutcome(
+    /** So viele stehen jetzt in der Sammlung. */
+    val kept: Int = 0,
+    val planned: PlanAddition? = null,
+    /** So viele Rezeptseiten liessen sich nicht laden. */
+    val notLoaded: Int = 0,
+    /** So viele Gerichte fanden keinen freien Platz - die Frage, ob sie etwas ersetzen sollen, ist offen. */
+    val askToReplace: Int = 0,
+) {
+    /** So viele stehen im Wochenplan - neu dazugekommen oder schon vorher dort. */
+    val inPlan: Int get() = planned?.let { it.placed + it.alreadyPlanned } ?: 0
+
+    val isUsed: Boolean get() = kept > 0 || inPlan > 0
+}
+
 /** Vorschlaege fuer die Anzahl - die meisten Haushalte planen in dieser Groessenordnung. */
 val TARGET_OPTIONS = listOf(1, 2, 3, 4, 5, 7)
 
 const val DEFAULT_TARGET = 3
 
 /**
- * Fuehrt durch eine Wischrunde aus dem Rezeptverzeichnis.
+ * Fuehrt durch eine Wischrunde - durch neue Rezepte, durch die eigenen oder durch beide.
  *
- * Die Runde beginnt mit zwei Fragen - wie viele Gerichte, und ob Essen, Getraenke oder
- * beides - jedes Mal, nicht einmalig in den Einstellungen: Das haengt an der Woche und an
- * der Laune, nicht an der Person.
+ * Die Runde beginnt mit drei Fragen - woraus der Stapel entsteht, wie viele Gerichte es
+ * werden sollen, und ob Essen, Getraenke oder beides - jedes Mal, nicht einmalig in den
+ * Einstellungen: Das haengt an der Woche und an der Laune, nicht an der Person. Alle drei
+ * sind vorbelegt; wer nichts aendern will, tippt auf "Losgehts".
  *
- * Gezeigt wird nur Neues: Was schon in der Sammlung steht, muss niemand noch einmal
- * entdecken. Ist die Anzahl erreicht, endet die Runde von selbst.
+ * Vorgewaehlt ist Neues ([RecipeChoice]): Was schon in der Sammlung steht, muss niemand noch
+ * einmal entdecken. Wer aber wissen will, worauf er diese Woche Lust hat, wischt durch die
+ * eigenen Rezepte - und legt die Treffer gleich in den Wochenplan. Ist die Anzahl erreicht,
+ * endet die Runde von selbst.
  */
 @HiltViewModel
 class DeckViewModel @Inject constructor(
     private val buildDeck: BuildSwipeDeckUseCase,
+    private val buildOwnDeck: BuildOwnDeckUseCase,
     private val selectionHolder: SharedSelectionHolder,
     private val webRepository: WebRecipeRepository,
     private val loadWebRecipe: LoadWebRecipeUseCase,
@@ -130,12 +184,19 @@ class DeckViewModel @Inject constructor(
     private val recipeRepository: RecipeRepository,
     private val checkCard: CheckRecipeCardUseCase,
     private val readCard: ReadRecipeCardUseCase,
+    private val addToPlan: AddToPlanUseCase,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DeckUiState())
     val uiState: StateFlow<DeckUiState> = _uiState.asStateFlow()
 
     /** Schon gesehene Adressen - damit ein Nachschlag keine Wiederholung wird. */
     private val gesehen = mutableSetOf<String>()
+
+    /**
+     * Eigene Karten, die in dieser Runde schon gezogen sind. Anders als bei Neuem gilt das nur
+     * fuer eine Runde: Die eigene Sammlung ist klein, und naechste Woche hat man auf anderes Lust.
+     */
+    private val eigeneGesehen = mutableSetOf<String>()
 
     /** Die Adressen der Sammlung, beim Start der Runde gelesen. */
     private var gespeichert: Set<String> = emptySet()
@@ -163,14 +224,20 @@ class DeckViewModel @Inject constructor(
         _uiState.update { it.copy(course = course) }
     }
 
+    fun onChoiceChange(choice: RecipeChoice) {
+        _uiState.update { it.copy(choice = choice, loadFailed = false, nothingFits = false) }
+    }
+
     fun onStart() {
         val target = _uiState.value.target
         val course = _uiState.value.course
         val meineRunde = neueRunde()
+        eigeneGesehen.clear()
         _uiState.update {
             it.copy(
                 step = DeckStep.LADEN,
                 liked = emptyList(),
+                outcome = DeckOutcome(),
                 loadFailed = false,
                 nothingFits = false,
                 exhausted = false,
@@ -190,14 +257,14 @@ class DeckViewModel @Inject constructor(
             // Etwas mehr Karten als Ziele: Es wird ja auch abgelehnt. Ohne Ziel gibt es
             // keine Zahl, von der sich das ableiten liesse - dann ein fester Vorrat.
             val groesse = target?.let { CuratedDeckBuilder.deckSizeFor(it) } ?: ENDLESS_INITIAL_SIZE
-            val deck = buildDeck(size = groesse, exclude = gesehen + gespeichert, onlyRegion = region, rules = rules)
+            val deck = ziehen(groesse, rules)
             if (meineRunde != runde) return@launch
-            gesehen += deck.map { it.url }
+            merken(deck)
 
             // Ein leerer Stapel hat zwei moegliche Gruende, und die Person soll den richtigen
             // erfahren: kein Netz - oder ein Verzeichnis, in dem nichts (mehr) zur Auswahl passt.
             val leer = deck.isEmpty()
-            val ohneVerzeichnis = leer && webRepository.deckPool().isEmpty
+            val ohneVerzeichnis = leer && !_uiState.value.choice.isOwn && webRepository.deckPool().isEmpty
             _uiState.update {
                 it.copy(
                     step = if (leer) DeckStep.ANZAHL else DeckStep.WISCHEN,
@@ -211,6 +278,36 @@ class DeckViewModel @Inject constructor(
     }
 
     /**
+     * Zieht die naechsten Karten - je nach Auswahl aus der Sammlung, aus dem Verzeichnis oder
+     * aus beidem.
+     *
+     * Aus der eigenen Sammlung kommt gleich alles, was passt: Es ist schon da, und erst so
+     * liegt bei "haeufig gekocht" wirklich das Haeufigste oben. Gemischt ist halb und halb;
+     * gibt eine Seite weniger her, fuellt die andere auf.
+     */
+    private suspend fun ziehen(groesse: Int, rules: CardRules): List<DeckEntry> {
+        val choice = _uiState.value.choice
+        val eigene = buildOwnDeck(choice, rules, exclude = eigeneGesehen)
+        if (choice.isOwn) return eigene
+
+        val halb = eigene.size.coerceAtMost(groesse / 2)
+        val neue = buildDeck(
+            size = groesse - halb,
+            exclude = gesehen + gespeichert,
+            onlyRegion = region,
+            rules = rules,
+        )
+        if (eigene.isEmpty()) return neue
+        return (neue + eigene.take(groesse - neue.size)).shuffled()
+    }
+
+    private fun merken(karten: List<DeckEntry>) {
+        val (eigene, neue) = karten.partition { it.isOwn }
+        eigeneGesehen += eigene.map { it.url }
+        gesehen += neue.map { it.url }
+    }
+
+    /**
      * Beginnt eine neue Runde und gibt ihre Nummer zurueck.
      *
      * Was noch fuer die vorige Runde unterwegs ist - ein Nachschub, eine Pruefung -, erkennt
@@ -219,6 +316,8 @@ class DeckViewModel @Inject constructor(
     private fun neueRunde(): Int {
         runde += 1
         verlauf.clear()
+        eingeplant.clear()
+        ohnePlatz = emptyMap()
         vorratLeer = false
         nachschubLaeuft = false
         return runde
@@ -279,7 +378,8 @@ class DeckViewModel @Inject constructor(
 
     fun onRestart() {
         neueRunde()
-        _uiState.value = DeckUiState(target = _uiState.value.target, course = _uiState.value.course)
+        eigeneGesehen.clear()
+        _uiState.update { DeckUiState(target = it.target, course = it.course, choice = it.choice) }
     }
 
     /**
@@ -290,6 +390,13 @@ class DeckViewModel @Inject constructor(
      */
     fun onInfoRequest(cardId: Long) {
         val eintrag = _uiState.value.cards.firstOrNull { it.url.hashCode().toLong() == cardId } ?: return
+        eintrag.own?.let { eigenes ->
+            viewModelScope.launch {
+                val rezept = recipeRepository.getRecipe(eigenes.recipeId) ?: return@launch
+                _uiState.update { it.copy(info = CardInfo.of(rezept)) }
+            }
+            return
+        }
         val anfang = CardInfo(
             title = eintrag.title,
             sourceName = eintrag.sourceName,
@@ -331,25 +438,104 @@ class DeckViewModel @Inject constructor(
      * Erst hier wird pro Rezept eine Seite geladen. Waehrend des Wischens waere das
      * verschwendet: Die meisten Karten werden abgelehnt.
      */
-    fun onKeepLiked(onDone: (Int) -> Unit) {
+    fun onKeepLiked() = nutzen { runde ->
+        val neue = _uiState.value.likedNew
+        val geholt = holen(neue)
+        geholt.values.forEach { rezept ->
+            // Steht das Rezept schon auf dem Geraet, etwa im Plan, gehoert es ab jetzt zur Sammlung.
+            val schonDa = rezept.id != 0L
+            if (schonDa) recipeRepository.setInCollection(rezept.id, inCollection = true) else saveRecipe(rezept)
+        }
+        if (runde != this.runde) return@nutzen
+        _uiState.update {
+            it.copy(outcome = it.outcome.copy(kept = geholt.size, notLoaded = neue.size - geholt.size))
+        }
+    }
+
+    /**
+     * Legt die Ausbeute in den Wochenplan - Eigenes und Neues.
+     *
+     * Zuerst auf freie Plaetze. Ist die Woche voll, wird gefragt, bevor etwas weicht: Ein Plan
+     * ersetzt nichts von selbst (siehe [AddToPlanUseCase]). Liess sich eine Seite nicht laden,
+     * holt ein zweiter Anlauf nur das nach, was noch fehlt.
+     */
+    fun onPlanLiked() = nutzen { runde ->
+        val offen = _uiState.value.liked.filterNot { it.url in eingeplant }
+        val geholt = holen(offen)
+        if (runde == this.runde) {
+            _uiState.update { it.copy(outcome = it.outcome.copy(notLoaded = offen.size - geholt.size)) }
+        }
+        einplanen(geholt, PlanAddMode.FREE_ONLY, runde)
+    }
+
+    private suspend fun einplanen(gerichte: Map<String, Recipe>, mode: PlanAddMode, runde: Int) {
+        if (gerichte.isEmpty()) return
+        val ergebnis = addToPlan(gerichte.values.toList(), mode)
+        if (runde != this.runde) return
+
+        ohnePlatz = gerichte.filterValues { it in ergebnis.noRoom }
+        eingeplant += gerichte.keys - ohnePlatz.keys
+        _uiState.update { state ->
+            val bisher = state.outcome.planned ?: PlanAddition()
+            state.copy(
+                outcome = state.outcome.copy(
+                    planned = PlanAddition(
+                        added = bisher.added + ergebnis.added,
+                        replaced = bisher.replaced + ergebnis.replaced,
+                        alreadyPlanned = bisher.alreadyPlanned + ergebnis.alreadyPlanned,
+                        noRoom = ergebnis.noRoom,
+                    ),
+                    // Wer schon Ja gesagt hat, wird nicht noch einmal gefragt: Dann ist alles gekocht.
+                    askToReplace = if (mode == PlanAddMode.FREE_ONLY) ergebnis.noRoom.size else 0,
+                ),
+            )
+        }
+    }
+
+    /** Die Woche ist voll, und die Antwort war Ja: Geplantes, das noch nicht gekocht ist, weicht. */
+    fun onReplaceInPlan() {
+        val wartend = ohnePlatz
+        _uiState.update { it.copy(outcome = it.outcome.copy(askToReplace = 0)) }
+        nutzen { runde -> einplanen(wartend, PlanAddMode.REPLACE_UNCOOKED, runde) }
+    }
+
+    /** Die Woche bleibt, wie sie ist. */
+    fun onKeepPlanAsIs() {
+        _uiState.update { it.copy(outcome = it.outcome.copy(askToReplace = 0)) }
+    }
+
+    /** Karten dieser Runde, deren Gericht schon im Wochenplan steht ([DeckEntry.url]). */
+    private val eingeplant = mutableSetOf<String>()
+
+    /** Gerichte, die in der Woche keinen Platz fanden - fuer die Frage, ob sie etwas ersetzen sollen. */
+    private var ohnePlatz: Map<String, Recipe> = emptyMap()
+
+    /** Fuehrt eine Aktion mit der Ausbeute aus - immer nur eine zur Zeit. */
+    private fun nutzen(aktion: suspend (runde: Int) -> Unit) {
         if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true, savedCount = 0) }
-
+        _uiState.update { it.copy(isSaving = true, toFetch = 0, fetched = 0) }
+        val meineRunde = runde
         viewModelScope.launch {
-            var gespeichertAnzahl = 0
-            _uiState.value.liked.forEach { eintrag ->
-                when (val ergebnis = loadWebRecipe(eintrag.url)) {
-                    is WebImportOutcome.Loaded -> {
-                        saveRecipe(ergebnis.recipe)
-                        gespeichertAnzahl += 1
-                        _uiState.update { it.copy(savedCount = gespeichertAnzahl) }
-                    }
+            aktion(meineRunde)
+            if (meineRunde == runde) _uiState.update { it.copy(isSaving = false) }
+        }
+    }
 
-                    is WebImportOutcome.Failed -> Unit
-                }
+    /**
+     * Die ganzen Rezepte zu [karten] - vom Geraet, wenn sie schon da sind, sonst von ihrer Seite.
+     * Was sich nicht holen liess, fehlt im Ergebnis.
+     */
+    private suspend fun holen(karten: List<DeckEntry>): Map<String, Recipe> = buildMap {
+        _uiState.update { it.copy(toFetch = karten.count { karte -> !karte.isOwn }) }
+        karten.forEach { karte ->
+            val bekannt = karte.own?.recipeId ?: recipeRepository.findIdBySourceUrl(karte.url)
+            val rezept = if (bekannt != null) {
+                recipeRepository.getRecipe(bekannt)
+            } else {
+                (loadWebRecipe(karte.url) as? WebImportOutcome.Loaded)?.recipe
             }
-            _uiState.update { it.copy(isSaving = false) }
-            onDone(gespeichertAnzahl)
+            if (rezept != null) put(karte.url, rezept)
+            if (!karte.isOwn) _uiState.update { it.copy(fetched = it.fetched + 1) }
         }
     }
 
@@ -365,8 +551,11 @@ class DeckViewModel @Inject constructor(
                 SharedRecipe(
                     recipeId = eintrag.url.hashCode().toLong(),
                     title = eintrag.title,
-                    imageUrl = eintrag.imageUrl,
-                    sourceUrl = eintrag.url,
+                    // Ein Foto vom eigenen Telefon nuetzt dem anderen nichts.
+                    imageUrl = eintrag.imageUrl?.takeIf { it.startsWith("http") },
+                    // Ein selbst erfasstes Rezept hat keine Adresse - die Runde erkennt es am Titel.
+                    sourceUrl = if (eintrag.own != null) eintrag.own.sourceUrl else eintrag.url,
+                    prepTimeMinutes = eintrag.own?.prepTimeMinutes,
                 )
             },
         )
@@ -386,7 +575,7 @@ class DeckViewModel @Inject constructor(
     private fun bilderNachladen() {
         val offen = _uiState.value.cards
             .take(VORAUSLADEN)
-            .filter { it.imageUrl == null && it.url !in bildVersucht }
+            .filter { !it.isOwn && it.imageUrl == null && it.url !in bildVersucht }
         if (offen.isEmpty()) return
 
         bildVersucht += offen.map { it.url }
@@ -433,21 +622,16 @@ class DeckViewModel @Inject constructor(
         val sichtbar = if (state.rules.needsPage) {
             state.cards.size
         } else {
-            state.cards.count { it.imageUrl != null }
+            state.cards.count { it.isOwn || it.imageUrl != null }
         }
         if (sichtbar > REFILL_THRESHOLD) return
 
         nachschubLaeuft = true
         val meineRunde = runde
         viewModelScope.launch {
-            val nachschub = buildDeck(
-                size = REFILL_SIZE,
-                exclude = gesehen + gespeichert,
-                onlyRegion = region,
-                rules = state.rules,
-            )
+            val nachschub = ziehen(REFILL_SIZE, state.rules)
             if (meineRunde != runde) return@launch
-            gesehen += nachschub.map { it.url }
+            merken(nachschub)
             if (nachschub.isNotEmpty()) {
                 _uiState.update { it.copy(cards = it.cards + nachschub) }
             } else {
@@ -489,7 +673,7 @@ class DeckViewModel @Inject constructor(
     private fun kartenPruefen() {
         val state = _uiState.value
         val offen = state.cards
-            .filterNot { it.url in state.approved || it.url in pruefungVersucht }
+            .filterNot { it.isOwn || it.url in state.approved || it.url in pruefungVersucht }
             .take(PRUEF_VORAUS)
         if (offen.isEmpty()) return
         pruefungVersucht += offen.map { it.url }
@@ -549,7 +733,9 @@ class DeckViewModel @Inject constructor(
         }
 
         neueRunde()
-        gesehen -= state.cards.map { it.url }.toSet()
+        val offen = state.cards.map { it.url }.toSet()
+        gesehen -= offen
+        eigeneGesehen -= offen
         pruefungVersucht.clear()
         region = if (rules.needsPage) LanguageRegion.DEUTSCH else null
         _uiState.update { it.copy(rules = rules, approved = emptySet(), cards = emptyList(), canUndo = false) }

@@ -144,6 +144,13 @@ fun SwipeScreen(
                         onSwiped = onSwiped,
                         state = cardStackState,
                         onInfo = { recipe -> onInfo(recipe.id) },
+                        badge = { recipe ->
+                            if (recipe.cookCount > 0) {
+                                stringResource(R.string.herkunft_gekocht, recipe.cookCount)
+                            } else {
+                                null
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 20.dp, vertical = 8.dp),

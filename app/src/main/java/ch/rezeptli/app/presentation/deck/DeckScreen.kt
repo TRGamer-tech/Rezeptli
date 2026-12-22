@@ -47,7 +47,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.deck.DeckEntry
 import ch.rezeptli.app.domain.plan.CourseChoice
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.presentation.common.components.BouncyButton
+import ch.rezeptli.app.presentation.common.components.BouncyFilledTonalButton
 import ch.rezeptli.app.presentation.common.components.BouncyOutlinedButton
 import ch.rezeptli.app.presentation.common.components.BouncyTextButton
 import ch.rezeptli.app.presentation.common.components.ConfettiBurst
@@ -66,6 +68,7 @@ import ch.rezeptli.app.presentation.common.components.rememberEntranceState
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
 import ch.rezeptli.app.presentation.common.theme.cardSurface
+import ch.rezeptli.app.presentation.plan.labelRes
 import ch.rezeptli.app.presentation.swipe.RecipeInfoSheet
 import ch.rezeptli.app.presentation.swipe.SwipeCardStack
 import ch.rezeptli.app.presentation.swipe.SwipeDecisionButtons
@@ -74,14 +77,15 @@ import ch.rezeptli.app.presentation.swipe.rememberSwipeCardStackState
 /**
  * Der Einstieg in die App: wischen, nicht suchen.
  *
- * Der Stapel kommt aus dem Rezeptverzeichnis und richtet sich nach dem, was im
- * Onboarding angegeben wurde. Vor jeder Runde steht die Frage, wie viele Gerichte es
- * werden sollen - danach zaehlt die Runde mit und hoert von selbst auf.
+ * Der Stapel kommt aus dem Rezeptverzeichnis, aus der eigenen Sammlung oder aus beidem und
+ * richtet sich nach dem, was im Onboarding angegeben wurde. Vor jeder Runde steht die Frage,
+ * wie viele Gerichte es werden sollen - danach zaehlt die Runde mit und hoert von selbst auf.
  */
 @Composable
 fun DeckRoute(
     onOpenTogether: () -> Unit,
     onLeave: () -> Unit = {},
+    onOpenPlan: () -> Unit = {},
     viewModel: DeckViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -89,8 +93,7 @@ fun DeckRoute(
 
     // Mitten im Wischen fuehrt "Zurueck" nicht einfach hinaus: Ein versehentlicher Wisch
     // vom Bildschirmrand haette sonst die ganze Runde samt Auswahl gekostet.
-    val etwasZuVerlieren = uiState.step == DeckStep.WISCHEN ||
-        (uiState.step == DeckStep.FERTIG && uiState.liked.isNotEmpty())
+    val etwasZuVerlieren = uiState.step == DeckStep.WISCHEN || uiState.hasUnusedFinds
     BackHandler(enabled = etwasZuVerlieren) { abbrechenFragen = true }
 
     if (abbrechenFragen) {
@@ -119,6 +122,7 @@ fun DeckRoute(
         uiState = uiState,
         onTargetChange = viewModel::onTargetChange,
         onCourseChange = viewModel::onCourseChange,
+        onChoiceChange = viewModel::onChoiceChange,
         onStart = viewModel::onStart,
         onSwiped = viewModel::onSwiped,
         onUndo = viewModel::onUndo,
@@ -126,10 +130,14 @@ fun DeckRoute(
         onInfoDismiss = viewModel::onInfoDismiss,
         onFinishEarly = viewModel::onFinishEarly,
         onRestart = viewModel::onRestart,
-        // Zurueck auf den Anfang der naechsten Runde statt weg von der Karte -
-        // sonst landet man nach dem Speichern bei den Rezepten und muesste den
-        // Umweg ueber die Leiste nehmen, um weiterzuwischen.
-        onKeep = { viewModel.onKeepLiked { viewModel.onRestart() } },
+        onKeep = viewModel::onKeepLiked,
+        onPlan = viewModel::onPlanLiked,
+        onReplaceInPlan = viewModel::onReplaceInPlan,
+        onKeepPlanAsIs = viewModel::onKeepPlanAsIs,
+        onOpenPlan = {
+            viewModel.onRestart()
+            onOpenPlan()
+        },
         onTogether = {
             viewModel.prepareTogether()
             onOpenTogether()
@@ -155,10 +163,18 @@ fun DeckScreen(
     onTogether: () -> Unit,
     modifier: Modifier = Modifier,
     onTogetherDirect: () -> Unit = {},
+    onChoiceChange: (RecipeChoice) -> Unit = {},
+    onPlan: () -> Unit = {},
+    onReplaceInPlan: () -> Unit = {},
+    onKeepPlanAsIs: () -> Unit = {},
+    onOpenPlan: () -> Unit = {},
 ) {
     val motion = RezeptliTheme.motion
 
     uiState.info?.let { info -> RecipeInfoSheet(info = info, onDismiss = onInfoDismiss) }
+    if (uiState.outcome.askToReplace > 0) {
+        WeekFullDialog(count = uiState.outcome.askToReplace, onReplace = onReplaceInPlan, onKeep = onKeepPlanAsIs)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -191,6 +207,7 @@ fun DeckScreen(
                     uiState = uiState,
                     onTargetChange = onTargetChange,
                     onCourseChange = onCourseChange,
+                    onChoiceChange = onChoiceChange,
                     onStart = onStart,
                     onTogether = onTogetherDirect,
                 )
@@ -208,6 +225,8 @@ fun DeckScreen(
                 DeckStep.FERTIG -> ResultStep(
                     uiState = uiState,
                     onKeep = onKeep,
+                    onPlan = onPlan,
+                    onOpenPlan = onOpenPlan,
                     onTogether = onTogether,
                     onRestart = onRestart,
                 )
@@ -216,24 +235,74 @@ fun DeckScreen(
     }
 }
 
-/** Die Fragen vor jeder Runde: wie viele Gerichte, und Essen oder Getraenke? */
+/**
+ * Die Fragen vor jeder Runde: woraus, wie viele Gerichte, und Essen oder Getraenke?
+ *
+ * Alle sind vorbelegt. Darum steht "Losgehts" fest am unteren Rand, waehrend die Fragen
+ * darueber rollen: Wer nichts aendern will, soll den Knopf nicht erst suchen muessen.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TargetStep(
     uiState: DeckUiState,
     onTargetChange: (Int?) -> Unit,
     onCourseChange: (CourseChoice) -> Unit,
+    onChoiceChange: (RecipeChoice) -> Unit,
     onStart: () -> Unit,
     onTogether: () -> Unit,
 ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Questions(
+            uiState = uiState,
+            onTargetChange = onTargetChange,
+            onCourseChange = onCourseChange,
+            onChoiceChange = onChoiceChange,
+            onTogether = onTogether,
+            modifier = Modifier.weight(1f),
+        )
+        StartBar(uiState = uiState, onStart = onStart)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Questions(
+    uiState: DeckUiState,
+    onTargetChange: (Int?) -> Unit,
+    onCourseChange: (CourseChoice) -> Unit,
+    onChoiceChange: (RecipeChoice) -> Unit,
+    onTogether: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = modifier
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        SectionCard(title = stringResource(R.string.stapel_anzahl_frage), index = 0) {
+        // Zuerst, worum es ueberhaupt geht: Neues entdecken oder unter Bekanntem waehlen.
+        SectionCard(title = stringResource(R.string.stapel_auswahl_frage), index = 0) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                DECK_CHOICES.forEach { auswahl ->
+                    RezeptliFilterChip(
+                        selected = uiState.choice == auswahl,
+                        onClick = { onChoiceChange(auswahl) },
+                        label = stringResource(auswahl.labelRes()),
+                    )
+                }
+            }
+            Text(
+                stringResource(uiState.choice.deckHintRes()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SectionCard(title = stringResource(R.string.stapel_anzahl_frage), index = 1) {
             Text(
                 stringResource(R.string.stapel_anzahl_hinweis),
                 style = MaterialTheme.typography.bodyMedium,
@@ -258,7 +327,7 @@ private fun TargetStep(
             }
         }
 
-        SectionCard(title = stringResource(R.string.stapel_art_frage), index = 1) {
+        SectionCard(title = stringResource(R.string.stapel_art_frage), index = 2) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -271,28 +340,49 @@ private fun TargetStep(
                     )
                 }
             }
-            Text(
-                stringResource(R.string.stapel_nur_neues),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
 
+        // Die gemeinsame Runde steht gleich hier: Wer einen Code bekommen hat, soll nicht
+        // erst allein wischen muessen, um beitreten zu koennen.
+        BouncyOutlinedButton(
+            onClick = onTogether,
+            modifier = Modifier
+                .entrance(3)
+                .fillMaxWidth()
+                .heightIn(min = 52.dp),
+        ) {
+            Icon(imageVector = Icons.Filled.Group, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text = stringResource(R.string.stapel_zu_zweit), modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+/** "Losgehts" - und direkt darueber, warum es beim letzten Mal nicht losging. */
+@Composable
+private fun StartBar(uiState: DeckUiState, onStart: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         if (uiState.loadFailed || uiState.nothingFits) {
             Text(
                 stringResource(
-                    if (uiState.loadFailed) R.string.stapel_kein_vorrat else R.string.stapel_nichts_passendes,
+                    when {
+                        uiState.loadFailed -> R.string.stapel_kein_vorrat
+                        uiState.choice == RecipeChoice.HAEUFIG_GEKOCHT -> R.string.stapel_nichts_gekocht
+                        uiState.choice == RecipeChoice.GESPEICHERT -> R.string.stapel_nichts_gespeichert
+                        else -> R.string.stapel_nichts_passendes
+                    },
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.entrance(2),
             )
         }
-
         BouncyButton(
             onClick = onStart,
             modifier = Modifier
-                .entrance(3)
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
         ) {
@@ -307,20 +397,22 @@ private fun TargetStep(
                     .size(20.dp),
             )
         }
-
-        // Die gemeinsame Runde steht gleich hier: Wer einen Code bekommen hat, soll nicht
-        // erst allein wischen muessen, um beitreten zu koennen.
-        BouncyOutlinedButton(
-            onClick = onTogether,
-            modifier = Modifier
-                .entrance(4)
-                .fillMaxWidth()
-                .heightIn(min = 52.dp),
-        ) {
-            Icon(imageVector = Icons.Filled.Group, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(text = stringResource(R.string.stapel_zu_zweit), modifier = Modifier.padding(start = 8.dp))
-        }
     }
+}
+
+/** Neues steht vorn: Dafuer ist der Tab da. Das Eigene folgt, gemischt zum Schluss. */
+private val DECK_CHOICES = listOf(
+    RecipeChoice.NEU,
+    RecipeChoice.GESPEICHERT,
+    RecipeChoice.HAEUFIG_GEKOCHT,
+    RecipeChoice.GEMISCHT,
+)
+
+private fun RecipeChoice.deckHintRes(): Int = when (this) {
+    RecipeChoice.NEU -> R.string.stapel_nur_neues
+    RecipeChoice.GESPEICHERT -> R.string.stapel_nur_eigene
+    RecipeChoice.HAEUFIG_GEKOCHT -> R.string.stapel_nur_gekochte
+    RecipeChoice.GEMISCHT -> R.string.stapel_gemischt
 }
 
 /** Die Benennung der drei Moeglichkeiten - hier, weil nur die Oberflaeche Texte kennt. */
@@ -355,6 +447,13 @@ private fun SwipingStep(
                 },
                 state = stapel,
                 onInfo = { summary -> onInfo(summary.id) },
+                badge = { summary ->
+                    when {
+                        summary.cookCount > 0 -> stringResource(R.string.herkunft_gekocht, summary.cookCount)
+                        uiState.isOwnCard(summary.id) -> stringResource(R.string.herkunft_gespeichert)
+                        else -> null
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -430,6 +529,8 @@ private fun DeckProgress(uiState: DeckUiState) {
 private fun ResultStep(
     uiState: DeckUiState,
     onKeep: () -> Unit,
+    onPlan: () -> Unit,
+    onOpenPlan: () -> Unit,
     onTogether: () -> Unit,
     onRestart: () -> Unit,
 ) {
@@ -494,25 +595,7 @@ private fun ResultStep(
                         .padding(top = 8.dp)
                         .entrance(uiState.liked.size + 1, eintritt, "aktionen"),
                 ) {
-                    BouncyButton(
-                        onClick = onKeep,
-                        enabled = !uiState.isSaving,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp),
-                    ) {
-                        Text(
-                            if (uiState.isSaving) {
-                                stringResource(
-                                    R.string.stapel_speichern_laeuft,
-                                    uiState.savedCount,
-                                    uiState.liked.size,
-                                )
-                            } else {
-                                stringResource(R.string.stapel_speichern)
-                            },
-                        )
-                    }
+                    ResultActions(uiState = uiState, onKeep = onKeep, onPlan = onPlan, onOpenPlan = onOpenPlan)
 
                     // Party-Modus: dieselbe Auswahl, aber zu zweit entschieden.
                     BouncyOutlinedButton(
@@ -536,6 +619,8 @@ private fun ResultStep(
 
                     BouncyTextButton(
                         onClick = onRestart,
+                        // Waehrend geholt wird, soll niemand am Ergebnis vorbei weiterwischen.
+                        enabled = !uiState.isSaving,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
@@ -552,6 +637,91 @@ private fun ResultStep(
         // Geschafft - ein kurzer Konfettiregen ueber der Ausbeute.
         ConfettiBurst(trigger = uiState.liked.size, modifier = Modifier.fillMaxSize())
     }
+}
+
+/**
+ * Was mit der Ausbeute geschehen kann: in den Wochenplan, und Neues in die Sammlung.
+ *
+ * Beides schliesst sich nicht aus. Was erledigt ist, sagt eine Zeile, und der Knopf dazu
+ * verschwindet - so bleibt am Ende nur stehen, was noch zu tun ist.
+ */
+@Composable
+private fun ResultActions(uiState: DeckUiState, onKeep: () -> Unit, onPlan: () -> Unit, onOpenPlan: () -> Unit) {
+    val outcome = uiState.outcome
+    val breit = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 52.dp)
+
+    if (uiState.isSaving) {
+        Text(
+            text = if (uiState.toFetch == 0) {
+                stringResource(R.string.stapel_plan_laeuft)
+            } else {
+                stringResource(R.string.stapel_speichern_laeuft, uiState.fetched, uiState.toFetch)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    outcome.planned?.let { plan ->
+        OutcomeNote(plan.added, R.plurals.zuzweit_plan_dazu)
+        OutcomeNote(plan.replaced, R.plurals.zuzweit_plan_ersetzt)
+        OutcomeNote(plan.alreadyPlanned, R.plurals.zuzweit_plan_schon)
+        if (outcome.askToReplace == 0) OutcomeNote(plan.noRoom.size, R.plurals.zuzweit_plan_kein_platz)
+        if (plan.placed > 0) OutcomeText(stringResource(R.string.zuzweit_plan_einkauf))
+    }
+    OutcomeNote(outcome.kept, R.plurals.zuzweit_behalten_ergebnis)
+    OutcomeNote(outcome.notLoaded, R.plurals.zuzweit_nicht_geladen)
+
+    if (outcome.inPlan > 0) {
+        BouncyButton(onClick = onOpenPlan, enabled = !uiState.isSaving, modifier = breit) {
+            Text(stringResource(R.string.stapel_zum_plan))
+        }
+        // Ein Rezept liess sich nicht laden oder fand keinen Platz - der zweite Anlauf holt nur das nach.
+        if (uiState.canPlan && outcome.inPlan < uiState.liked.size) {
+            BouncyOutlinedButton(onClick = onPlan, enabled = !uiState.isSaving, modifier = breit) {
+                Text(stringResource(R.string.zuzweit_erneut))
+            }
+        }
+    } else if (uiState.canPlan) {
+        BouncyButton(onClick = onPlan, enabled = !uiState.isSaving, modifier = breit) {
+            Text(stringResource(R.string.stapel_in_den_plan))
+        }
+    }
+
+    // Eigenes steht schon in der Sammlung - der Knopf kommt nur, wenn etwas Neues dabei ist.
+    if (uiState.likedNew.isNotEmpty() && outcome.kept < uiState.likedNew.size) {
+        BouncyFilledTonalButton(onClick = onKeep, enabled = !uiState.isSaving, modifier = breit) {
+            Text(stringResource(R.string.stapel_speichern))
+        }
+    }
+}
+
+@Composable
+private fun OutcomeNote(count: Int, textRes: Int) {
+    if (count > 0) OutcomeText(pluralStringResource(textRes, count, count))
+}
+
+@Composable
+private fun OutcomeText(text: String) {
+    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Die Woche ist voll - ersetzt wird nur auf Wunsch. */
+@Composable
+private fun WeekFullDialog(count: Int, onReplace: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.zuzweit_woche_voll_titel)) },
+        text = { Text(pluralStringResource(R.plurals.stapel_woche_voll_text, count, count)) },
+        confirmButton = {
+            BouncyTextButton(onClick = onReplace) { Text(stringResource(R.string.zuzweit_woche_voll_ersetzen)) }
+        },
+        dismissButton = {
+            BouncyTextButton(onClick = onKeep) { Text(stringResource(R.string.zuzweit_woche_voll_lassen)) }
+        },
+    )
 }
 
 /** Ein gemochtes Rezept: kleines Foto, Titel, Quelle. */
@@ -580,7 +750,7 @@ private fun LikedRow(eintrag: DeckEntry, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                eintrag.sourceName,
+                if (eintrag.isOwn) stringResource(R.string.stapel_aus_sammlung) else eintrag.sourceName,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

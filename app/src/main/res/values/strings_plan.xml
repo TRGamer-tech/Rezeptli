@@ -400,6 +400,20 @@
     <string name="auswahl_reicht_nicht_gekocht">Das reicht für %1$d von %2$d Mahlzeiten. Dann kommen andere gespeicherte Rezepte, zuletzt neue.</string>
     <string name="auswahl_reicht_nicht_gespeichert">Das reicht für %1$d von %2$d Mahlzeiten. Der Rest sind neue Rezepte.</string>
     <string name="herkunft_neu">Neu</string>
+    <string name="stapel_auswahl_frage">Woraus soll der Stapel sein?</string>
+    <string name="stapel_nur_eigene">Du wischst durch deine eigene Sammlung. Das geht auch ohne Internet.</string>
+    <string name="stapel_nur_gekochte">Du siehst, was du schon gekocht hast, das Häufigste zuerst.</string>
+    <string name="stapel_gemischt">Deine gespeicherten Rezepte und neue, etwa halb und halb.</string>
+    <string name="stapel_nichts_gekocht">Dazu gibt es noch nichts: Entweder ist noch kein Rezept als gekocht vermerkt, oder es passt gerade keines zu deinen Vorlieben.</string>
+    <string name="stapel_nichts_gespeichert">Dazu gibt es in deiner Sammlung noch nichts, das zu deinen Vorlieben passt.</string>
+    <string name="stapel_aus_sammlung">Aus deiner Sammlung</string>
+    <string name="stapel_in_den_plan">In den Wochenplan</string>
+    <string name="stapel_plan_laeuft">Einen Moment …</string>
+    <string name="stapel_zum_plan">Zum Wochenplan</string>
+    <plurals name="stapel_woche_voll_text">
+        <item quantity="one">%1$d Gericht hat in deiner Woche keinen freien Platz mehr. Soll es eine geplante Mahlzeit ersetzen, die noch nicht gekocht ist?</item>
+        <item quantity="other">%1$d Gerichte haben in deiner Woche keinen freien Platz mehr. Sollen sie geplante Mahlzeiten ersetzen, die noch nicht gekocht sind?</item>
+    </plurals>
     <string name="herkunft_gespeichert">Gespeichert</string>
     <string name="herkunft_gekocht">%1$d-mal gekocht</string>
 </resources>
