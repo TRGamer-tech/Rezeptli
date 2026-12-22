@@ -50,9 +50,13 @@ class PlanGenerator @Inject constructor(
             .distinctBy { it.key }
         val priced = usable.map { it to mealCost(it.recipe, persons, profile) }
 
-        val ranked = priced.sortedByDescending { (candidate, _) ->
-            score(candidate, profile) - cooked.fade(candidate.recipe) + random.nextDouble()
-        }
+        // Die Punkte werden einmal vergeben und dann sortiert. Fiele der Zufall bei jedem Vergleich
+        // neu, widerspraechen sich die Vergleiche - und das Sortieren bricht dann manchmal ab.
+        val ranked = priced
+            .map { entry ->
+                entry to score(entry.first, profile) - cooked.fade(entry.first.recipe) + random.nextDouble()
+            }.sortedByDescending { it.second }
+            .map { it.first }
         // Abwechslung in drei Stufen: zuerst, was es nicht eben erst gab. Reicht das nicht,
         // die Gerichte des alten Plans. Und ganz zuletzt, was kuerzlich gekocht wurde - davon
         // zuerst, was am laengsten zurueckliegt.
@@ -117,9 +121,10 @@ class PlanGenerator @Inject constructor(
         val replacement = free
             .filterNot { cooked.isRecent(it.recipe) }
             .ifEmpty { free }
-            .sortedByDescending {
-                score(it, profile) - cooked.fade(it.recipe) + slotFit(it, place.slot) + random.nextDouble()
-            }.take(REPLACEMENT_CHOICES)
+            .map { it to score(it, profile) - cooked.fade(it.recipe) + slotFit(it, place.slot) + random.nextDouble() }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .take(REPLACEMENT_CHOICES)
             .random(random)
 
         val meals = draft.meals.map {

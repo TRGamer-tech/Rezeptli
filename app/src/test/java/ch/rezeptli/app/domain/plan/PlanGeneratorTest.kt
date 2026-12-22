@@ -565,6 +565,25 @@ class PlanGeneratorTest {
     }
 
     @Test
+    fun `auch mit vollem Vorrat entsteht bei jedem Wurf ein Plan - und ein Ersatz`() {
+        // Der Zufall gehoerte frueher zum Vergleich und fiel bei jedem Vergleich neu. Ab ein paar
+        // Dutzend Gerichten bricht das Sortieren dann manchmal ab ("Comparison method violates
+        // its general contract"), und mit ihm die App - bei vollem Vorrat bei jedem dreizehnten Bau.
+        val vieleGerichte = (1..200).map { nummer ->
+            candidate("Gericht $nummer", "Kartoffeln" to 300.0, "Rahm" to 100.0, minutes = 10 + nummer % 50)
+        }
+        val profil = profile(tage = 5) { it.copy(moods = setOf(Mood.SCHNELL)) }
+
+        repeat(120) { wurf ->
+            val plan = generator.generate(vieleGerichte, profil, Random(wurf))
+            assertEquals(5, plan.meals.size)
+            val platz = plan.meals.first().place
+            val ersetzt = generator.replace(plan, platz, vieleGerichte, profil, random = Random(wurf))
+            assertEquals(5, ersetzt.meals.size)
+        }
+    }
+
+    @Test
     fun `ohne passende Rezepte bleibt der Plan leer statt zu raten`() {
         val plan = generator.generate(
             pool,
