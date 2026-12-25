@@ -337,7 +337,7 @@ jobs:
           und Vorlieben bleiben. Nur wer noch einen Build vor Version 1.1.0 hat, muss ihn
           einmalig deinstallieren: Jene Builds trugen bei jedem Lauf eine andere Unterschrift.
 
-          **Die App braucht Internet.** Rezepte kommen aus dem Verzeichnis auf rezeptli.app
+          **Die App braucht Internet.** Rezepte kommen aus dem Verzeichnis auf rezeptli.schmidtbit.ch
           und von den Seiten der Anbieter; das gemeinsame Wischen laeuft ueber einen eigenen
           Dienst. Was du speicherst, liegt auf dem Geraet.
           NOTES
@@ -473,7 +473,7 @@ jobs:
           **Installation:** APK auf dem Handy herunterladen und öffnen. Android fragt einmalig,
           ob Browser bzw. Datei-Manager Apps installieren dürfen - das muss erlaubt werden.
 
-          **Die App braucht Internet.** Rezepte kommen aus dem Verzeichnis auf rezeptli.app
+          **Die App braucht Internet.** Rezepte kommen aus dem Verzeichnis auf rezeptli.schmidtbit.ch
           und von den Seiten der Anbieter; das gemeinsame Wischen läuft über einen eigenen
           Dienst. Was du speicherst, liegt auf dem Gerät.
           NOTES

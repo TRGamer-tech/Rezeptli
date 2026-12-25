@@ -42,7 +42,7 @@ MAX_TIEFE = 2
 PAUSEN_VOR_NEUEM_VERSUCH = (10, 30)
 
 # Der Index, der gerade veroeffentlicht ist. Faellt eine Quelle aus, kommt ihre Datei von dort.
-VEROEFFENTLICHT = os.environ.get("INDEX_VORHER", "https://rezeptli.app/index").rstrip("/")
+VEROEFFENTLICHT = os.environ.get("INDEX_VORHER", "https://rezeptli.schmidtbit.ch/index").rstrip("/")
 
 # Laenger als das wird eine alte Datei nicht weitergereicht - dann ist die Quelle nicht kurz weg,
 # sondern wirklich verschwunden, und das soll jemand sehen.
