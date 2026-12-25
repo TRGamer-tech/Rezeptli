@@ -38,7 +38,7 @@ android {
         buildConfigField(
             "String",
             "INDEX_URL",
-            "\"https://rezeptli.app/index\"",
+            "\"https://rezeptli.schmidtbit.ch/index\"",
         )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
