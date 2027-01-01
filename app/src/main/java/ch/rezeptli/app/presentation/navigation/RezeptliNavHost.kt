@@ -18,7 +18,6 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -126,7 +125,7 @@ fun RezeptliNavHost(
                 }
             },
         ) {
-            composable(Destinations.ONBOARDING) {
+            screen(Destinations.ONBOARDING) {
                 PlanSetupRoute(
                     onFinished = {
                         navController.navigate(Destinations.PLAN_BUILD) {
@@ -137,7 +136,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.PLAN) {
+            screen(Destinations.PLAN) {
                 PlanRoute(
                     onOpenRecipe = { recipeId -> navController.navigate(Destinations.recipeDetail(recipeId)) },
                     onOpenShoppingList = { navController.openTab(TabZiel.EINKAUF) },
@@ -145,7 +144,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.PLAN_BUILD) {
+            screen(Destinations.PLAN_BUILD) {
                 val toPlan: () -> Unit = {
                     navController.navigate(Destinations.PLAN) {
                         popUpTo(Destinations.PLAN_BUILD) { inclusive = true }
@@ -163,11 +162,11 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.PREFERENCES) {
+            screen(Destinations.PREFERENCES) {
                 PreferencesRoute(onBuildPlan = { navController.navigate(Destinations.PLAN_BUILD) })
             }
 
-            composable(Destinations.DECK) {
+            screen(Destinations.DECK) {
                 DeckRoute(
                     onOpenTogether = { navController.navigate(Destinations.MULTIPLAYER) },
                     onLeave = { navController.popBackStack() },
@@ -175,7 +174,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.RECIPE_LIST) {
+            screen(Destinations.RECIPE_LIST) {
                 RecipeListRoute(
                     onRecipeClick = { recipeId ->
                         navController.navigate(Destinations.recipeDetail(recipeId))
@@ -187,7 +186,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(
+            screen(
                 route = Destinations.RECIPE_DETAIL,
                 arguments = listOf(navArgument(Destinations.ARG_RECIPE_ID) { type = NavType.LongType }),
             ) {
@@ -199,14 +198,14 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(
+            screen(
                 route = Destinations.COOKING,
                 arguments = listOf(navArgument(Destinations.ARG_RECIPE_ID) { type = NavType.LongType }),
             ) {
                 CookingRoute(onClose = { navController.popBackStack() })
             }
 
-            composable(
+            screen(
                 route = Destinations.RECIPE_EDIT,
                 arguments = listOf(
                     navArgument(Destinations.ARG_RECIPE_ID) {
@@ -231,7 +230,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(
+            screen(
                 route = Destinations.RECIPE_IMPORT,
                 arguments = listOf(
                     navArgument(Destinations.ARG_URL) {
@@ -250,14 +249,14 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.WEB_SEARCH) {
+            screen(Destinations.WEB_SEARCH) {
                 WebSearchRoute(
                     onBack = { navController.popBackStack() },
                     onOpenResult = { url -> navController.navigate(Destinations.recipeImport(url)) },
                 )
             }
 
-            composable(Destinations.SWIPE_SETUP) {
+            screen(Destinations.SWIPE_SETUP) {
                 SwipeSetupRoute(
                     onBack = { navController.popBackStack() },
                     onStart = { filter ->
@@ -272,11 +271,11 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.MULTIPLAYER) {
+            screen(Destinations.MULTIPLAYER) {
                 MultiplayerRoute(onBack = { navController.popBackStack() })
             }
 
-            composable(
+            screen(
                 route = Destinations.SWIPE,
                 arguments = listOf(
                     navArgument(Destinations.ARG_QUERY) {
@@ -303,7 +302,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(
+            screen(
                 route = Destinations.RESULTS,
                 arguments = listOf(navArgument(Destinations.ARG_SESSION_ID) { type = NavType.LongType }),
             ) {
@@ -323,7 +322,7 @@ fun RezeptliNavHost(
                 )
             }
 
-            composable(Destinations.SHOPPING_LIST) {
+            screen(Destinations.SHOPPING_LIST) {
                 ShoppingListRoute()
             }
         }
