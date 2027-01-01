@@ -17,6 +17,7 @@ import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.repository.UserProfileRepository
+import ch.rezeptli.app.domain.usecase.ObservePlanCostUseCase
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
 import ch.rezeptli.app.presentation.common.isDeviceFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -93,6 +95,7 @@ class PlanViewModel @Inject constructor(
     profileRepository: UserProfileRepository,
     observePlan: ObservePlanUseCase,
     observeShoppingList: ObserveShoppingListUseCase,
+    observePlanCost: ObservePlanCostUseCase,
     private val replaceMeal: ReplaceMealUseCase,
     findUnfittingMeals: FindUnfittingMealsUseCase,
     getPlanOffer: GetPlanOfferUseCase,
@@ -102,20 +105,23 @@ class PlanViewModel @Inject constructor(
     /** Der Platz, dessen Mahlzeit gerade getauscht wird. */
     private val replacing = MutableStateFlow<PlanPlace?>(null)
 
-    /** Neu bestimmt, sobald sich der Plan oder die Vorlieben aendern. */
+    /**
+     * Neu bestimmt, sobald sich der Plan oder die Vorlieben aendern. Die Woche wartet nicht darauf:
+     * Beim Start steht sie sofort da, der Hinweis kommt dazu.
+     */
     private val unfitting = combine(profileRepository.profile, observePlan()) { profile, meals ->
         findUnfittingMeals(meals, profile)
-    }
+    }.onStart { emit(emptySet()) }
+
+    private val shopping = combine(observeShoppingList(), observePlanCost()) { items, cost -> items to cost }
 
     val uiState: StateFlow<PlanUiState> = combine(
         profileRepository.profile,
         observePlan(),
-        observeShoppingList(),
+        shopping,
         combine(replacing, buildPrompt.question, ::LocalState),
         unfitting,
-    ) { profile, meals, items, state, unpassend ->
-        val planItems = items.filter { it.fromPlan }
-        val cost = planItems.sumOf { it.price ?: 0.0 }
+    ) { profile, meals, (items, cost), state, unpassend ->
         PlanUiState(
             isLoading = false,
             name = profile.firstName,

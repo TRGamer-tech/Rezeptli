@@ -510,7 +510,7 @@ internal object FoodTable {
         food("kohlrabi", 30, 2, piece = 250)
         food("kohl, kabis, wirz, wirsing, federkohl, sauerkraut", 30, 1.5, piece = 1000)
         food("fenchel", 25, 1.5, piece = 250)
-        food("stangensellerie, staudensellerie, bleichsellerie", 15, 1, piece = 40)
+        food("stangensellerie, staudensellerie, bleichsellerie, stange sellerie", 15, 1, piece = 40)
         food("sellerie", 30, 1.5, piece = 500)
         food("kürbis", 30, 1, piece = 1200)
         food("champignon, pilz, eierschwämm*, eierschwamm, pfifferling, shiitake, kräuterseitling", 25, 3, piece = 20)

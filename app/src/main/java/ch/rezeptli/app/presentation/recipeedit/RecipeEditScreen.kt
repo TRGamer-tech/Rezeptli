@@ -31,7 +31,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
 import ch.rezeptli.app.presentation.common.ObserveAsEvents
-import ch.rezeptli.app.presentation.common.components.BouncyButton
 import ch.rezeptli.app.presentation.common.components.BouncyOutlinedButton
 import ch.rezeptli.app.presentation.common.components.BouncyTextButton
 import ch.rezeptli.app.presentation.common.components.RecipeImage
@@ -39,6 +38,7 @@ import ch.rezeptli.app.presentation.common.components.RezeptliLoader
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
 import ch.rezeptli.app.presentation.common.form.RecipeFormActions
 import ch.rezeptli.app.presentation.common.form.RecipeFormState
+import ch.rezeptli.app.presentation.common.form.SaveFormButton
 import ch.rezeptli.app.presentation.common.form.recipeFormFields
 
 /** Rezept anlegen oder bearbeiten. */
@@ -217,15 +217,7 @@ private fun RecipeEditForm(
         recipeFormFields(state = form, actions = actions)
 
         item(key = "save") {
-            BouncyButton(
-                onClick = onSave,
-                enabled = !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
+            SaveFormButton(form = form, isSaving = isSaving, onSave = onSave)
         }
     }
 }

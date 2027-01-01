@@ -33,7 +33,7 @@ data class DietaryFilter(
         diets.all { satisfies(traits, it) } &&
             intolerances.none { it in traits.allergens } &&
             dislikes.none { it in traits.dislikes } &&
-            custom.none { word -> word.category in traits.dislikes || word.isIn(traits.words) }
+            custom.none { it.isIn(traits) }
 
     /**
      * Die eigenen Stichworte, aufbereitet zum Vergleichen: mit Einzahl und Mehrzahl, mit

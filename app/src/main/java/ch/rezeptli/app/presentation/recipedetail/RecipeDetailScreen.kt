@@ -81,6 +81,7 @@ import ch.rezeptli.app.presentation.common.components.entrance
 import ch.rezeptli.app.presentation.common.components.pressScale
 import ch.rezeptli.app.presentation.common.components.rememberEntranceState
 import ch.rezeptli.app.presentation.common.displayText
+import ch.rezeptli.app.presentation.common.openIfPossible
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
 import ch.rezeptli.app.presentation.common.theme.cardSurface
@@ -421,25 +422,29 @@ private fun RecipeDetailContent(
                     recipe.tags
                 }
                 if (etiketten.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         etiketten.forEach { tag ->
-                            // Das Etikett der Quelle fuehrt zum Originalrezept.
-                            val istQuelle = quelle != null && tag == quellenName
-                            AssistChip(
-                                onClick = { if (istQuelle && quelle != null) uriHandler.openUri(quelle) },
-                                label = { Text(tag) },
-                                trailingIcon = if (istQuelle) {
-                                    {
+                            val mittig = Modifier.align(Alignment.CenterVertically)
+                            if (quelle != null && tag == quellenName) {
+                                // Das Etikett der Quelle fuehrt zum Originalrezept.
+                                AssistChip(
+                                    onClick = { uriHandler.openIfPossible(quelle) },
+                                    label = { Text(tag) },
+                                    trailingIcon = {
                                         Icon(
                                             Icons.AutoMirrored.Filled.OpenInNew,
                                             contentDescription = stringResource(R.string.rezept_quelle_oeffnen),
                                             modifier = Modifier.size(16.dp),
                                         )
-                                    }
-                                } else {
-                                    null
-                                },
-                            )
+                                    },
+                                    modifier = mittig,
+                                )
+                            } else {
+                                TagLabel(text = tag, modifier = mittig)
+                            }
                         }
                     }
                 }
@@ -471,7 +476,7 @@ private fun RecipeDetailContent(
                     }
                     BringLink.forRecipe(quelle, recipe.servings, persons)?.let { link ->
                         BouncyOutlinedButton(
-                            onClick = { uriHandler.openUri(link) },
+                            onClick = { uriHandler.openIfPossible(link) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             MotionIcon(
@@ -559,6 +564,21 @@ private fun RecipeDetailContent(
             }
         }
     }
+}
+
+/** Ein Schlagwort zum Lesen. Es fuehrt nirgends hin - darum sieht es nicht aus wie ein Knopf und ist auch keiner. */
+@Composable
+private fun TagLabel(text: String, modifier: Modifier = Modifier) {
+    val farbe = RezeptliTheme.tags.sage
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = farbe.content,
+        modifier = modifier
+            .clip(Tokens.Radius.PillShape)
+            .background(farbe.container)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /** Ein nummerierter Schritt in der Detailansicht. */

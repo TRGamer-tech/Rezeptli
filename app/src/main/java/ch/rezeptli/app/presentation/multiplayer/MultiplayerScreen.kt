@@ -113,6 +113,7 @@ import ch.rezeptli.app.presentation.plan.IntolerancePicker
 import ch.rezeptli.app.presentation.swipe.RecipeInfoSheet
 import ch.rezeptli.app.presentation.swipe.SwipeCardStack
 import ch.rezeptli.app.presentation.swipe.SwipeDecisionButtons
+import ch.rezeptli.app.presentation.swipe.SwipeLayout
 import ch.rezeptli.app.presentation.swipe.rememberSwipeCardStackState
 
 /** Was die Oberflaeche an den Bildschirm weiterreicht - gebuendelt, damit die Liste lesbar bleibt. */
@@ -661,13 +662,12 @@ private fun LeaveDialog(
         confirmButton = {
             BouncyTextButton(onClick = onDismiss) { Text(stringResource(R.string.zuzweit_weiterwischen)) }
         },
+        // Ohne Zeile darum: Der Dialog bricht die Knoepfe selbst um, wenn die Schrift gross ist.
         dismissButton = {
-            Row {
-                BouncyTextButton(onClick = onEnd) {
-                    Text(stringResource(R.string.zuzweit_beenden), color = MaterialTheme.colorScheme.error)
-                }
-                BouncyTextButton(onClick = onPause) { Text(stringResource(R.string.zuzweit_unterbrechen)) }
+            BouncyTextButton(onClick = onEnd) {
+                Text(stringResource(R.string.zuzweit_beenden), color = MaterialTheme.colorScheme.error)
             }
+            BouncyTextButton(onClick = onPause) { Text(stringResource(R.string.zuzweit_unterbrechen)) }
         },
     )
 }
@@ -874,18 +874,17 @@ private fun CodeCard(code: String) {
     val shareMessage = stringResource(R.string.mehrspieler_teilen_text, code)
     val motion = RezeptliTheme.motion
 
-    // Der Code atmet sanft - es wird gewartet, aber nichts ist kaputt.
+    // Der Code atmet sanft - es wird gewartet, aber nichts ist kaputt. Gelesen wird der Wert erst
+    // beim Zeichnen: Sonst setzte das Atmen die Karte mit jedem Bild neu zusammen.
     val atmen = if (motion.reduced) {
-        1f
+        null
     } else {
-        val transition = rememberInfiniteTransition(label = "code")
-        val wert by transition.animateFloat(
+        rememberInfiniteTransition(label = "code").animateFloat(
             initialValue = 1f,
             targetValue = BREATH_SCALE,
             animationSpec = infiniteRepeatable(tween(BREATH_MS, easing = Tokens.Ease.Standard), RepeatMode.Reverse),
             label = "atmen",
         )
-        wert
     }
 
     Column(
@@ -913,8 +912,9 @@ private fun CodeCard(code: String) {
             modifier = Modifier
                 .entrance(1)
                 .graphicsLayer {
-                    scaleX = atmen
-                    scaleY = atmen
+                    val mass = atmen?.value ?: 1f
+                    scaleX = mass
+                    scaleY = mass
                 }.fillMaxWidth()
                 .highlightRing(Tokens.Radius.XlShape, intensity = 0.4f)
                 .clip(Tokens.Radius.XlShape)
@@ -983,31 +983,34 @@ private fun CollectingStep(uiState: MultiplayerUiState) {
 private fun SwipingStep(uiState: MultiplayerUiState, actions: MultiplayerActions) {
     val stapel = rememberSwipeCardStackState()
     val offen = uiState.remainingCards
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        RoundProgress(uiState = uiState, open = offen.size)
-
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (offen.isEmpty()) {
-                RezeptliLoader()
+    SwipeLayout(
+        progress = { RoundProgress(uiState = uiState, open = offen.size) },
+        stack = { platz ->
+            Box(modifier = platz.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                if (offen.isEmpty()) {
+                    RezeptliLoader()
+                }
+                SwipeCardStack(
+                    cards = offen,
+                    onSwiped = { card, liked -> actions.onSwiped(card.id, liked) },
+                    state = stapel,
+                    onInfo = { card -> actions.onInfo(card.id) },
+                )
             }
-            SwipeCardStack(
-                cards = offen,
-                onSwiped = { card, liked -> actions.onSwiped(card.id, liked) },
-                state = stapel,
-                onInfo = { card -> actions.onInfo(card.id) },
+        },
+        buttons = {
+            SwipeDecisionButtons(
+                onNo = { stapel.swipe(false) },
+                onYes = { stapel.swipe(true) },
+                enabled = offen.isNotEmpty(),
+                onUndo = actions.onUndo,
+                canUndo = uiState.canUndo,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
             )
-        }
-        SwipeDecisionButtons(
-            onNo = { stapel.swipe(false) },
-            onYes = { stapel.swipe(true) },
-            enabled = offen.isNotEmpty(),
-            onUndo = actions.onUndo,
-            canUndo = uiState.canUndo,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-        )
-    }
+        },
+    )
 }
 
 /** Wie weit die Runde ist: gemeinsame Treffer gegen das Ziel, und wie viele Karten noch offen sind. */
@@ -1043,7 +1046,10 @@ private fun RoundProgress(uiState: MultiplayerUiState, open: Int) {
 /** Selbst durch - die andere Person wischt noch. Ein Versehen laesst sich auch hier zuruecknehmen. */
 @Composable
 private fun WaitingStep(uiState: MultiplayerUiState, onUndo: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         RoundProgress(uiState = uiState, open = 0)
         WaitingNote(
             title = stringResource(R.string.mehrspieler_warten_titel),
@@ -1153,7 +1159,10 @@ private fun MatchesStep(uiState: MultiplayerUiState, actions: MultiplayerActions
     val grund = uiState.end?.let { ende -> stringResource(ende.messageRes(uiState.isHost)) }
 
     if (uiState.matches.isEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             WaitingNote(
                 title = stringResource(R.string.mehrspieler_keine_treffer_titel),
                 message = listOfNotNull(
@@ -1187,7 +1196,10 @@ private fun MatchesStep(uiState: MultiplayerUiState, actions: MultiplayerActions
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             item(key = "kopf") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.entrance(0)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.entrance(0, eintritt, "kopf"),
+                ) {
                     Text(
                         stringResource(R.string.mehrspieler_treffer_titel),
                         style = MaterialTheme.typography.headlineMedium,
@@ -1495,19 +1507,25 @@ private fun WeekSheet(matches: List<SharedRecipe>, week: WeekAssignment, actions
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.zuzweit_ueberschreiben), style = MaterialTheme.typography.headlineSmall)
-            Text(
-                stringResource(R.string.zuzweit_ueberschreiben_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
+            // Titel und Erklaerung rollen mit: Mit grosser Schrift oder quer gehalten fuellten sie das
+            // Blatt zusammen mit den Knoepfen, und fuer die Tage blieb nichts.
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.zuzweit_ueberschreiben),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        stringResource(R.string.zuzweit_ueberschreiben_text),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 matches.forEach { match ->
                     WeekRow(
                         match = match,

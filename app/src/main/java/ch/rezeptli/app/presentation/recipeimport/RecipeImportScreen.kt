@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,10 +38,12 @@ import ch.rezeptli.app.domain.repository.WebImportError
 import ch.rezeptli.app.presentation.common.ObserveAsEvents
 import ch.rezeptli.app.presentation.common.components.BouncyButton
 import ch.rezeptli.app.presentation.common.components.BouncyTextButton
+import ch.rezeptli.app.presentation.common.components.CookingPot
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
 import ch.rezeptli.app.presentation.common.components.entrance
 import ch.rezeptli.app.presentation.common.form.RecipeFormActions
 import ch.rezeptli.app.presentation.common.form.RecipeFormState
+import ch.rezeptli.app.presentation.common.form.SaveFormButton
 import ch.rezeptli.app.presentation.common.form.recipeFormFields
 import ch.rezeptli.app.presentation.common.theme.Tokens
 
@@ -199,7 +201,7 @@ private fun TextInputStep(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                CookingPot(size = 32.dp)
                 Text(
                     text = stringResource(R.string.import_loading_web),
                     style = MaterialTheme.typography.bodyMedium,
@@ -264,7 +266,7 @@ private fun PreviewStep(
                 )
                 Text(
                     text = if (ingredientCount > 0) {
-                        stringResource(R.string.import_ingredients_found, ingredientCount)
+                        pluralStringResource(R.plurals.import_ingredients_found, ingredientCount, ingredientCount)
                     } else {
                         stringResource(R.string.import_no_ingredients_found)
                     },
@@ -287,15 +289,7 @@ private fun PreviewStep(
         recipeFormFields(state = form, actions = actions)
 
         item(key = "save") {
-            BouncyButton(
-                onClick = onSave,
-                enabled = !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
+            SaveFormButton(form = form, isSaving = isSaving, onSave = onSave)
         }
     }
 }

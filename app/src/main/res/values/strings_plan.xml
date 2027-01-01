@@ -18,7 +18,10 @@
 
     <string name="setup_tage_titel">An welchen Tagen kochst du?</string>
     <string name="setup_tage_text">Für jeden gewählten Tag plant Rezeptli die Mahlzeiten, die du darunter wählst.</string>
-    <string name="setup_tage_anzahl">%1$d Mahlzeiten pro Woche</string>
+    <plurals name="setup_tage_anzahl">
+        <item quantity="one">%1$d Mahlzeit pro Woche</item>
+        <item quantity="other">%1$d Mahlzeiten pro Woche</item>
+    </plurals>
 
     <string name="setup_budget_titel">Dein Wochenbudget</string>
     <string name="setup_budget_text">Ist der Einkauf teurer, tauscht Rezeptli die teuerste Mahlzeit gegen eine günstigere.</string>
@@ -85,11 +88,13 @@
     <string name="vorlieben_plan_neu">Mit diesen Vorlieben neu bauen</string>
 
     <!-- Einkaufsliste -->
-    <string name="einkauf_gesamt">ca. CHF %1$s</string>
+    <!-- Der Betrag bringt seine Waehrung mit: "CHF 5.20" oder "5,20 €". -->
+    <string name="einkauf_gesamt">ca. %1$s</string>
     <string name="einkauf_benoetigt">%1$s nötig</string>
     <string name="einkauf_kopieren">Liste kopieren</string>
     <string name="einkauf_teilen">Liste teilen</string>
     <string name="einkauf_kopiert">Liste kopiert</string>
+    <string name="einkauf_entfernt">«%1$s» von der Liste genommen</string>
 
     <!-- Zu zweit: Treffer in den Plan -->
     <string name="zuzweit_in_plan">In den Wochenplan übernehmen</string>
@@ -198,7 +203,10 @@
     <string name="wischen_zuruecknehmen">Letzte Entscheidung zurücknehmen</string>
     <string name="karte_mehr">Mehr zum Rezept anzeigen</string>
     <string name="karte_quelle">Von %1$s</string>
-    <string name="karte_portionen">%1$s Portionen</string>
+    <plurals name="karte_portionen">
+        <item quantity="one">%1$d Portion</item>
+        <item quantity="other">%1$d Portionen</item>
+    </plurals>
     <string name="karte_zutaten_laden">Die Zutaten werden geholt …</string>
     <string name="karte_eigenes_rezept">Das ist ein eigenes Rezept deines Gegenübers. Geteilt werden davon nur Titel und Bild.</string>
     <string name="karte_zutaten_fehler">Die Zutaten liessen sich gerade nicht laden. Über den Knopf oben kommst du zum Originalrezept.</string>

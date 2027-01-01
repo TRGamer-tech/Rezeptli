@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -36,12 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.model.IngredientUnit
+import ch.rezeptli.app.presentation.common.components.BouncyButton
 import ch.rezeptli.app.presentation.common.components.BouncyIconButton
 import ch.rezeptli.app.presentation.common.components.BouncyOutlinedButton
 import ch.rezeptli.app.presentation.common.label
@@ -165,6 +170,43 @@ fun LazyListScope.recipeFormFields(
     }
 }
 
+/**
+ * "Speichern" unter dem Formular - und direkt darueber, warum es nicht ging.
+ *
+ * Die Felder melden ihren Fehler selbst, stehen aber ganz oben. Wer unten tippte, sah davon nichts:
+ * Der Knopf wirkte, als taete er nichts.
+ */
+@Composable
+fun SaveFormButton(
+    form: RecipeFormState,
+    isSaving: Boolean,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOfNotNull(
+            R.string.edit_error_title_blank.takeIf { form.titleError },
+            R.string.edit_error_prep_time.takeIf { form.prepTimeError },
+        ).forEach { fehler ->
+            Text(
+                text = stringResource(fehler),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                // Die Meldung erscheint ohne Zutun - wer vorgelesen bekommt, soll sie auch erfahren.
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        BouncyButton(onClick = onSave, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.action_save))
+        }
+    }
+}
+
 /** Tag-Eingabe mit Chips fuer die bereits vergebenen Tags. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -186,6 +228,8 @@ private fun TagEditor(
                 onValueChange = onTagInputChange,
                 label = { Text(stringResource(R.string.edit_field_tags_hint)) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onTagAdd() }),
                 modifier = Modifier.weight(1f),
             )
             BouncyIconButton(

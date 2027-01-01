@@ -38,7 +38,7 @@ import ch.rezeptli.app.domain.steps.InstructionSplitter
         RecipeStepEntity::class,
         PlanEntryEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -231,6 +231,18 @@ abstract class RezeptliDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 9 merkt sich, was vom Einkauf des Plans schon von der Liste genommen wurde.
+         *
+         * Bisher wurde so ein Posten geloescht - und stand nach der naechsten Aenderung am Plan
+         * wieder offen da, als waere er nie gekauft worden. Was jetzt auf der Liste steht, bleibt.
+         */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `shopping_items` ADD COLUMN `isRemoved` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** Alle Migrationen in aufsteigender Reihenfolge. */
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
@@ -240,6 +252,7 @@ abstract class RezeptliDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
+            MIGRATION_8_9,
         )
     }
 }

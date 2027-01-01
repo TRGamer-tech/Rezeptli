@@ -189,6 +189,9 @@ data class ShoppingItemEntity(
     val price: Double? = null,
     @ColumnInfo(defaultValue = "0")
     val fromPlan: Boolean = false,
+    /** Vom Plan gebraucht, aber von der Liste genommen - siehe ShoppingItem. */
+    @ColumnInfo(defaultValue = "0")
+    val isRemoved: Boolean = false,
 )
 
 /**

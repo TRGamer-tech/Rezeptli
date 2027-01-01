@@ -413,7 +413,7 @@ class RecipeDaoTest {
                     label = "ALLTAG",
                 ),
             ),
-            items = emptyList(),
+            basket = { emptyList() },
         )
 
         // Jedes Rezept zaehlt, auch ohne Foto und auch, wenn es nur im Plan steht.
@@ -442,7 +442,7 @@ class RecipeDaoTest {
             label = "ALLTAG",
             cookedAt = cookedAt,
         )
-        plan.replacePlan(listOf(eintrag(MealSlot.MITTAG, roesti), eintrag(MealSlot.ABEND, risotto)), emptyList())
+        plan.replacePlan(listOf(eintrag(MealSlot.MITTAG, roesti), eintrag(MealSlot.ABEND, risotto))) { emptyList() }
 
         assertEquals(setOf(MealSlot.MITTAG, MealSlot.ABEND), plan.rows().map { it.slot }.toSet())
 
@@ -452,7 +452,7 @@ class RecipeDaoTest {
         assertNull(plan.rows().first { it.recipeId == risotto }.cookedAt)
 
         // Getauscht wird genau ein Platz: Das Mittagessen bleibt, samt seinem Vermerk.
-        plan.replaceEntry(eintrag(MealSlot.ABEND, curry), emptyList())
+        plan.replaceEntry(eintrag(MealSlot.ABEND, curry)) { emptyList() }
         val danach = plan.rows()
         assertEquals(2, danach.size)
         assertEquals(curry, danach.first { it.slot == MealSlot.ABEND }.recipeId)

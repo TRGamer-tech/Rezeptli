@@ -84,3 +84,33 @@ steht deshalb fest unten, die Fragen rollen darüber. Alle drei sind vorbelegt: 
 - Die Runde durch die eigenen Rezepte im Tab *Rezepte* gibt es weiterhin: Dort lässt sich
   nach Schlagworten und Zeit eingrenzen.
 - Der Zähler wird mit der Zeit besser. Direkt nach dem Update kennt er höchstens "einmal".
+
+## Nachtrag: worauf man beim Planen wartet
+
+Das Verzeichnis kennt nur Titel und Bild, also holt der Plan die Rezeptseiten selbst. Bisher
+waren das bei jedem Neubau vierzig, und er wartete auf die langsamste – auch wenn noch genug
+Ungezeigtes vom letzten Mal dalag. Nach einem Neustart der App war alles Geladene vergessen:
+Schon der erste Tausch holte vierzig Seiten für eine einzige Mahlzeit.
+
+- **Zuerst der Vorrat.** Geladen wird nur, was auf zweieinhalb unverbrauchte Gerichte je Mahlzeit
+  fehlt. Unverbraucht heisst: passend, nicht eben erst gezeigt, verworfen oder gekocht. Der Vorrat
+  liegt als Datei im Cache (`PlanStockFile`), höchstens 160 Rezepte und sieben Tage lang. Android
+  darf ihn löschen; dann dauert es einmal länger.
+- **Aufhören, sobald es reicht.** Seiten zählen, wie sie eintreffen. Nach zwanzig Sekunden genügt
+  eine volle Woche, und eine Seite, die zwölf Sekunden lang nicht kommt, wird aufgegeben.
+- **Niemand hält die anderen auf.** Zwölf Abrufe zugleich, höchstens zwei je Quelle – wie beim
+  Prüfen neuer Karten. Wer nicht antwortet, blockiert nur seine eigenen Seiten.
+
+| Zehn Mahlzeiten | vorher | nachher |
+|---|---|---|
+| erster Plan | 12,8 s, 40 Seiten | 5,0 s, 44 Seiten |
+| neu gebaut | 11,9 s, 40 Seiten | 2,4 s, 25 Seiten |
+| ein Tausch nach einem Neustart | 12,8 s, 40 Seiten | sofort, keine Seite |
+| erster Plan, eine Quelle antwortet nie | 25,6 s, 40 Seiten | 6,0 s |
+
+Gemessen ist das mit gedachter Zeit, nicht am Telefon: acht Quellen zu je sechzig Seiten, 0,3 bis
+3 Sekunden je Seite, jede achte fällt aus. Vorher ein Lauf, nachher der Median aus sechzig. Das
+Laden des Verzeichnisses ist nicht dabei. Was davon bleiben muss, hält `PlanLoadingTest` fest.
+
+Weil das Laden aufhört, sobald es reicht, kommen Quellen, die langsam antworten, etwas seltener
+in den Plan. Das ist der Preis dafür, nicht auf sie zu warten.

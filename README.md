@@ -40,7 +40,8 @@ gemeinsam mit jemandem entscheiden. Beides ist freiwillig, beides steht unten un
   darunter die Packung, die man kauft, und der geschätzte Preis. Abgehaktes sinkt ans Ende
   der Gruppe; die Liste lässt sich kopieren und teilen und um eigene Posten ergänzen. Auf
   die Liste kommt nur, was der Wochenplan braucht oder was du ausdrücklich darauf setzt –
-  und dann fragt die App, für wie viele Personen, und rechnet die Mengen um.
+  und dann fragt die App, für wie viele Personen, und rechnet die Mengen um. Ändert sich der
+  Plan, bleibt abgehakt, was schon gekauft ist und weiterhin reicht.
 - **Zu zweit wischen** – eine Person eröffnet und bekommt sofort den Code; sie legt fest,
   wie viele Gerichte gesucht werden und ob Essen, Getränke oder beides. Beide wischen
   denselben Stapel – zuerst alle gespeicherten Rezepte beider, die für beide passen, auf

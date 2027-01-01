@@ -5,10 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
@@ -33,8 +37,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -55,6 +63,7 @@ import ch.rezeptli.app.domain.model.IngredientCategory
 import ch.rezeptli.app.domain.model.IngredientUnit
 import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.profile.Currency
+import ch.rezeptli.app.presentation.common.ObserveAsEvents
 import ch.rezeptli.app.presentation.common.components.BouncyFilledIconButton
 import ch.rezeptli.app.presentation.common.components.BouncyIconButton
 import ch.rezeptli.app.presentation.common.components.BouncyTextButton
@@ -81,6 +90,23 @@ fun ShoppingListRoute(viewModel: ShoppingListViewModel = hiltViewModel()) {
     val scope = rememberCoroutineScope()
     val listTitle = stringResource(R.string.shopping_title)
     val copiedMessage = stringResource(R.string.einkauf_kopiert)
+    val removedMessage = stringResource(R.string.einkauf_entfernt)
+    val undo = stringResource(R.string.action_undo)
+
+    ObserveAsEvents(viewModel.events) { event ->
+        when (event) {
+            is ShoppingListEvent.ItemDeleted -> scope.launch {
+                // Die Meldung gehoert zum letzten Posten - wer mehrere loescht, wartet nicht auf die alten.
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val answer = snackbarHostState.showSnackbar(
+                    message = removedMessage.format(event.item.name),
+                    actionLabel = undo,
+                    duration = SnackbarDuration.Short,
+                )
+                if (answer == SnackbarResult.ActionPerformed) viewModel.onUndoDelete(event.item)
+            }
+        }
+    }
 
     ShoppingListScreen(
         uiState = uiState,
@@ -102,7 +128,7 @@ fun ShoppingListRoute(viewModel: ShoppingListViewModel = hiltViewModel()) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ShoppingListScreen(
     uiState: ShoppingListUiState,
@@ -214,7 +240,9 @@ fun ShoppingListScreen(
                                 height = 8.dp,
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                             )
-                            Row(
+                            // Mit grosser Schrift passt beides nicht nebeneinander, dann kommt der Preis darunter.
+                            // In einer Zeile blieb ihm ein Buchstabe Breite, und die Liste rutschte aus dem Bild.
+                            FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -323,14 +351,19 @@ private fun ShoppingItemRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!item.isChecked) }
+            // Die ganze Zeile hakt ab, das Kaestchen ist nur die Anzeige. Sonst hielte der
+            // Screenreader zweimal: auf einer Zeile, die nicht sagt, ob sie abgehakt ist, und auf
+            // einem Kaestchen, das nicht sagt, wofuer es steht.
+            .toggleable(value = item.isChecked, role = Role.Checkbox, onValueChange = onCheckedChange)
             .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
             checked = item.isChecked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.popOnChange(item.isChecked),
+            onCheckedChange = null,
+            modifier = Modifier
+                .padding(12.dp)
+                .popOnChange(item.isChecked),
         )
         Column(
             modifier = Modifier
@@ -420,6 +453,12 @@ private fun NewItemField(
             placeholder = { Text(stringResource(R.string.shopping_add_hint)) },
             singleLine = true,
             shape = Tokens.Radius.PillShape,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            // "Fertig" setzt den Posten auf die Liste, und die Tastatur bleibt fuer den naechsten
+            // offen. Steht nichts im Feld, geht sie zu.
+            keyboardActions = KeyboardActions(
+                onDone = { if (value.isBlank()) defaultKeyboardAction(ImeAction.Done) else onAdd() },
+            ),
             modifier = Modifier.weight(1f),
         )
         BouncyFilledIconButton(

@@ -63,7 +63,9 @@ import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
@@ -196,7 +198,7 @@ class MultiplayerViewModelTest {
         val readCard = ReadRecipeCardUseCase(web, IngredientTextParser(), RecipeClassifier())
         val checkCard = CheckRecipeCardUseCase(readCard)
         val loadWebRecipe = LoadWebRecipeUseCase(web, IngredientTextParser(), InstructionSplitter(), NoTranslation)
-        val saveRecipe = SaveRecipeUseCase(recipes, InstructionSplitter())
+        val saveRecipe = SaveRecipeUseCase(recipes, InstructionSplitter(), adjustPlanFor(recipes))
         val generator = PlanGenerator(ShoppingListAggregator())
         return MultiplayerViewModel(
             pairing = pairing,
@@ -229,7 +231,7 @@ class MultiplayerViewModelTest {
                 recipeRepository = recipes,
                 classifier = RecipeClassifier(),
                 generator = generator,
-                persister = PlanPersister(recipes, shoppingRepository, planRepository),
+                persister = PlanPersister(recipes, planRepository, Dispatchers.Unconfined),
             ),
             overwritePlan = OverwritePlanUseCase(
                 profileRepository = profileRepository,
@@ -237,7 +239,7 @@ class MultiplayerViewModelTest {
                 recipeRepository = recipes,
                 classifier = RecipeClassifier(),
                 generator = generator,
-                persister = PlanPersister(recipes, shoppingRepository, planRepository),
+                persister = PlanPersister(recipes, planRepository, Dispatchers.Unconfined),
             ),
         )
     }

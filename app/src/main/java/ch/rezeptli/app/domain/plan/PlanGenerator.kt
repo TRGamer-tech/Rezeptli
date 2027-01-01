@@ -21,7 +21,7 @@ import kotlin.random.Random
  *    die Reihenfolge, schliessen aber nichts aus: Wer "schnell" will, bekommt auch ein
  *    langsames Gericht, wenn es sonst nichts gaebe.
  * 3. **Abgestimmt** wird auf das Budget: Ist der Einkauf zu teuer, wird die teuerste
- *    Mahlzeit gegen eine guenstigere getauscht, solange das hilft.
+ *    Mahlzeit, fuer die es Ersatz gibt, gegen eine guenstigere getauscht, solange das hilft.
  * 4. **Verteilt** wird auf Mittag und Abend: Was schnell geht oder leicht ist, kommt
  *    mittags auf den Tisch.
  *
@@ -79,14 +79,20 @@ class PlanGenerator @Inject constructor(
         var cost = basket.sumOf { it.price ?: 0.0 }
         var rounds = 0
         while (cost > profile.budget && rounds < MAX_SWAPS) {
-            val dearest = chosen.maxByOrNull { it.second } ?: break
-            // Getauscht wird nur innerhalb derselben Stufe: Auch Sparen macht aus "meine
-            // Rezepte" keine fremden.
-            val unused = tiers.first { dearest in it }.unused(chosen)
-            val cheaper = unused
-                .filter { it.second < dearest.second }
-                .maxByOrNull { score(it.first, profile) - it.second * COST_WEIGHT }
-                ?: break
+            // Die teuerste Mahlzeit zuerst. Hat sie keinen guenstigeren Ersatz - etwa weil alles
+            // Gespeicherte schon im Plan steht -, wird bei der naechstteuren gespart.
+            val (dearest, cheaper) = chosen
+                .sortedByDescending { it.second }
+                .firstNotNullOfOrNull { dear ->
+                    // Getauscht wird nur innerhalb derselben Stufe: Auch Sparen macht aus "meine
+                    // Rezepte" keine fremden.
+                    tiers
+                        .first { dear in it }
+                        .unused(chosen)
+                        .filter { it.second < dear.second }
+                        .maxByOrNull { score(it.first, profile) - it.second * COST_WEIGHT }
+                        ?.let { dear to it }
+                } ?: break
             chosen = chosen.map { if (it === dearest) cheaper else it }
             basket = basketFor(chosen, persons, profile)
             cost = basket.sumOf { it.price ?: 0.0 }
@@ -199,6 +205,7 @@ class PlanGenerator @Inject constructor(
             } else {
                 current.copy(
                     candidate = replacement,
+                    servings = persons,
                     cost = mealCost(replacement.recipe, persons, profile),
                 )
             }
@@ -210,21 +217,28 @@ class PlanGenerator @Inject constructor(
     }
 
     /**
-     * Wie viele Rezepte nach den harten Regeln in Frage kommen - ohne [without] und ohne das,
+     * Wie viele Gerichte nach den harten Regeln in Frage kommen - ohne [without] und ohne das,
      * was laut [cooked] eben erst auf dem Tisch stand. Was die gewaehlte Herkunft ganz
-     * ausschliesst (siehe [tierOf]), zaehlt nicht mit.
+     * ausschliesst (siehe [tierOf]), zaehlt nicht mit, und dasselbe Gericht zaehlt einmal: Auch
+     * der Plan nimmt es nur einmal.
      */
     fun countUsable(
         candidates: List<PlanCandidate>,
         profile: UserProfile,
         without: Set<String> = emptySet(),
         cooked: RecentlyCooked = RecentlyCooked.NONE,
-    ): Int = candidates.count {
-        isAllowed(it, profile) &&
-            it.key !in without &&
-            !cooked.isRecent(it.recipe) &&
-            profile.recipeChoice.tierOf(it.recipe, cooked) != null
-    }
+    ): Int = candidates.filter { isUsable(it, profile, without, cooked) }.distinctBy { it.key }.size
+
+    /** Kommt dieses eine Gericht in Frage? Siehe [countUsable]. */
+    fun isUsable(
+        candidate: PlanCandidate,
+        profile: UserProfile,
+        without: Set<String> = emptySet(),
+        cooked: RecentlyCooked = RecentlyCooked.NONE,
+    ): Boolean = isAllowed(candidate, profile) &&
+        candidate.key !in without &&
+        !cooked.isRecent(candidate.recipe) &&
+        profile.recipeChoice.tierOf(candidate.recipe, cooked) != null
 
     /** Welche Rezepte nach den harten Regeln in Frage kommen - jedes nur einmal. */
     fun usable(candidates: List<PlanCandidate>, profile: UserProfile): List<PlanCandidate> =

@@ -1,6 +1,7 @@
 package ch.rezeptli.app.domain.usecase
 
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.plan.AdjustPlanUseCase
 import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.steps.InstructionSplitter
 import javax.inject.Inject
@@ -35,10 +36,14 @@ sealed interface SaveRecipeResult {
  *
  * Nur wer vor dem Speichern etwas daran geaendert hat, will offenbar nicht, dass alles bleibt. Genau diese
  * Aenderungen kommen dann ins vorhandene Rezept. Frueher fielen sie ohne ein Wort weg.
+ *
+ * Steht ein geaendertes Rezept im Wochenplan, folgen dessen Kosten und der Einkauf. Sonst kaufte man
+ * ein, was vor der Aenderung darin stand.
  */
 class SaveRecipeUseCase @Inject constructor(
     private val repository: RecipeRepository,
     private val splitter: InstructionSplitter,
+    private val adjustPlan: AdjustPlanUseCase,
 ) {
     /**
      * [original] ist das Rezept, wie es von seiner Seite kam - anzugeben, wenn es vor dem Speichern
@@ -76,11 +81,13 @@ class SaveRecipeUseCase @Inject constructor(
         )
 
         val existing = if (recipe.id == 0L) recipe.sourceUrl?.let { repository.findIdBySourceUrl(it) } else null
-        return if (existing != null) {
+        val saved = if (existing != null) {
             SaveRecipeResult.Saved(existing, correctedExisting = keepExisting(existing, cleaned, recipe, original))
         } else {
             SaveRecipeResult.Saved(repository.saveRecipe(cleaned))
         }
+        if (recipe.id != 0L || saved.correctedExisting) adjustPlan.ifPlanned(saved.recipeId)
+        return saved
     }
 
     /**

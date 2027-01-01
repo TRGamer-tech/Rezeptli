@@ -187,3 +187,25 @@ Bildschirm mehr versprach, als geschah:
   eingeladene Person nicht – sonst nähme sie der anderen die Treffer weg.
 - **Der Dienst zählt mit, statt nach jeder Stimme alles neu zu zählen**, und hat Grenzen
   für die Grösse und Häufigkeit von Anfragen. Zahlen und Gründe: `pairing/README.md`.
+
+## Nachtrag: Plan und Einkauf bleiben beisammen
+
+Der Einkauf des Plans wird aus seinen Rezepten gerechnet und bei jeder Änderung neu geschrieben.
+Dabei ging verloren, was im Laden schon geschehen war:
+
+- **Gekauftes bleibt gekauft, solange es reicht.** Nach einem Tausch oder für mehr Personen gilt ein
+  Posten als derselbe, wenn es dieselbe Zutat in derselben Art von Menge ist. Das Häkchen bleibt,
+  wenn dieselbe Packung genügt oder nicht mehr gebraucht wird als zuvor. Sonst steht der Posten
+  mit der ganzen Menge wieder offen da. Nur den Rest zu zeigen, hiesse zu raten, was gekauft
+  wurde. Ein neu gebauter Plan beginnt ohne Häkchen.
+- **Weggenommenes bleibt weg.** Posten des Plans werden nicht gelöscht, sondern ausgeblendet
+  (`isRemoved`, Datenbank-Version 9). Sonst stünde das Salz, das man zu Hause hat, nach jedem Tausch
+  wieder da. In den Kosten des Plans zählt es weiterhin mit, und "Rückgängig" holt es zurück.
+- **Dazugelegtes gehört nicht dem Plan.** Was aus einem Rezept von Hand auf die Liste kommt, wird
+  nur mit Eigenem zusammengezählt. Vorher verschwand es mit der nächsten Änderung am Plan.
+- **Eine Änderung nach der anderen.** Wer den Plan neu baut, während ein Tausch noch lädt, hatte
+  danach die neue Woche und den Einkauf der alten. Alles, was den Plan ändert, geht jetzt durch
+  eine Sperre (`PlanPersister.exclusively`) und liest Plan und Profil erst dahinter. Rezeptseiten
+  werden davor geladen, sonst wäre der Plan solange gesperrt.
+- **Ein geändertes Rezept ändert den Einkauf.** Wer ein geplantes Rezept bearbeitet oder sagt, für
+  wie viele es reicht, bekommt die neuen Mengen sofort.

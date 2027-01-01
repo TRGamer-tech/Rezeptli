@@ -10,6 +10,7 @@ import ch.rezeptli.app.domain.usecase.AddManualShoppingItemUseCase
 import ch.rezeptli.app.domain.usecase.ClearShoppingListUseCase
 import ch.rezeptli.app.domain.usecase.DeleteShoppingItemUseCase
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
+import ch.rezeptli.app.domain.usecase.RestoreShoppingItemUseCase
 import ch.rezeptli.app.domain.usecase.SetShoppingItemCheckedUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -63,6 +64,7 @@ class ShoppingListViewModel @Inject constructor(
     observeShoppingList: ObserveShoppingListUseCase,
     private val setChecked: SetShoppingItemCheckedUseCase,
     private val deleteItem: DeleteShoppingItemUseCase,
+    private val restoreItem: RestoreShoppingItemUseCase,
     private val addManualItem: AddManualShoppingItemUseCase,
     private val clearShoppingList: ClearShoppingListUseCase,
     profileRepository: UserProfileRepository,
@@ -94,6 +96,11 @@ class ShoppingListViewModel @Inject constructor(
             deleteItem(item.id)
             _events.send(ShoppingListEvent.ItemDeleted(item))
         }
+    }
+
+    /** Der Papierkorb liegt gleich neben dem Haken - ein Tipp daneben soll nichts kosten. */
+    fun onUndoDelete(item: ShoppingItem) {
+        viewModelScope.launch { restoreItem(item) }
     }
 
     fun onNewItemNameChange(name: String) {

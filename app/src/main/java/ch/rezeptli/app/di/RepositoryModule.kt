@@ -4,6 +4,7 @@ import ch.rezeptli.app.data.local.AppearanceStore
 import ch.rezeptli.app.data.local.DocumentStore
 import ch.rezeptli.app.data.local.PhotoStorage
 import ch.rezeptli.app.data.local.PlanMemoryStore
+import ch.rezeptli.app.data.local.PlanStockFile
 import ch.rezeptli.app.data.local.UserProfileStore
 import ch.rezeptli.app.data.pairing.ActiveRoundStore
 import ch.rezeptli.app.data.pairing.PairingRepositoryImpl
@@ -18,6 +19,7 @@ import ch.rezeptli.app.domain.archive.PhotoFiles
 import ch.rezeptli.app.domain.multiplayer.ActiveRoundRepository
 import ch.rezeptli.app.domain.plan.PlanMemory
 import ch.rezeptli.app.domain.plan.PlanRepository
+import ch.rezeptli.app.domain.plan.PlanStock
 import ch.rezeptli.app.domain.repository.PairingRepository
 import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.ShoppingListRepository
@@ -62,6 +64,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindPlanMemory(impl: PlanMemoryStore): PlanMemory
+
+    @Binds
+    @Singleton
+    abstract fun bindPlanStock(impl: PlanStockFile): PlanStock
 
     @Binds
     @Singleton

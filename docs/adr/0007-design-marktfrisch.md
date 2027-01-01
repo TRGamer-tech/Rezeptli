@@ -56,6 +56,9 @@ demselben Grund gibt es keine Stufe "volle Bewegung trotz Android-Einstellung".
 - Neue Bildschirme verwenden `Bouncy*`-Knöpfe, `MotionIcon`, `entrance` und
   `RezeptliTheme.motion` statt eigener Animationen – sonst vergessen sie die Einstellung.
 - Unendliche Animationen dürfen nur hinter `if (!motion.reduced)` stehen.
+- Was endlos läuft oder dem Finger folgt, wird erst beim Zeichnen gelesen (`graphicsLayer { … }`),
+  nicht beim Zusammensetzen. Sonst baut sich der Bildschirm mit jedem Bild neu auf;
+  `RecompositionTest` zählt mit.
 - Das App-Symbol ist der Kochtopf in den Marktfarben, mit eigener einfarbiger Fassung für
   Themen-Symbole. Ab Android 12 bewegt sich das Startbild (Dampf, Deckel); davor und bei
   entfernten Animationen steht es still – das erste Bild ist das ganze Symbol.

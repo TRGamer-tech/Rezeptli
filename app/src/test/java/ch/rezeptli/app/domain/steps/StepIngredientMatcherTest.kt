@@ -69,6 +69,37 @@ class StepIngredientMatcherTest {
     }
 
     @Test
+    fun `kurze Woerter im Schritt sind kein Anfang einer Zutat`() {
+        // "Zu einer Kugel formen" zeigte den Zucker, "in der Pfanne" den Ingwer.
+        val vorrat = listOf(
+            "Zucker",
+            "Zucchetti",
+            "Ingwer",
+            "Essig",
+            "Mandeln",
+            "Sojasauce",
+            "Butter",
+            "Zwiebel",
+            "Erbsen",
+            "Austernpilze",
+        ).map { Ingredient(name = it) }
+
+        fun gefunden(text: String) = matcher.ingredientsFor(RecipeStep(text = text), vorrat).map { it.name }
+
+        assertEquals(emptyList<String>(), gefunden("Den Teig zu einer Kugel formen und in Folie wickeln."))
+        assertEquals(emptyList<String>(), gefunden("In der Pfanne anbraten, bis es duftet."))
+        assertEquals(emptyList<String>(), gefunden("So lange ruhen lassen, wie man mag - er soll aufgehen."))
+        assertEquals(emptyList<String>(), gefunden("Aus dem Ofen nehmen und mit Beilage (z. B. Reis) servieren."))
+        assertEquals(listOf("Zucker", "Ingwer"), gefunden("Zucker und Ingwer in die Pfanne geben."))
+    }
+
+    @Test
+    fun `die Eier aus der Liste heissen im Schritt auch das Ei`() {
+        assertEquals(listOf("Eier"), namesFor("Das Ei aufschlagen."))
+        assertEquals(listOf("Eier"), namesFor("Die Eier verquirlen."))
+    }
+
+    @Test
     fun `ordnet jedem Schritt seine Zutaten zu`() {
         val steps = listOf(
             RecipeStep(position = 0, text = "Zwiebeln hacken."),

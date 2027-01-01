@@ -6,6 +6,7 @@ import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.steps.InstructionSplitter
 import ch.rezeptli.app.fake.FakeRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -13,7 +14,7 @@ import org.junit.jupiter.api.Test
 
 class SaveRecipeUseCaseTest {
     private val repository = FakeRecipeRepository()
-    private val saveRecipe = SaveRecipeUseCase(repository, InstructionSplitter())
+    private val saveRecipe = SaveRecipeUseCase(repository, InstructionSplitter(), adjustPlanFor(repository))
 
     @Test
     fun `speichert ein gueltiges Rezept und liefert dessen ID`() = runTest {

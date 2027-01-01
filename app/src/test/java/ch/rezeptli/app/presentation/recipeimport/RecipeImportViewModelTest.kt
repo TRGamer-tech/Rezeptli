@@ -14,6 +14,7 @@ import ch.rezeptli.app.domain.usecase.ParseRecipeTextUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import ch.rezeptli.app.presentation.navigation.Destinations
 import ch.rezeptli.app.util.MainDispatcherExtension
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,7 +70,7 @@ class RecipeImportViewModelTest {
                 InstructionSplitter(),
                 NoTranslation,
             ),
-            saveRecipe = SaveRecipeUseCase(repository, InstructionSplitter()),
+            saveRecipe = SaveRecipeUseCase(repository, InstructionSplitter(), adjustPlanFor(repository)),
         )
 
     private val sampleText =

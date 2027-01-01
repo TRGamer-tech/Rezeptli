@@ -2,6 +2,8 @@ package ch.rezeptli.app.domain.parser
 
 import ch.rezeptli.app.domain.model.IngredientNameNormalizer
 import ch.rezeptli.app.domain.model.SuggestedTags
+import ch.rezeptli.app.domain.plan.ServingsParser
+import ch.rezeptli.app.domain.steps.DurationText
 import javax.inject.Inject
 
 /**
@@ -16,6 +18,8 @@ data class ParsedRecipe(
     val instructions: String = "",
     val tags: List<String> = emptyList(),
     val prepTimeMinutes: Int? = null,
+    /** Fuer wie viele das Rezept reicht - `null`, wenn der Text es nicht sagt. */
+    val servings: Int? = null,
 ) {
     val isEmpty: Boolean
         get() = title.isBlank() && ingredients.isEmpty() && instructions.isBlank()
@@ -41,6 +45,7 @@ class RecipeTextParser @Inject constructor(
         val ingredients = mutableListOf<ParsedIngredient>()
         val instructions = mutableListOf<String>()
         var prepTimeMinutes: Int? = null
+        var servings: Int? = null
 
         for (rawLine in lines) {
             val line = rawLine.trim()
@@ -51,7 +56,14 @@ class RecipeTextParser @Inject constructor(
                 continue
             }
 
-            val headerSection = sectionForHeader(line)
+            // "Zutaten für 4 Personen" ist Ueberschrift und Portionsangabe zugleich.
+            if (isServingsLine(line)) {
+                if (servings == null) servings = ServingsParser.parse(line)
+                if (isIngredientHeader(line, section)) section = Section.INGREDIENTS
+                continue
+            }
+
+            val headerSection = sectionForHeader(line, section)
             if (headerSection != null) {
                 section = headerSection
                 continue
@@ -60,9 +72,11 @@ class RecipeTextParser @Inject constructor(
             // Meta-Angaben (Portionen, Zeiten, Quelle) sind keine Zutaten und kein Fliesstext.
             // Nur aus ihnen wird die Zubereitungszeit gelesen - so wird aus einem
             // "20 Minuten koecheln lassen" in der Zubereitung nie versehentlich eine Zeitangabe.
-            if (isMetaLine(line)) {
-                if (prepTimeMinutes == null) {
-                    prepTimeMinutes = extractPrepTime(line)
+            // In der Zubereitung gibt es keine mehr: "Portionsweise anbraten" ist ein Arbeitsschritt.
+            if (section != Section.INSTRUCTIONS && isMetaLine(line)) {
+                if (prepTimeMinutes == null) prepTimeMinutes = DurationText.minutesIn(line)
+                if (servings == null && line.startsWith("portion", ignoreCase = true)) {
+                    servings = ServingsParser.parse(line)
                 }
                 continue
             }
@@ -93,6 +107,7 @@ class RecipeTextParser @Inject constructor(
             instructions = instructionText,
             tags = detectTags(text, prepTimeMinutes),
             prepTimeMinutes = prepTimeMinutes,
+            servings = servings,
         )
     }
 
@@ -113,37 +128,39 @@ class RecipeTextParser @Inject constructor(
         }
     }
 
-    private fun sectionForHeader(line: String): Section? {
+    private fun sectionForHeader(line: String, current: Section): Section? {
         val normalized = IngredientNameNormalizer.normalize(line.removeSuffix(":"))
         if (normalized.isEmpty()) return null
-        if (normalized in INGREDIENT_HEADERS) return Section.INGREDIENTS
+        if (normalized in INGREDIENT_HEADERS || isIngredientHeader(line, current)) return Section.INGREDIENTS
         if (normalized in INSTRUCTION_HEADERS) return Section.INSTRUCTIONS
-        if (line.endsWith(":") && INGREDIENT_HEADER_PREFIXES.any { normalized.startsWith(it) }) {
+        // Steht "Für den Belag:" mitten in der Zubereitung, gliedert es die Schritte - danach kommen
+        // keine Zutaten mehr.
+        if (current != Section.INSTRUCTIONS &&
+            line.endsWith(":") &&
+            INGREDIENT_HEADER_PREFIXES.any { normalized.startsWith(it) }
+        ) {
             return Section.INGREDIENTS
         }
         return null
     }
 
-    private fun isMetaLine(line: String): Boolean {
-        if (TIME_ONLY_LINE.matches(line.trim())) return true
+    /** "Zutaten für den Teig" - aber nicht der Arbeitsschritt "Zutaten für den Teig verkneten." */
+    private fun isIngredientHeader(line: String, current: Section): Boolean {
         val normalized = IngredientNameNormalizer.normalize(line)
-        return META_KEYWORDS.any { normalized.startsWith(it) }
+        return normalized.startsWith("zutaten ") &&
+            (current != Section.INSTRUCTIONS || line.endsWith(":")) &&
+            !line.endsWith(".") &&
+            normalized.split(' ').size <= MAX_HEADER_WORDS
     }
 
-    private fun extractPrepTime(line: String): Int? {
-        HOURS_AND_MINUTES.find(line)?.let { match ->
-            val hours = match.groupValues[1].toIntOrNull() ?: return@let
-            val minutes = match.groupValues[2].toIntOrNull() ?: 0
-            return hours * MINUTES_PER_HOUR + minutes
-        }
-        HOURS.find(line)?.let { match ->
-            val hours = match.groupValues[1].toIntOrNull() ?: return@let
-            return hours * MINUTES_PER_HOUR
-        }
-        MINUTES.find(line)?.let { match ->
-            return match.groupValues[1].toIntOrNull()
-        }
-        return null
+    /** "Für 4 Personen", "4 Portionen", "Zutaten für 2-3 Personen:" - und sonst nichts in der Zeile. */
+    private fun isServingsLine(line: String): Boolean = SERVINGS_LINE.matches(IngredientNameNormalizer.normalize(line))
+
+    private fun isMetaLine(line: String): Boolean {
+        if (DurationText.isAlone(line)) return true
+        val normalized = IngredientNameNormalizer.normalize(line)
+        // Als ganzes Wort: "Dauer: 1 Std." - aber nicht "Dauernd rühren".
+        return META_KEYWORDS.any { normalized == it || normalized.startsWith("$it ") }
     }
 
     private fun detectTags(text: String, prepTimeMinutes: Int?): List<String> {
@@ -168,8 +185,8 @@ class RecipeTextParser @Inject constructor(
     }
 
     private companion object {
-        const val MINUTES_PER_HOUR = 60
         const val FAST_RECIPE_MINUTES = 30
+        const val MAX_HEADER_WORDS = 7
 
         val INGREDIENT_HEADERS = setOf(
             "zutaten",
@@ -207,18 +224,14 @@ class RecipeTextParser @Inject constructor(
             "ruhezeit",
             "dauer",
             "schwierigkeit",
+            "schwierigkeitsgrad",
             "quelle",
         )
 
-        val TIME_ONLY_LINE = Regex(
-            "^\\d+\\s*(?:min\\.?|minuten?|h|std\\.?|stunden?)$",
-            RegexOption.IGNORE_CASE,
+        /** In der geglaetteten Form - der Bindestrich von "2-3" ist darin ein Leerzeichen. */
+        val SERVINGS_LINE = Regex(
+            """(?:(?:zutaten|menge|rezept|ergibt|reicht|fuer|ca|etwa) )*""" +
+                """\d{1,2}(?: (?:bis )?\d{1,2})? (?:personen|person|pers|portionen|portion)""",
         )
-        val HOURS_AND_MINUTES = Regex(
-            "(\\d+)\\s*(?:h\\b|std\\.?|stunden?)\\s*(\\d+)?\\s*(?:min\\.?|minuten?)?",
-            RegexOption.IGNORE_CASE,
-        )
-        val HOURS = Regex("(\\d+)\\s*(?:h\\b|std\\.?|stunden?)", RegexOption.IGNORE_CASE)
-        val MINUTES = Regex("(\\d+)\\s*(?:min\\b|min\\.|minuten?)", RegexOption.IGNORE_CASE)
     }
 }

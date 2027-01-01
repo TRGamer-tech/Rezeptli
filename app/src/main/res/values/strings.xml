@@ -10,6 +10,7 @@
     <!-- Allgemein -->
     <string name="action_save">Speichern</string>
     <string name="action_cancel">Abbrechen</string>
+    <string name="action_undo">Rückgängig</string>
     <string name="action_edit">Bearbeiten</string>
     <string name="action_back">Zurück</string>
 
@@ -82,7 +83,10 @@
     <string name="import_uncertain_description">Diese Zeile konnte nicht sicher erkannt werden</string>
     <string name="import_original_line">Original: %1$s</string>
     <string name="import_nothing_found">Aus diesem Text liess sich nichts erkennen. Prüfe, ob wirklich ein Rezept eingefügt wurde.</string>
-    <string name="import_ingredients_found">%1$d Zutaten erkannt</string>
+    <plurals name="import_ingredients_found">
+        <item quantity="one">%1$d Zutat erkannt</item>
+        <item quantity="other">%1$d Zutaten erkannt</item>
+    </plurals>
     <string name="import_no_ingredients_found">Keine Zutaten erkannt</string>
     <string name="import_example">Beispiel ansehen</string>
     <string name="import_example_text">Älplermagronen\n\nZubereitungszeit: 40 Minuten\n\nZutaten\n400 g Hörnli\n4 Kartoffeln\n2 dl Vollrahm\n200 g Käse, gerieben\nSalz nach Belieben\n\nZubereitung\nKartoffeln schälen und würfeln.\nHörnli und Kartoffeln im Salzwasser kochen.\nRahm aufkochen und den Käse darin schmelzen lassen.</string>
@@ -92,7 +96,10 @@
     <string name="swipe_setup_title">Bereit zum Swipen?</string>
     <string name="swipe_setup_message">Wisch nach rechts, wenn dir ein Rezept zusagt, und nach links, wenn nicht. Am Ende siehst du alles, was übrig geblieben ist.</string>
     <string name="swipe_setup_filter_hint">Optional: Vorher eingrenzen, was auf den Stapel kommt.</string>
-    <string name="swipe_setup_pool">%1$d Rezepte auf dem Stapel</string>
+    <plurals name="swipe_setup_pool">
+        <item quantity="one">%1$d Rezept auf dem Stapel</item>
+        <item quantity="other">%1$d Rezepte auf dem Stapel</item>
+    </plurals>
     <string name="swipe_setup_pool_empty">Zu diesem Filter passt kein Rezept.</string>
     <string name="swipe_setup_start">Los geht\'s</string>
     <string name="swipe_yes">Ja</string>
@@ -110,7 +117,10 @@
 
     <!-- Ergebnis -->
     <string name="results_title">Deine Treffer</string>
-    <string name="results_count">%1$d Rezepte haben es geschafft</string>
+    <plurals name="results_count">
+        <item quantity="one">%1$d Rezept hat es geschafft</item>
+        <item quantity="other">%1$d Rezepte haben es geschafft</item>
+    </plurals>
     <string name="results_empty_title">Diesmal war nichts dabei</string>
     <string name="results_empty_message">Kein Rezept hat es durch die Runde geschafft. Vielleicht mit einem anderen Filter nochmal probieren?</string>
     <string name="results_empty_action">Neue Runde starten</string>
@@ -146,7 +156,11 @@
     <string name="shopping_clear">Liste leeren</string>
     <string name="shopping_clear_title">Ganze Liste leeren?</string>
     <string name="shopping_clear_message">Alle Posten werden entfernt, auch die noch offenen.</string>
-    <string name="shopping_open_badge">%1$d offene Posten auf der Einkaufsliste</string>
+    <!-- Wird vorgelesen: Am Tab "Einkauf" steht nur die Zahl. -->
+    <plurals name="shopping_open_badge">
+        <item quantity="one">%1$d offener Posten auf der Einkaufsliste</item>
+        <item quantity="other">%1$d offene Posten auf der Einkaufsliste</item>
+    </plurals>
     <string name="results_add_to_shopping">Zutaten auf die Einkaufsliste</string>
     <string name="results_added_to_shopping">Zutaten übernommen – die Liste hat jetzt %1$d Posten</string>
 
@@ -322,7 +336,12 @@
     <string name="kochmodus_timer_mehr_kurz">+ 1 Min.</string>
     <string name="kochmodus_timer_weniger_kurz">− 1 Min.</string>
     <string name="kochmodus_timer_nochmal">Noch eine Minute</string>
-    <string name="kochmodus_timer_rest">Noch %1$d Minuten und %2$d Sekunden</string>
+    <!-- Nur vorgelesen: "Noch 1 Minute und 30 Sekunden". Die Minuten stehen in kochmodus_timer_minuten. -->
+    <string name="kochmodus_timer_rest">Noch %1$s und %2$s</string>
+    <plurals name="kochmodus_timer_sekunden">
+        <item quantity="one">%d Sekunde</item>
+        <item quantity="other">%d Sekunden</item>
+    </plurals>
     <string name="kochmodus_timer_streifen">Schritt %1$d · noch %2$s</string>
     <string name="kochmodus_timer_streifen_um">Schritt %1$d · Zeit ist um</string>
     <string name="kochmodus_timer_zeigen">Zum Schritt mit dem Timer</string>

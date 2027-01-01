@@ -32,11 +32,12 @@ import ch.rezeptli.app.domain.translate.NoTranslation
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanRepository
+import ch.rezeptli.app.fake.FakePlanStock
 import ch.rezeptli.app.fake.FakeRecipeRepository
-import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -127,6 +128,7 @@ class PreferencesViewModelTest {
                 recipeRepository = recipes,
                 classifier = classifier,
                 dispatcher = mainDispatcher.testDispatcher,
+                store = FakePlanStock(),
             ),
             generator,
         ),
@@ -136,7 +138,7 @@ class PreferencesViewModelTest {
             recipeRepository = recipes,
             classifier = classifier,
             generator = generator,
-            persister = PlanPersister(recipes, FakeShoppingListRepository(), plan),
+            persister = PlanPersister(recipes, plan, Dispatchers.Unconfined),
         ),
     )
 

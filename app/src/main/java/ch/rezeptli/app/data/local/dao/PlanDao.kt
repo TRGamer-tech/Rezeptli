@@ -46,6 +46,10 @@ abstract class PlanDao {
     @Insert
     abstract suspend fun insertEntries(entries: List<PlanEntryEntity>)
 
+    /** Der Einkauf des Plans, auch was schon von der Liste genommen wurde. */
+    @Query("SELECT * FROM shopping_items WHERE fromPlan = 1")
+    abstract suspend fun planItems(): List<ShoppingItemEntity>
+
     @Query("DELETE FROM shopping_items WHERE fromPlan = 1")
     abstract suspend fun deletePlanItems()
 
@@ -56,21 +60,33 @@ abstract class PlanDao {
      * Ersetzt den ganzen Plan samt seinen Einkaufsposten in einer Transaktion.
      *
      * Von Hand ergaenzte Posten bleiben stehen; nur was vom Plan stammt, wird getauscht.
+     * [basket] bekommt den bisherigen Einkauf des Plans und liefert den neuen: So geht kein
+     * Haken verloren, der waehrend des Rechnens noch gesetzt wurde.
      */
     @Transaction
-    open suspend fun replacePlan(entries: List<PlanEntryEntity>, items: List<ShoppingItemEntity>) {
+    open suspend fun replacePlan(
+        entries: List<PlanEntryEntity>,
+        basket: (List<ShoppingItemEntity>) -> List<ShoppingItemEntity>,
+    ) {
         deleteEntries()
-        deletePlanItems()
         if (entries.isNotEmpty()) insertEntries(entries.map { it.copy(id = 0L) })
-        if (items.isNotEmpty()) insertItems(items.map { it.copy(id = 0L) })
+        replaceBasket(basket)
     }
 
     /** Tauscht die Mahlzeit eines Platzes und baut den Einkauf neu auf. */
     @Transaction
-    open suspend fun replaceEntry(entry: PlanEntryEntity, items: List<ShoppingItemEntity>) {
+    open suspend fun replaceEntry(
+        entry: PlanEntryEntity,
+        basket: (List<ShoppingItemEntity>) -> List<ShoppingItemEntity>,
+    ) {
         deleteEntry(entry.day.name, entry.slot.name)
         insertEntries(listOf(entry.copy(id = 0L)))
+        replaceBasket(basket)
+    }
+
+    private suspend fun replaceBasket(basket: (List<ShoppingItemEntity>) -> List<ShoppingItemEntity>) {
+        val items = basket(planItems())
         deletePlanItems()
-        if (items.isNotEmpty()) insertItems(items.map { it.copy(id = 0L) })
+        if (items.isNotEmpty()) insertItems(items)
     }
 }

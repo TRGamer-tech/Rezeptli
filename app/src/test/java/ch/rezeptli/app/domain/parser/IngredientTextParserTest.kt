@@ -132,6 +132,84 @@ class IngredientTextParserTest {
             assertEquals(ParseConfidence.MEDIUM, result.confidence)
         }
 
+        /** Vorher blieb der zweite Teil im Namen haengen: 1½-mal "2 dl Milch". */
+        @ParameterizedTest(name = "\"{0}\" -> {1} {2} {3}")
+        @CsvSource(
+            "'1½-2 dl Milch', 1.5, DEZILITER, Milch",
+            "'1½–2 EL Olivenöl', 1.5, ESSLOEFFEL, Olivenöl",
+            "'½-1 TL Salz', 0.5, TEELOEFFEL, Salz",
+            "'½–1 TL Chiliflocken', 0.5, TEELOEFFEL, Chiliflocken",
+            "'1/2-1 TL Salz', 0.5, TEELOEFFEL, Salz",
+            "'1/2 - 1 TL Salz', 0.5, TEELOEFFEL, Salz",
+            "'1-1½ dl Milch', 1.0, DEZILITER, Milch",
+            "'1–1 1/2 EL Zucker', 1.0, ESSLOEFFEL, Zucker",
+            "'1 1/2 bis 2 dl Rahm', 1.5, DEZILITER, Rahm",
+            "'100-150 g Speck', 100.0, GRAMM, Speck",
+        )
+        fun `versteht Bereiche mit Bruechen`(line: String, amount: Double, unit: IngredientUnit, name: String) {
+            val result = parser.parseLine(line)
+
+            requireNotNull(result)
+            assertEquals(amount, result.amount!!, DELTA)
+            assertEquals(unit, result.unit)
+            assertEquals(name, result.name)
+            assertEquals(ParseConfidence.MEDIUM, result.confidence)
+        }
+
+        /** "1.000 g Kartoffeln" waren ein Gramm. */
+        @ParameterizedTest(name = "\"{0}\" -> {1} {2} {3}")
+        @CsvSource(
+            "'1.000 g Kartoffeln', 1000.0, GRAMM, Kartoffeln",
+            "'1.500 g Schweinebraten', 1500.0, GRAMM, Schweinebraten",
+            "'1.200 ml Wasser', 1200.0, MILLILITER, Wasser",
+            "'1.000-1.200 g Kartoffeln', 1000.0, GRAMM, Kartoffeln",
+            "'1''000 g Mehl', 1000.0, GRAMM, Mehl",
+            "'1’500 g Kartoffeln', 1500.0, GRAMM, Kartoffeln",
+            "'1''000-1''200 g Mehl', 1000.0, GRAMM, Mehl",
+            "'1 000 g Mehl', 1000.0, GRAMM, Mehl",
+            "'1.500 kg Kartoffeln', 1.5, KILOGRAMM, Kartoffeln",
+            "'1,250 l Milch', 1.25, LITER, Milch",
+            "'0.125 l Milch', 0.125, LITER, Milch",
+            "'1.25 dl Milch', 1.25, DEZILITER, Milch",
+            "'1 400 g Dose Pelati', 1.0, NONE, 400 g Dose Pelati",
+        )
+        fun `unterscheidet Tausender und Nachkommastellen`(
+            line: String,
+            amount: Double,
+            unit: IngredientUnit,
+            name: String,
+        ) {
+            val result = parser.parseLine(line)
+
+            requireNotNull(result)
+            assertEquals(amount, result.amount!!, DELTA)
+            assertEquals(unit, result.unit)
+            assertEquals(name, result.name)
+        }
+
+        /** "1 kl. Zwiebel" war ein Kaffeeloeffel Zwiebel, "1 gr. Zwiebel" ein Gramm. */
+        @ParameterizedTest(name = "\"{0}\" -> {1} {2} {3}")
+        @CsvSource(
+            "'1 kl. Zwiebel', 1.0, NONE, kl. Zwiebel",
+            "'2 kl. Zucchini', 2.0, NONE, kl. Zucchini",
+            "'1 gr. Zwiebel', 1.0, NONE, gr. Zwiebel",
+            "'200 gr. Mehl', 200.0, GRAMM, Mehl",
+            "'5 gr. Hefe', 5.0, GRAMM, Hefe",
+            "'1 KL Salz', 1.0, KAFFEELOEFFEL, Salz",
+            "'1 KL. Salz', 1.0, KAFFEELOEFFEL, Salz",
+            "'2 St. Galler Bratwürste', 2.0, NONE, St. Galler Bratwürste",
+            "'2 St. Eier', 2.0, STUECK, Eier",
+        )
+        fun `klein und gross sind keine Einheiten`(line: String, amount: Double, unit: IngredientUnit, name: String) {
+            val result = parser.parseLine(line)
+
+            requireNotNull(result)
+            assertEquals(amount, result.amount!!, DELTA)
+            assertEquals(unit, result.unit)
+            assertEquals(name, result.name)
+            assertEquals(ParseConfidence.HIGH, result.confidence)
+        }
+
         @Test
         fun `versteht auch bis als Bereichstrenner`() {
             val result = parser.parseLine("2 bis 3 EL Olivenöl")
@@ -156,7 +234,17 @@ class IngredientTextParserTest {
     @DisplayName("Aufzaehlungszeichen und Notizen")
     inner class BulletsAndNotes {
         @ParameterizedTest
-        @ValueSource(strings = ["- 200 g Mehl", "• 200 g Mehl", "* 200 g Mehl", "  –  200 g Mehl"])
+        @ValueSource(
+            strings = [
+                "- 200 g Mehl",
+                "• 200 g Mehl",
+                "* 200 g Mehl",
+                "  –  200 g Mehl",
+                "▢ 200 g Mehl",
+                "□ 200 g Mehl",
+                "✓ 200 g Mehl",
+            ],
+        )
         fun `entfernt Aufzaehlungszeichen`(line: String) {
             val result = parser.parseLine(line)
 
@@ -220,6 +308,15 @@ class IngredientTextParserTest {
 
             requireNotNull(result)
             assertEquals(ParseConfidence.LOW, result.confidence)
+        }
+
+        @Test
+        fun `der Punkt einer Abkuerzung beendet keinen Satz`() {
+            assertTrue(parser.looksLikeIngredientLine("2 gestr. TL Backpulver"))
+            assertTrue(parser.looksLikeIngredientLine("1 geh. EL Mehl"))
+            assertTrue(parser.looksLikeIngredientLine("2 EL Öl, z. B. Rapsöl"))
+            // Ein Arbeitsschritt, der mit einer Zeit anfaengt, bleibt einer.
+            assertTrue(!parser.looksLikeIngredientLine("20 Min. Köcheln lassen."))
         }
 
         @Test

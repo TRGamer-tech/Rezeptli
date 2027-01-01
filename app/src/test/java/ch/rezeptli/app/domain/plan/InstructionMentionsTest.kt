@@ -158,6 +158,31 @@ class InstructionMentionsTest {
     }
 
     @Test
+    fun `die Worcestersauce im Text ist die vegane von der Liste`() {
+        val vegan = traits("Bohnentopf", "Mit der Worcestersauce abschmecken.", "vegane Worcestersauce", "Bohnen")
+        val ohneAngabe = traits("Bohnentopf", "Mit Worcestersauce abschmecken.", "Bohnen")
+
+        assertEquals(DietClass.VEGAN, vegan.diet)
+        assertFalse(Dislike.FISCH in vegan.dislikes)
+        // Nennt sie nur der Text, ist es die gewoehnliche - und die ist aus Sardellen.
+        assertEquals(DietClass.FISCH, ohneAngabe.diet)
+    }
+
+    @Test
+    fun `aus der Suppe fischen ist kein Fisch und fein hacken kein Hackfleisch`() {
+        val suppe = traits(
+            "Gemüsesuppe",
+            "Den Lauch hackst du fein, die Kräuter zerkleinerst du mit dem Hackbeil. Alles 20 Minuten köcheln. Das " +
+                "Lorbeerblatt aus der Suppe fischen und servieren.",
+            "Lauch",
+            "Lorbeerblatt",
+        )
+
+        assertTrue(suppe.dislikes.isEmpty(), "erkannt wurde ${suppe.dislikes}")
+        assertEquals(DietClass.VEGAN, suppe.diet)
+    }
+
+    @Test
     fun `die Haxen im Text sind die Kalbshaxen aus der Zutatenliste - kein Schwein`() {
         val ossobuco = traits(
             "Ossobuco",

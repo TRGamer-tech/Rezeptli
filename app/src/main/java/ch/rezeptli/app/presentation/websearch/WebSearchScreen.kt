@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -46,6 +46,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.model.WebSearchResult
+import ch.rezeptli.app.presentation.common.components.CookingPot
 import ch.rezeptli.app.presentation.common.components.EmptyState
 import ch.rezeptli.app.presentation.common.components.RezeptliFilterChip
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
@@ -84,6 +85,7 @@ fun WebSearchScreen(
     onResultClick: (WebSearchResult) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tastatur = LocalSoftwareKeyboardController.current
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -105,7 +107,13 @@ fun WebSearchScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        onSearch()
+                        // Die Treffer stehen unten - auf kleinen Telefonen genau dort, wo die Tastatur ist.
+                        tastatur?.hide()
+                    },
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -193,7 +201,7 @@ fun WebSearchScreen(
     }
 }
 
-/** Zeigt, wie viele Quellen schon geantwortet haben - statt eines stummen Drehkreises. */
+/** Zeigt, wie viele Quellen schon geantwortet haben - statt eines stummen Topfs. */
 @Composable
 private fun SearchProgress(finished: Int, total: Int) {
     Row(
@@ -203,7 +211,7 @@ private fun SearchProgress(finished: Int, total: Int) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        CookingPot(size = 32.dp)
         Text(
             text = if (total > 0) {
                 stringResource(R.string.websearch_quellen_fortschritt, finished, total)
@@ -225,11 +233,10 @@ private fun SearchProgress(finished: Int, total: Int) {
 @Composable
 private fun SkeletonCard() {
     // Bei reduzierter Bewegung pulsiert nichts - der Platzhalter steht dann einfach da.
-    val alpha = if (RezeptliTheme.motion.reduced) {
-        SKELETON_ALPHA
+    val puls = if (RezeptliTheme.motion.reduced) {
+        null
     } else {
-        val transition = rememberInfiniteTransition(label = "Platzhalter")
-        val puls by transition.animateFloat(
+        rememberInfiniteTransition(label = "Platzhalter").animateFloat(
             initialValue = 0.35f,
             targetValue = 0.7f,
             animationSpec = infiniteRepeatable(
@@ -238,8 +245,8 @@ private fun SkeletonCard() {
             ),
             label = "Puls",
         )
-        puls
     }
+    val farbe = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier
@@ -253,14 +260,14 @@ private fun SkeletonCard() {
                 .fillMaxWidth(0.7f)
                 .height(18.dp)
                 .clip(Tokens.Radius.SmShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
+                .drawBehind { drawRect(farbe, alpha = puls?.value ?: SKELETON_ALPHA) },
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.35f)
                 .height(12.dp)
                 .clip(Tokens.Radius.SmShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha * 0.6f)),
+                .drawBehind { drawRect(farbe, alpha = (puls?.value ?: SKELETON_ALPHA) * 0.6f) },
         )
     }
 }

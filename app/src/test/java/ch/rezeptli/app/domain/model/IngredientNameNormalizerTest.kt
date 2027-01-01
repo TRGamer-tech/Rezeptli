@@ -18,9 +18,30 @@ class IngredientNameNormalizerTest {
         "'  Mehl  ', mehl",
         "Crème fraîche, creme fraiche",
         "Rote-Bete, rote bete",
+        "Jalapeños, jalapenos",
+        "Aïoli, aioli",
+        "Bœuf, boeuf",
+        "Salade niçoise, salade nicoise",
+        "Jamón, jamon",
+        "Smørrebrød, smorrebrod",
     )
     fun `normalisiert Schreibvarianten`(input: String, expected: String) {
         assertEquals(expected, IngredientNameNormalizer.normalize(input))
+    }
+
+    @Test
+    fun `ein Umlaut aus zwei Zeichen ist derselbe Umlaut`() {
+        // Manche Seiten und PDF liefern "ä" als a mit einem Zeichen fuer die Punkte dahinter.
+        assertEquals("kaese", IngredientNameNormalizer.normalize("Ka\u0308se"))
+        assertEquals("nuesse", IngredientNameNormalizer.normalize("Nu\u0308sse"))
+        assertEquals("creme fraiche", IngredientNameNormalizer.normalize("Cre\u0300me frai\u0302che"))
+        assertEquals("jalapeno", IngredientNameNormalizer.normalize("Jalapen\u0303o"))
+    }
+
+    @Test
+    fun `eine unsichtbare Trennstelle trennt kein Wort`() {
+        assertEquals("mozzarella", IngredientNameNormalizer.normalize("Moz\u00ADza\u00ADrel\u00ADla"))
+        assertEquals("cashewkerne", IngredientNameNormalizer.normalize("Cashew\u200Bkerne"))
     }
 
     @Test
@@ -61,8 +82,37 @@ class IngredientNameNormalizerTest {
         }
     }
 
+    /**
+     * Die Schluessel stehen in gespeicherten Einkaufslisten - auch in solchen, die halb abgehakt sind.
+     * Aendert sich einer, ist der Haken weg. Darum duerfen Buchstaben dazukommen, aber keiner sich aendern.
+     */
+    @Test
+    fun `ohne fremde Buchstaben bleibt jeder Schluessel, wie er gespeichert ist`() {
+        val random = Random(20270102)
+        repeat(50_000) {
+            val name = String(CharArray(random.nextInt(0, 30)) { GEWOEHNLICHE_ZEICHEN.random(random) })
+
+            assertEquals(wieGespeichert(name), IngredientNameNormalizer.normalize(name)) { "Eingabe: '$name'" }
+        }
+    }
+
+    /** Was seit Fassung 1.2 dazugekommen ist, und danach alles wie zuvor. */
+    private fun schrittweise(name: String): String = wieGespeichert(
+        name
+            .lowercase()
+            .replace("a\u0308", "ae")
+            .replace("o\u0308", "oe")
+            .replace("u\u0308", "ue")
+            .replace(Regex("[\u0300-\u036F\u00AD\u200B\u200C\u200D\u2060\uFEFF]"), "")
+            .replace("ç", "c")
+            .replace("ñ", "n")
+            .replace("ë", "e")
+            .replace("ï", "i")
+            .replace("ı", "i"),
+    )
+
     /** So war die Normalisierung zuerst geschrieben - sie legt fest, was herauskommen muss. */
-    private fun schrittweise(name: String): String =
+    private fun wieGespeichert(name: String): String =
         name
             .lowercase()
             .replace("ä", "ae")
@@ -89,6 +139,9 @@ class IngredientNameNormalizerTest {
          * und Zeichen, die aus zwei Haelften bestehen.
          */
         const val ZEICHEN = "aabcdeeeghiklmnoprstuvwxyzABCDEGKMRSZ0123456789    --äöüÄÖÜßẞéèêàâîôûÉÈÊÀÂÎÔÛçñëï" +
-            "½¼°,.;:/()'’\"%&+\t\n\u00A0\u2009\u0308\u0301İıſ\u212AΣσς\uD83C\uDF45\uD801\uDC00"
+            "½¼°,.;:/()'’\"%&+\t\n\u00A0\u2009\u00AD\u200B\u0308\u0301İıſ\u212AΣσς\uD83C\uDF45\uD801\uDC00"
+
+        /** Dasselbe ohne die Zeichen, die erst spaeter lesbar wurden. */
+        val GEWOEHNLICHE_ZEICHEN = ZEICHEN.filter { it !in "çñëïİı\u00AD\u200B\u0308\u0301" }
     }
 }

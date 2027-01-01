@@ -47,24 +47,27 @@ class InstructionSplitter @Inject constructor() {
      * ausloesen. Steht mehr als eine Zeit im Schritt, gewinnt die erste: "20 Minuten
      * backen, dann 5 Minuten ruhen lassen" soll den Backvorgang stellen.
      */
-    fun timerMinutesIn(step: String): Int? {
-        val match = DURATION.find(step) ?: return null
-        val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
-        val isHours = match.groupValues[2].lowercase().startsWith("st") ||
-            match.groupValues[2].lowercase() == "h"
+    fun timerMinutesIn(step: String): Int? = DurationText.minutesIn(step)
 
-        val minutes = if (isHours) amount * MINUTES_PER_HOUR else amount
-        return minutes.toInt().takeIf { it in 1..MAX_TIMER_MINUTES }
-    }
-
-    /** Schritte, die mit einer Nummer beginnen - daran laesst sich sicher trennen. */
+    /**
+     * Schritte, die mit einer Nummer beginnen - daran laesst sich sicher trennen.
+     *
+     * Was vor der ersten Nummer steht, ist auch ein Schritt ("Backofen auf 200 Grad vorheizen") - und
+     * eine blosse Ueberschrift ("Teig:") gehoert zum ersten.
+     */
     private fun splitNumbered(text: String): List<String>? {
         val matches = NUMBERED_START.findAll(text).toList()
         if (matches.size < 2) return null
 
-        return matches.mapIndexed { index, match ->
+        val numbered = matches.mapIndexed { index, match ->
             val end = matches.getOrNull(index + 1)?.range?.first ?: text.length
             text.substring(match.range.first, end)
+        }
+        val before = text.substring(0, matches.first().range.first).trim()
+        return when {
+            before.isEmpty() -> numbered
+            before.endsWith(":") -> listOf(before + " " + numbered.first().removeLeadingMarker()) + numbered.drop(1)
+            else -> listOf(before) + numbered
         }
     }
 
@@ -76,13 +79,20 @@ class InstructionSplitter @Inject constructor() {
     /**
      * Trennt nach Saetzen - aber nur, wenn der Text lang genug ist, dass eine
      * Aufteilung ueberhaupt hilft. Sonst entstehen Karten mit drei Woertern.
+     *
+     * "Salzen." allein ist keine eigene Karte wert, aber auch nicht entbehrlich: Solche Saetze haengen
+     * am vorigen.
      */
     private fun splitSentences(text: String): List<String>? {
         if (text.length < MIN_LENGTH_FOR_SENTENCES) return null
-        val parts = SENTENCE_END
-            .split(text)
-            .map { it.trim() }
-            .filter { it.length >= MIN_SENTENCE_LENGTH }
+        val parts = mutableListOf<String>()
+        SENTENCE_END.split(text).map { it.trim() }.filter { it.isNotEmpty() }.forEach { sentence ->
+            if (sentence.length < MIN_SENTENCE_LENGTH && parts.isNotEmpty()) {
+                parts[parts.lastIndex] += " $sentence"
+            } else {
+                parts += sentence
+            }
+        }
         return parts.takeIf { it.size >= 2 }
     }
 
@@ -98,21 +108,16 @@ class InstructionSplitter @Inject constructor() {
             "(?m)^\\s*(?:schritt\\s*)?\\d{1,2}\\s*[.):]\\s+",
             RegexOption.IGNORE_CASE,
         )
+
+        /** Nicht aber die Zahl in "1.5 dl Wasser" - sonst blieben davon "5 dl" uebrig. */
         val LEADING_MARKER = Regex(
-            "^\\s*(?:schritt\\s*)?\\d{1,2}\\s*[.):]\\s*|^\\s*[-•*]\\s*",
+            "^\\s*(?:schritt\\s*)?\\d{1,2}\\s*[.):](?!\\d)\\s*|^\\s*[-•*]\\s*",
             RegexOption.IGNORE_CASE,
         )
 
-        /** Satzende, aber nicht bei Abkuerzungen wie "ca." oder "z.B.". */
-        val SENTENCE_END = Regex("(?<=[a-zäöüßé])[.!?]\\s+(?=[A-ZÄÖÜ])")
+        /** Satzende, aber nicht bei Abkuerzungen wie "ca." oder "z.B.". Der Punkt bleibt beim Satz. */
+        val SENTENCE_END = Regex("(?<=[a-zäöüßé][.!?])\\s+(?=[A-ZÄÖÜ])")
 
-        val DURATION = Regex(
-            "(\\d+(?:[.,]\\d+)?)\\s*(minuten|minute|min\\.?|std\\.?|stunden|stunde|h)\\b",
-            RegexOption.IGNORE_CASE,
-        )
-
-        const val MINUTES_PER_HOUR = 60
-        const val MAX_TIMER_MINUTES = 24 * 60
         const val MIN_LENGTH_FOR_SENTENCES = 180
         const val MIN_SENTENCE_LENGTH = 12
     }

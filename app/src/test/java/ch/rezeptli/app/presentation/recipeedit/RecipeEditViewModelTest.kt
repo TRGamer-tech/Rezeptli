@@ -11,6 +11,7 @@ import ch.rezeptli.app.domain.steps.InstructionSplitter
 import ch.rezeptli.app.domain.usecase.ObserveRecipeUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.fake.FakeRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import ch.rezeptli.app.presentation.navigation.Destinations
 import ch.rezeptli.app.util.MainDispatcherExtension
 import ch.rezeptli.app.util.leave
@@ -59,7 +60,7 @@ class RecipeEditViewModelTest {
     ) = RecipeEditViewModel(
         savedStateHandle = handle,
         observeRecipe = ObserveRecipeUseCase(repository),
-        saveRecipe = SaveRecipeUseCase(repository, InstructionSplitter()),
+        saveRecipe = SaveRecipeUseCase(repository, InstructionSplitter(), adjustPlanFor(repository)),
         photoStorage = photoStorage,
         appScope = CoroutineScope(mainDispatcher.testDispatcher),
     )
@@ -247,7 +248,7 @@ class RecipeEditViewModelTest {
         val viewModel = RecipeEditViewModel(
             savedStateHandle = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to id)),
             observeRecipe = ObserveRecipeUseCase(repository),
-            saveRecipe = SaveRecipeUseCase(langsam, InstructionSplitter()),
+            saveRecipe = SaveRecipeUseCase(langsam, InstructionSplitter(), adjustPlanFor(langsam)),
             photoStorage = photoStorage,
             appScope = CoroutineScope(mainDispatcher.testDispatcher),
         )

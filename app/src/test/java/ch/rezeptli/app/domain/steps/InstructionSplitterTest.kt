@@ -121,6 +121,52 @@ class InstructionSplitterTest {
     }
 
     @Test
+    fun `haelt einen Bruch fuer einen Bruch`() {
+        assertEquals(30, splitter.timerMinutesIn("1/2 Stunde ruhen lassen."))
+        assertEquals(90, splitter.timerMinutesIn("1½ Stunden schmoren."))
+        assertEquals(90, splitter.timerMinutesIn("1 Std. 30 Min. backen."))
+    }
+
+    @Test
+    fun `eine Menge am Zeilenanfang ist keine Nummer`() {
+        // Aus "1.5 dl" wurden "5 dl": Die Eins galt als Nummer des Schritts.
+        val steps = splitter.split("1.5 dl Wasser aufkochen.\n2.5 dl Milch dazugiessen.\nAbkühlen lassen.")
+
+        assertEquals(
+            listOf("1.5 dl Wasser aufkochen.", "2.5 dl Milch dazugiessen.", "Abkühlen lassen."),
+            steps.map { it.text },
+        )
+        assertEquals(
+            listOf("1.5 dl Wasser aufkochen.", "Mehl einrühren."),
+            splitter.split("1. 1.5 dl Wasser aufkochen.\n2. Mehl einrühren.").map { it.text },
+        )
+        assertEquals(listOf("Ruesten.", "Anbraten."), splitter.split("1.Ruesten.\n2.Anbraten.").map { it.text })
+    }
+
+    @Test
+    fun `was vor der ersten Nummer steht, geht nicht verloren`() {
+        val steps = splitter.split("Backofen auf 200 Grad vorheizen.\n1. Mehl mischen.\n2. Kneten.")
+        assertEquals(listOf("Backofen auf 200 Grad vorheizen.", "Mehl mischen.", "Kneten."), steps.map { it.text })
+        assertEquals(listOf(0, 1, 2), steps.map { it.position })
+
+        val heading = splitter.split("Teig:\n1. Mehl mischen.\n2. Kneten.")
+        assertEquals(listOf("Teig: Mehl mischen.", "Kneten."), heading.map { it.text })
+    }
+
+    @Test
+    fun `auch ein sehr kurzer Satz geht nicht verloren`() {
+        val text = "Alle Zutaten in einer grossen Schüssel gut verrühren und abdecken. Salzen. Den Teig an einem " +
+            "warmen Ort gehen lassen, bis er doppelt so gross ist. Wenden. Im Ofen goldbraun backen. Servieren."
+
+        val steps = splitter.split(text)
+
+        assertEquals(3, steps.size)
+        assertEquals(text, steps.joinToString(" ") { it.text })
+        assertTrue(steps[0].text.endsWith("abdecken. Salzen."), steps[0].text)
+        assertEquals("Im Ofen goldbraun backen. Servieren.", steps[2].text)
+    }
+
+    @Test
     fun `weist unsinnige Zeitangaben ab`() {
         assertNull(splitter.timerMinutesIn("0 Minuten warten."))
         assertNull(splitter.timerMinutesIn("500 Stunden warten."))

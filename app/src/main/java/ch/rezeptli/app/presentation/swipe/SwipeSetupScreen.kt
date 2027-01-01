@@ -132,7 +132,11 @@ fun SwipeSetupScreen(
 
             Text(
                 text = if (uiState.canStart) {
-                    stringResource(R.string.swipe_setup_pool, uiState.matchingRecipeCount)
+                    pluralStringResource(
+                        R.plurals.swipe_setup_pool,
+                        uiState.matchingRecipeCount,
+                        uiState.matchingRecipeCount,
+                    )
                 } else {
                     stringResource(R.string.swipe_setup_pool_empty)
                 },

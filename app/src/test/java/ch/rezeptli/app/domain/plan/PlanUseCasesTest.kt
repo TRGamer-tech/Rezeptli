@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.IngredientUnit
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
+import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.profile.Country
@@ -25,19 +26,28 @@ import ch.rezeptli.app.domain.steps.InstructionSplitter
 import ch.rezeptli.app.domain.translate.NoTranslation
 import ch.rezeptli.app.domain.usecase.AddRecipesToShoppingListUseCase
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
+import ch.rezeptli.app.domain.usecase.ClearShoppingListUseCase
 import ch.rezeptli.app.domain.usecase.DeleteRecipeUseCase
 import ch.rezeptli.app.domain.usecase.KeepRecipeUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.RememberServingsUseCase
+import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanMemory
 import ch.rezeptli.app.fake.FakePlanRepository
+import ch.rezeptli.app.fake.FakePlanStock
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -123,35 +133,43 @@ class PlanUseCasesTest {
         servings = 4,
     )
 
-    private val planRepository = FakePlanRepository()
-    private val recipes = FakeRecipeRepository(listOf(eigenes)).also { it.plan = planRepository }
     private val shopping = FakeShoppingListRepository()
+    private val planRepository = FakePlanRepository(shopping = shopping)
+    private val recipes = FakeRecipeRepository(listOf(eigenes)).also { it.plan = planRepository }
     private val memory = FakePlanMemory()
     private val classifier = RecipeClassifier()
     private val generator = PlanGenerator(ShoppingListAggregator())
-    private val persister = PlanPersister(recipes, shopping, planRepository)
+    private val persister = PlanPersister(recipes, planRepository, Dispatchers.Unconfined)
 
     private fun profil(block: (UserProfile) -> UserProfile = { it }) =
         FakeUserProfileRepository(block(UserProfile(country = Country.SCHWEIZ, householdSize = 2, weeklyBudget = 400)))
 
-    private fun source(profile: FakeUserProfileRepository) = PlanCandidateSource(
+    /** Mit gedachter Zeit laedt die Quelle nur, wenn [dispatcher] an derselben Uhr haengt wie der Test. */
+    private fun source(
+        profile: FakeUserProfileRepository,
+        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    ) = PlanCandidateSource(
         buildDeck = BuildSwipeDeckUseCase(
             webRepository = web,
             profileRepository = profile,
             builder = CuratedDeckBuilder(),
             titles = DeckTitles(classifier),
-            dispatcher = UnconfinedTestDispatcher(),
+            dispatcher = dispatcher,
         ),
         loadWebRecipe = LoadWebRecipeUseCase(web, IngredientTextParser(), InstructionSplitter(), NoTranslation),
         recipeRepository = recipes,
         classifier = classifier,
-        dispatcher = UnconfinedTestDispatcher(),
+        dispatcher = dispatcher,
+        store = FakePlanStock(),
     )
 
     private class Planer(val bauen: GeneratePlanUseCase, val ersetzen: ReplaceMealUseCase)
 
-    private fun planer(profile: FakeUserProfileRepository = profil()): Planer {
-        val quelle = source(profile)
+    private fun planer(
+        profile: FakeUserProfileRepository = profil(),
+        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    ): Planer {
+        val quelle = source(profile, dispatcher)
         return Planer(
             bauen = GeneratePlanUseCase(profile, planRepository, recipes, quelle, generator, persister, memory),
             ersetzen = ReplaceMealUseCase(
@@ -443,6 +461,141 @@ class PlanUseCasesTest {
         assertTrue(PlanCandidate.keyOf(ersatz!!) in memory.planned())
     }
 
+    // ------------------------------------------------------------ der Einkauf zum Plan
+
+    @Test
+    fun `was gekauft und von der Liste genommen ist, steht nach dem Tauschen nicht wieder offen da`() = runTest {
+        val planer = planer(nurAbends(RecipeChoice.GEMISCHT))
+        planer.bauen()
+        shopping.getItems().forEach { shopping.setChecked(it.id, true) }
+        ClearShoppingListUseCase(shopping).checkedOnly()
+        assertTrue(shopping.getItems().isEmpty())
+
+        assertTrue(planer.ersetzen(Weekday.FREITAG, MealSlot.ABEND))
+
+        // Auf der Liste steht hoechstens, was das neue Gericht zusaetzlich braucht.
+        val neu = planRepository.currentPlan().first { it.day == Weekday.FREITAG }.let {
+            recipes.getRecipe(
+                it.recipeId,
+            )!!
+        }
+        val zutaten = neu.ingredients.map { it.matchKey }
+        assertTrue(shopping.getItems().all { it.matchKey in zutaten }, "${shopping.getItems().map { it.name }}")
+        assertTrue(shopping.getItems().none { it.isChecked })
+    }
+
+    @Test
+    fun `braucht ein neues Gericht mehr von etwas Gekauftem, ist es wieder offen`() = runTest {
+        inDenPlan()(listOf(eigenes))
+        shopping.getItems().forEach { shopping.setChecked(it.id, true) }
+
+        // Noch einmal 400 g Hackfleisch - aber keine Zwiebeln.
+        inDenPlan()(listOf(gericht(1).copy(ingredients = eigenes.ingredients.take(1))))
+
+        val liste = shopping.getItems().associateBy { it.name }
+        assertEquals(800.0, liste.getValue("Hackfleisch").amount)
+        assertFalse(liste.getValue("Hackfleisch").isChecked, "Gekauft sind erst 400 g")
+        assertTrue(liste.getValue("Zwiebeln").isChecked)
+    }
+
+    @Test
+    fun `was jemand selbst dazulegt, ueberlebt jede Aenderung am Plan`() = runTest {
+        val profil = profil()
+        inDenPlan(profil)(listOf(eigenes))
+        recipes.saveRecipe(eigenes.copy(id = 2L, title = "Lasagne fuer Gaeste"))
+
+        // Der Plan braucht 400 g Hackfleisch, die Lasagne noch einmal 800 g.
+        AddRecipesToShoppingListUseCase(recipes, shopping, ShoppingListAggregator())(listOf(2L), persons = 4)
+        profil.update { it.copy(householdSize = 1) }
+        anpassen(profil)()
+
+        val hackfleisch = shopping.getItems().filter { it.name == "Hackfleisch" }
+        assertEquals(mapOf(true to 200.0, false to 800.0), hackfleisch.associate { it.fromPlan to it.amount })
+        assertEquals("400 g", hackfleisch.first { it.fromPlan }.packText)
+    }
+
+    // ------------------------------------------------------------ zwei Aenderungen zugleich
+
+    /** Was auf der Liste stehen muss: der Einkauf genau der Gerichte, die jetzt im Plan stehen. */
+    private suspend fun einkaufLautPlan(profile: FakeUserProfileRepository): Set<String> {
+        val gerichte = planRepository.currentPlan().map { eintrag ->
+            val rezept = recipes.getRecipe(eintrag.recipeId)!!
+            PlanCandidate(rezept, classifier.classify(rezept)) to eintrag.cost
+        }
+        return posten(generator.basketFor(gerichte, profile.current.persons, profile.current))
+    }
+
+    private fun posten(liste: List<ShoppingItem>) = liste.mapTo(sortedSetOf()) { "${it.amount} ${it.unit} ${it.name}" }
+
+    /** Nach einem Neustart ist der Vorrat leer: Tauschen muss erst laden, und das dauert. */
+    private fun TestScope.langsamerPlaner(profile: FakeUserProfileRepository): Planer {
+        web.latencyMs = { 1_000L }
+        return planer(profile, UnconfinedTestDispatcher(testScheduler))
+    }
+
+    @Test
+    fun `wird waehrend des Tauschens neu gebaut, gehoert der Einkauf der neuen Woche`() = runTest {
+        sammle((1..6).map { "Hackbraten $it" })
+        val profil = nurAbends(RecipeChoice.NEU)
+        planer(profil).bauen()
+        val planer = langsamerPlaner(profil)
+
+        val tauschen = async { planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND) }
+        advanceTimeBy(100)
+        profil.update { it.copy(recipeChoice = RecipeChoice.GESPEICHERT) }
+        planer.bauen()
+        val neueWoche = planRepository.currentPlan()
+
+        // Der Platz hat laengst ein anderes Gericht - das ist kein Grund fuer "nichts anderes gefunden".
+        assertTrue(tauschen.await())
+        assertEquals(neueWoche, planRepository.currentPlan())
+        assertEquals(einkaufLautPlan(profil), posten(planRepository.savedBasket))
+    }
+
+    @Test
+    fun `kommt waehrend des Tauschens jemand zum Essen dazu, wird fuer alle gerechnet`() = runTest {
+        val profil = nurAbends(RecipeChoice.NEU)
+        planer(profil).bauen()
+        val planer = langsamerPlaner(profil)
+
+        val tauschen = async { planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND) }
+        advanceTimeBy(100)
+        profil.update { it.copy(householdSize = 4) }
+        anpassen(profil)()
+        assertTrue(tauschen.await())
+
+        assertEquals(listOf(4, 4, 4, 4, 4), planRepository.currentPlan().map { it.servings })
+        assertEquals(einkaufLautPlan(profil), posten(planRepository.savedBasket))
+    }
+
+    @Test
+    fun `was waehrend des Tauschens in den Plan kommt, steht auch auf der Liste`() = runTest {
+        val profil = nurAbends(RecipeChoice.NEU)
+        planer(profil).bauen()
+        val planer = langsamerPlaner(profil)
+
+        val tauschen = async { planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND) }
+        advanceTimeBy(100)
+        assertEquals(2, inDenPlan(profil)(listOf(gericht(1), gericht(2))).added)
+        assertTrue(tauschen.await())
+
+        assertEquals(7, planRepository.currentPlan().size)
+        assertEquals(einkaufLautPlan(profil), posten(planRepository.savedBasket))
+    }
+
+    @Test
+    fun `ein inzwischen geloeschtes Rezept wird fuer den Plan neu angelegt - statt ins Leere zu zeigen`() = runTest {
+        // Zwischen Holen und Einplanen kann es verschwinden. Der Eintrag verwiese dann auf nichts,
+        // und die Datenbank lehnte ihn mit einem Absturz ab.
+        recipes.deleteRecipe(eigenes.id)
+
+        inDenPlan()(listOf(eigenes))
+
+        val rezept = recipes.getRecipe(planRepository.currentPlan().single().recipeId)
+        assertEquals("Omas Hackbraten", rezept?.title)
+        assertEquals(false, rezept?.inCollection, "Geloescht bleibt geloescht - es gehoert nur noch zum Plan")
+    }
+
     // ------------------------------------------------------------ woraus der Plan entsteht
 
     /** Legt [titel] in die Sammlung - die ersten [gekocht] davon schon einmal gekocht. */
@@ -476,6 +629,17 @@ class PlanUseCasesTest {
         val plan = titelImPlan()
         assertEquals(5, plan.size)
         assertEquals(3, plan.count { "ackbraten" in it }, "Alles Eigene ist dabei: $plan")
+    }
+
+    @Test
+    fun `dasselbe Rezept zweimal in der Sammlung macht die Woche nicht voller`() = runTest {
+        // Mit "Omas Hackbraten" fuenf Rezepte fuer fuenf Abende - aber nur vier Gerichte.
+        sammle(listOf("Hackbraten eins", "Hackbraten eins", "Hackbraten zwei", "Hackbraten drei"))
+
+        planer(nurAbends(RecipeChoice.GESPEICHERT)).bauen()
+
+        assertEquals(5, titelImPlan().size)
+        assertEquals(4, titelImPlan().count { "ackbraten" in it }, "${titelImPlan()}")
     }
 
     @Test
@@ -613,7 +777,7 @@ class PlanUseCasesTest {
         // Fuenf Kochtage, nur abends: Montag bis Freitag sind die Plaetze, die zuerst gefuellt werden.
         val profil = profil { it.copy(mealSlots = setOf(MealSlot.ABEND)) }
 
-        val ergebnis = inDenPlan(profil)((1..6).map(::gericht))
+        val ergebnis = inDenPlan(profil)((1..6).map(::gericht), today = Weekday.MONTAG)
 
         assertEquals(PlanAddition(added = 6), ergebnis)
         val plan = planRepository.currentPlan()
@@ -621,6 +785,19 @@ class PlanUseCasesTest {
         assertTrue(plan.all { it.slot == MealSlot.ABEND && it.servings == 2 })
         // Wie beim Plan selbst: Die Rezepte stehen im Plan, nicht in der Sammlung.
         assertEquals(1, recipes.visible(RecipeFilter()).size)
+    }
+
+    @Test
+    fun `freie Plaetze werden ab heute gefuellt - am Freitag nicht zuerst der Montag`() = runTest {
+        val abends = profil { it.copy(mealSlots = setOf(MealSlot.ABEND)) }
+
+        inDenPlan(abends)(listOf(gericht(1), gericht(2)), today = Weekday.FREITAG)
+
+        // Kochtage sind Montag bis Freitag: heute, und dann der naechste - der Montag.
+        assertEquals(
+            listOf("Treffer 1" to Weekday.FREITAG, "Treffer 2" to Weekday.MONTAG),
+            planRepository.currentPlan().map { recipes.getRecipe(it.recipeId)!!.title to it.day }.sortedBy { it.first },
+        )
     }
 
     @Test
@@ -910,11 +1087,74 @@ class PlanUseCasesTest {
         recipes.saveRecipe(ohneAngabe)
         val aufDieListe = AddRecipesToShoppingListUseCase(recipes, shopping, ShoppingListAggregator())
 
-        RememberServingsUseCase(recipes)(2L, servings = 8)
+        RememberServingsUseCase(recipes, adjustPlanFor(recipes))(2L, servings = 8)
         aufDieListe(listOf(2L), persons = 4)
 
         assertEquals(8, recipes.getRecipe(2L)?.servings)
         assertEquals(400.0, shopping.getItems().first { it.name == "Hackfleisch" }.amount)
+    }
+
+    private suspend fun imEinkauf() = planRepository.savedBasket.associate { it.name to it.amount }
+
+    @Test
+    fun `sagt jemand, fuer wie viele ein geplantes Rezept reicht, stimmt auch der Einkauf der Woche`() = runTest {
+        val profil = profil()
+        val ohneAngabe = eigenes.copy(id = 2L, title = "Tante Rosas Eintopf", servings = null)
+        recipes.saveRecipe(ohneAngabe)
+        ueberschreiben(profil)(listOf(PlacedRecipe(ohneAngabe, PlanPlace(Weekday.MONTAG, MealSlot.ABEND))))
+
+        RememberServingsUseCase(recipes, anpassen(profil))(2L, servings = 8)
+
+        // 800 g fuer acht sind 200 g fuer die zwei, die hier essen.
+        assertEquals(200.0, imEinkauf()["Hackfleisch"])
+    }
+
+    @Test
+    fun `wird ein geplantes Rezept bearbeitet, folgt der Einkauf - Gekauftes bleibt abgehakt`() = runTest {
+        val profil = profil()
+        ueberschreiben(profil)(listOf(PlacedRecipe(eigenes, PlanPlace(Weekday.MONTAG, MealSlot.ABEND))))
+        shopping.update { posten -> posten.map { it.copy(isChecked = it.name == "Zwiebeln") } }
+
+        SaveRecipeUseCase(recipes, InstructionSplitter(), anpassen(profil))(
+            eigenes.copy(
+                ingredients = listOf(
+                    Ingredient(name = "Hackfleisch", amount = 1200.0, unit = IngredientUnit.GRAMM),
+                    Ingredient(name = "Zwiebeln", amount = 200.0, unit = IngredientUnit.GRAMM),
+                    Ingredient(name = "Kartoffeln", amount = 800.0, unit = IngredientUnit.GRAMM),
+                ),
+            ),
+        )
+
+        assertEquals(mapOf("Hackfleisch" to 600.0, "Zwiebeln" to 100.0, "Kartoffeln" to 400.0), imEinkauf())
+        assertEquals(listOf("Zwiebeln"), planRepository.savedBasket.filter { it.isChecked }.map { it.name })
+    }
+
+    @Test
+    fun `auch eine Korrektur beim Import kommt im Einkauf an`() = runTest {
+        val profil = profil()
+        val vonDerSeite = eigenes.copy(id = 0L, sourceUrl = "https://a.example/hackbraten")
+        val id = recipes.saveRecipe(vonDerSeite.copy(title = "Hackbraten vom Blech", inCollection = false))
+        val imPlan = recipes.getRecipe(id)!!
+        ueberschreiben(profil)(listOf(PlacedRecipe(imPlan, PlanPlace(Weekday.MONTAG, MealSlot.ABEND))))
+
+        val korrigiert = vonDerSeite.copy(
+            ingredients = listOf(Ingredient(name = "Hackfleisch", amount = 400.0, unit = IngredientUnit.GRAMM)),
+        )
+        SaveRecipeUseCase(recipes, InstructionSplitter(), anpassen(profil))(korrigiert, original = vonDerSeite)
+
+        assertEquals(mapOf("Hackfleisch" to 200.0), imEinkauf())
+    }
+
+    @Test
+    fun `steht das Rezept nicht im Plan, bleibt der unberuehrt`() = runTest {
+        val profil = profil()
+        ueberschreiben(profil)(listOf(auf(1, Weekday.MONTAG)))
+        val vorher = planRepository.currentPlan()
+        profil.update { it.copy(householdSize = 6) }
+
+        SaveRecipeUseCase(recipes, InstructionSplitter(), anpassen(profil))(eigenes.copy(title = "Hackbraten"))
+
+        assertEquals(vorher, planRepository.currentPlan())
     }
 
     @Test

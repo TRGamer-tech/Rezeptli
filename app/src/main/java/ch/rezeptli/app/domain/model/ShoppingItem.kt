@@ -25,4 +25,10 @@ data class ShoppingItem(
     val price: Double? = null,
     /** Gehoert zum Wochenplan und wird beim Neuaufbau ersetzt. */
     val fromPlan: Boolean = false,
+    /**
+     * Der Plan braucht es, aber es wurde von der Liste genommen - gekauft und weggeraeumt, oder es
+     * steht zu Hause. Die Zeile bleibt, damit es nach der naechsten Aenderung am Plan nicht wieder
+     * offen dasteht. Eigene Posten werden dagegen wirklich geloescht.
+     */
+    val isRemoved: Boolean = false,
 )

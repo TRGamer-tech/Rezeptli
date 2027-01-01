@@ -21,8 +21,16 @@ object IngredientNameNormalizer {
         val text = name.lowercase()
         val result = StringBuilder(text.length + ROOM_FOR_UMLAUTS)
         var gap = false
+        var previous = ' '
         for (char in text) {
             val isPlain = char in 'a'..'z' || char in '0'..'9'
+            if (!isPlain && (char in ACCENTS || char in INVISIBLE)) {
+                // "ä" kommt auch als zwei Zeichen vor: ein a und die Punkte dazu.
+                if (char == DOTS_ABOVE && previous in "aou") result.append('e')
+                previous = char
+                continue
+            }
+            previous = char
             val spelledOut = if (isPlain) null else spelledOut(char)
             if (!isPlain && spelledOut == null) {
                 gap = true
@@ -35,7 +43,15 @@ object IngredientNameNormalizer {
         return result.toString()
     }
 
-    /** Umlaute, das Eszett und die Akzente aus "Crème fraîche" - ausgeschrieben, wie man sie tippt. */
+    /**
+     * Umlaute, das Eszett und die Akzente aus "Crème fraîche" - ausgeschrieben, wie man sie tippt.
+     *
+     * Dazu, was fremde Namen mitbringen ("Jalapeño", "Aïoli", "Bœuf"): Ein Buchstabe, der hier fehlt,
+     * reisst das Wort in zwei Teile, und dann findet es niemand mehr.
+     *
+     * Was hier herauskommt, steht als Schluessel in gespeicherten Einkaufslisten. Neue Buchstaben duerfen
+     * dazukommen, die vorhandenen muessen bleiben, wie sie sind.
+     */
     private fun spelledOut(char: Char): String? = when (char) {
         'ä' -> "ae"
         'ö' -> "oe"
@@ -46,10 +62,29 @@ object IngredientNameNormalizer {
         'î' -> "i"
         'ô' -> "o"
         'û' -> "u"
+        'á', 'ã', 'å' -> "a"
+        'ë' -> "e"
+        'í', 'ì', 'ï', 'ı' -> "i"
+        'ó', 'ò', 'õ', 'ø' -> "o"
+        'ú', 'ù' -> "u"
+        'æ' -> "ae"
+        'œ' -> "oe"
+        'ç', 'č', 'ć' -> "c"
+        'ğ' -> "g"
+        'ñ' -> "n"
+        'š', 'ş' -> "s"
+        'ž' -> "z"
         else -> null
     }
 
     private const val ROOM_FOR_UMLAUTS = 8
+
+    /** Akzente, die als eigenes Zeichen hinter ihrem Buchstaben stehen. */
+    private val ACCENTS = '\u0300'..'\u036F'
+    private const val DOTS_ABOVE = '\u0308'
+
+    /** Trennstellen, die man nicht sieht - "Moz-za-rel-la" mit weichen Trennstrichen ist ein Wort. */
+    private const val INVISIBLE = "\u00AD\u200B\u200C\u200D\u2060\uFEFF"
 }
 
 /**

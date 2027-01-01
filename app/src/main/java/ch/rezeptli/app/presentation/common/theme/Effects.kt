@@ -6,9 +6,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -99,6 +103,39 @@ fun Modifier.highlightRing(
             shape = shape,
         )
 }
+
+/**
+ * Derselbe Rand fuer eine Hervorhebung, die dem Finger folgt.
+ *
+ * [intensity] und [color] werden erst beim Zeichnen gelesen. So aendert sich mit jedem Bild einer
+ * Geste nur der Rand - was darunter liegt, wird weder neu zusammengesetzt noch neu gezeichnet.
+ * Anders als oben schneidet [shape] auch den Inhalt ab.
+ */
+fun Modifier.highlightRing(
+    shape: Shape,
+    intensity: () -> Float,
+    color: () -> Color,
+    radius: Dp = Tokens.Elevation.Highlight,
+): Modifier = this
+    .graphicsLayer {
+        val ringColor = color()
+        shadowElevation = (radius * intensity().coerceIn(0f, 1f)).toPx()
+        this.shape = shape
+        clip = true
+        ambientShadowColor = ringColor
+        spotShadowColor = ringColor
+    }.drawWithContent {
+        drawContent()
+        val clamped = intensity().coerceIn(0f, 1f)
+        // Doppelt so breit wie gewollt: Die aeussere Haelfte schneidet die Form weg.
+        drawOutline(
+            outline = shape.createOutline(size, layoutDirection, this),
+            color = color().copy(alpha = 0.25f + 0.65f * clamped),
+            style = Stroke(2 * (1.dp + 1.dp * clamped).toPx()),
+        )
+    }
+    // Der Inhalt auf einer eigenen Ebene - sonst zeichnete ihn jede Aenderung am Rand mit neu.
+    .graphicsLayer()
 
 /** Fast deckend - genug, damit ein Foto darunter nur noch ahnbar ist. */
 private const val PANEL_OPACITY = 0.94f

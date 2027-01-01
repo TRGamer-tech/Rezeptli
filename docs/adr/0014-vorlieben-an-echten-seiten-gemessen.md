@@ -87,8 +87,8 @@ Seiten), Serviervorschläge wie "dazu passt Baguette" (9), "in speckwürfelgross
 - **Nicht bei Rezepten, die sich als fleischlos ausweisen** oder auf Fleischersatz bauen:
   Dort meint "die Würstchen anbraten" den Ersatz. Die Pflanzen zählen auch dort.
 
-Eigene Stichworte werden weiterhin nur an Titel und Zutaten geprüft: Sie treffen irgendwo
-im Wort, und in einem langen Text träfe ein kurzes Stichwort fast alles.
+Eigene Stichworte werden weiterhin nur an Titel und Zutaten geprüft: In einem langen Text
+träfe ein kurzes Stichwort fast alles.
 
 ### 4. Eigene Stichworte werden grosszügig verglichen
 
@@ -144,3 +144,43 @@ Rezept lesen liess, und was sie stattdessen enthalten.
   allen, die Rind *oder* Schwein ausgeschlossen haben.
 - Der Plan zeigt nach einer Änderung der Vorlieben Hinweise, ersetzt aber nichts von
   selbst.
+
+## Nachtrag: Wort für Wort nachgeprüft
+
+Die Listen wurden später noch einmal geprüft, diesmal nicht an Seiten, sondern an einer
+Tabelle mit einer Zutatenzeile je Wort ("500 g Spätzli", "4 Eiklar", "1 Henderl") und dem
+neutralen Titel "Gericht". 298 von 398 Zeilen waren falsch eingestuft, die meisten in die
+gefährliche Richtung: Spätzli galten als glutenfrei, Pesto als frei von Milch und Nüssen.
+Die Tabelle ist jetzt ein Test (`IngredientWordsTest`). Jede Änderung an einer Liste wurde
+ausserdem an den 143'627 deutschen Titeln des Verzeichnisses gegengelesen; dort fallen die
+Fehlalarme auf, an die niemand denkt ("Crêpestorte" enthält "pesto").
+
+Dabei kamen Regeln dazu:
+
+- **Der Titel nennt ein Gericht, die Zutatenliste eine Ware.** Pesto, Mayonnaise, Glace oder
+  Biscuits verraten nur auf der Zutatenliste etwas. Ein selbst gemachtes Bärlauchpesto nennt
+  seine Zutaten selber und kommt oft ohne Nüsse und Käse aus.
+- **Vegetarisch heisst nicht ohne Milch und Ei.** "Vegetarischer Hartkäse" ist Käse. Für Milch
+  und Ei zählt nur, was als vegan, pflanzlich oder Ersatz ausgeschrieben ist.
+- **Was ein Name ausschliesst, steckt nicht darin.** Nach "ohne" und "statt" zählt das nächste
+  Wort nicht: Ein "Tiramisu ohne Ei" soll niemandem wegen der Eier fehlen.
+- **Bei Gerichten nach Fleischart entscheidet das Wort davor.** "Zucchini-Piccata" und
+  "Linsenfrikadellen" sind vegetarisch, das "Thonsteak" ist Fisch; ohne nähere Angabe ist es
+  Fleisch.
+- **Worcestersauce zählt als Fisch**, denn sie wird aus Sardellen gemacht. Vegane und
+  vegetarische bleibt erlaubt.
+- **Laktosefreie Milch** wird vertragen, vegan ist sie nicht. Sagt ein Titel "glutenfrei" oder
+  "low carb", entscheiden die Zutaten.
+
+Ausnahmen nennen den ganzen Namen ("Kokosmilch", nicht "Kokos"), weil sie auch auf Wortpaare
+passen: Das blosse "Kartoffel" nahm in "Kartoffel-Gnocchi" das Gluten mit heraus, "Genuss"
+steckte in "salzige Nussmischung". Länger als zwei Wörter kann ein Eintrag nicht sein -
+"Frutti di Mare" konnte nie treffen. `WordListsTest` liest die Listen und meldet solche
+Einträge.
+
+Auch die **eigenen Stichworte** vergleichen genauer: je kürzer, desto strenger. Fünf
+Buchstaben gelten überall im Wort, vier am Anfang oder Ende, zwei nur für sich. Vorher
+versteckte "Lauch" jedes Rezept mit Knoblauch und "Eier" alles mit Reis, Weizen und Fleisch.
+Was gleich heisst und etwas anderes ist, steht in einer Liste (`CustomDislike`). Nennt ein
+Stichwort eine Gruppe mit eigenem Knopf ("Oliven", "Eier"), entscheidet dieselbe Einstufung
+wie beim Knopf. Österreichische Namen gelten wie die Schweizer: "Kartoffeln" trifft Erdäpfel.

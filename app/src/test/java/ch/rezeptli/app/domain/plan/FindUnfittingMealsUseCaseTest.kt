@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.fake.FakeRecipeRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -56,7 +57,7 @@ class FindUnfittingMealsUseCaseTest {
         mahlzeit(Weekday.DONNERSTAG, 4L),
     )
 
-    private val finden = FindUnfittingMealsUseCase(rezepte, RecipeClassifier())
+    private val finden = FindUnfittingMealsUseCase(rezepte, RecipeClassifier(), Dispatchers.Unconfined)
 
     @Test
     fun `ohne Einschraenkungen passt alles`() = runTest {

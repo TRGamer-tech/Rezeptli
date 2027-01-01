@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ch.rezeptli.app.R
@@ -35,6 +36,7 @@ import ch.rezeptli.app.presentation.common.components.CookingPot
 import ch.rezeptli.app.presentation.common.components.NutritionNote
 import ch.rezeptli.app.presentation.common.components.PrepTimeLabel
 import ch.rezeptli.app.presentation.common.displayText
+import ch.rezeptli.app.presentation.common.openIfPossible
 
 /**
  * Das Blatt, das beim Antippen einer Wischkarte aufgeht: Quelle, Zeit, Zutaten.
@@ -74,11 +76,12 @@ fun RecipeInfoSheet(
                 }
                 info.minutes?.let { PrepTimeLabel(it) }
                 info.servings?.takeIf { it.isNotBlank() }?.let { portionen ->
+                    val anzahl = portionen.trim().toIntOrNull()
                     Text(
                         // Quellen schreiben mal "4", mal "4 Portionen", mal "1 Blech" - nur die
                         // nackte Zahl braucht ein Wort dazu.
-                        text = if (portionen.all(Char::isDigit)) {
-                            stringResource(R.string.karte_portionen, portionen)
+                        text = if (anzahl != null) {
+                            pluralStringResource(R.plurals.karte_portionen, anzahl, anzahl)
                         } else {
                             portionen
                         },
@@ -90,8 +93,7 @@ fun RecipeInfoSheet(
 
             info.sourceUrl?.let { adresse ->
                 BouncyOutlinedButton(
-                    // Ohne Browser auf dem Geraet darf der Tipp nichts kaputtmachen.
-                    onClick = { runCatching { uriHandler.openUri(adresse) } },
+                    onClick = { uriHandler.openIfPossible(adresse) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(

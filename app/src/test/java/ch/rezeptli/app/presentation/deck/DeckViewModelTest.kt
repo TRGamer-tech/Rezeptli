@@ -40,10 +40,11 @@ import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
-import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -128,7 +129,7 @@ class DeckViewModelTest {
                 InstructionSplitter(),
                 NoTranslation,
             ),
-            saveRecipe = SaveRecipeUseCase(recipeRepository, InstructionSplitter()),
+            saveRecipe = SaveRecipeUseCase(recipeRepository, InstructionSplitter(), adjustPlanFor(recipeRepository)),
             profileRepository = profileRepository,
             recipeRepository = recipeRepository,
             checkCard = CheckRecipeCardUseCase(readCard),
@@ -139,7 +140,7 @@ class DeckViewModelTest {
                 recipeRepository,
                 RecipeClassifier(),
                 PlanGenerator(ShoppingListAggregator()),
-                PlanPersister(recipeRepository, FakeShoppingListRepository(), planRepository),
+                PlanPersister(recipeRepository, planRepository, Dispatchers.Unconfined),
             ),
         )
     }
@@ -1024,10 +1025,9 @@ class DeckViewModelTest {
 
         assertEquals(4, web.peakLoads)
         assertEquals(6_000L, uhr.currentTime - beginn, "Nacheinander waeren es 21 Sekunden")
-        assertEquals(
-            karten.map { it.title },
-            plan.currentPlan().map { rezepte.getRecipe(it.recipeId)?.title },
-        )
+        // Was zuerst gefallen hat, kommt heute auf den Tisch, das naechste morgen.
+        val abHeute = plan.currentPlan().sortedBy { (it.day.ordinal - Weekday.today().ordinal + 7) % 7 }
+        assertEquals(karten.map { it.title }, abHeute.map { rezepte.getRecipe(it.recipeId)?.title })
     }
 
     @Test

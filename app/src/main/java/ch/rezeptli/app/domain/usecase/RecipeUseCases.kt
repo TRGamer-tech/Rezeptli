@@ -5,6 +5,7 @@ import ch.rezeptli.app.domain.model.CookMark
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
+import ch.rezeptli.app.domain.plan.AdjustPlanUseCase
 import ch.rezeptli.app.domain.plan.PlanMemory
 import ch.rezeptli.app.domain.plan.PlanRepository
 import ch.rezeptli.app.domain.plan.RecentlyCooked
@@ -69,13 +70,17 @@ class KeepRecipeUseCase @Inject constructor(
  * Haelt fest, fuer wie viele ein Rezept gedacht ist, wenn es das selbst nicht sagt.
  *
  * Die Angabe kommt von der Person, die es kocht - sie weiss, ob "ein Blech" bei ihr fuer
- * vier oder fuer acht reicht. Einmal gesagt, rechnet die App ab da richtig um.
+ * vier oder fuer acht reicht. Einmal gesagt, rechnet die App ab da richtig um - auch im
+ * Wochenplan, der bis dahin von einer ueblichen Zahl ausging.
  */
 class RememberServingsUseCase @Inject constructor(
     private val repository: RecipeRepository,
+    private val adjustPlan: AdjustPlanUseCase,
 ) {
     suspend operator fun invoke(recipeId: Long, servings: Int) {
-        if (servings > 0) repository.setServings(recipeId, servings)
+        if (servings <= 0) return
+        repository.setServings(recipeId, servings)
+        adjustPlan.ifPlanned(recipeId)
     }
 }
 
