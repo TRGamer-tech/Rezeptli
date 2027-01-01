@@ -181,6 +181,17 @@ class PreferencesViewModelTest {
     }
 
     @Test
+    fun `beim Zuruecksetzen gilt die Einrichtung keinen Moment lang als offen`() = runTest {
+        // Ein einziger Stand ohne diesen Vermerk genuegte: Die App zeigte die Begruessung und
+        // landete danach auf dem Plan statt wieder in den Vorlieben.
+        createViewModel().onResetConfirm()
+        advanceUntilIdle()
+
+        assertTrue(profile.history.isNotEmpty())
+        assertTrue(profile.history.all { it.onboardingCompleted })
+    }
+
+    @Test
     fun `Bewegung und Design gehoeren nicht zu den Vorlieben und ueberstehen das Zuruecksetzen`() = runTest {
         val viewModel = createViewModel()
 

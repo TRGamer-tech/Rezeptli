@@ -80,10 +80,6 @@ class UserProfileStore @Inject constructor(
         }
     }
 
-    override suspend fun clear() {
-        context.profileDataStore.edit { it.clear() }
-    }
-
     private fun Preferences.toProfile() = UserProfile(
         firstName = this[FIRST_NAME].orEmpty(),
         country = Country.fromCode(this[COUNTRY]),

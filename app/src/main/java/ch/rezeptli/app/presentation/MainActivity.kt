@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,13 +92,17 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     if (startState != StartState.Unbekannt) {
-                        RezeptliNavHost(
-                            sharedUrl = sharedUrl,
-                            startDestination = when (startState) {
+                        // Entschieden wird das einmal. Ein NavHost, dessen Startziel sich aendert,
+                        // baut seinen Graphen neu und wirft dabei weg, was gerade offen ist: Mit
+                        // dem letzten Tipp der Einrichtung gilt sie als erledigt, und genau dann
+                        // verschwand der Bildschirm, der den ersten Plan bauen sollte.
+                        val startDestination = remember {
+                            when (startState) {
                                 StartState.Onboarding -> Destinations.ONBOARDING
                                 else -> Destinations.PLAN
-                            },
-                        )
+                            }
+                        }
+                        RezeptliNavHost(sharedUrl = sharedUrl, startDestination = startDestination)
                     }
                 }
             }
