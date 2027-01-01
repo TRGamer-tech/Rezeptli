@@ -3,6 +3,7 @@ package ch.rezeptli.app.presentation.recipeimport
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import ch.rezeptli.app.domain.model.IngredientUnit
+import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.parser.RecipeTextParser
 import ch.rezeptli.app.domain.steps.InstructionSplitter
@@ -12,6 +13,7 @@ import ch.rezeptli.app.domain.usecase.ParseRecipeTextUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.presentation.navigation.Destinations
 import ch.rezeptli.app.util.MainDispatcherExtension
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -32,12 +34,24 @@ class RecipeImportViewModelTest {
 
     private val repository = FakeRecipeRepository()
 
+    private val link = "https://www.swissmilk.ch/de/rezepte-kochideen/rezepte/SM1/waehe/"
+    private val web = FakeWebRecipeRepository(
+        recipeByUrl = mapOf(
+            link to WebRecipe(
+                title = "Aprikosenwähe",
+                ingredientLines = listOf("500 g Aprikosen"),
+                sourceUrl = link,
+                sourceName = "Swissmilk",
+            ),
+        ),
+    )
+
     private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
         RecipeImportViewModel(
             savedStateHandle = savedStateHandle,
             parseRecipeText = ParseRecipeTextUseCase(RecipeTextParser(IngredientTextParser())),
             loadWebRecipe = LoadWebRecipeUseCase(
-                FakeWebRecipeRepository(),
+                web,
                 IngredientTextParser(),
                 InstructionSplitter(),
                 NoTranslation,
@@ -138,5 +152,60 @@ class RecipeImportViewModelTest {
 
         assertTrue(viewModel.uiState.value.nothingFound)
         assertNull(viewModel.uiState.value.form)
+    }
+
+    @Test
+    fun `laedt den Link auch aus einem Begleittext - und sagt der Seite, dass es jemand selbst will`() = runTest {
+        val viewModel = createViewModel()
+
+        viewModel.onTextChange("Schau dir dieses Rezept an: $link")
+        assertTrue(viewModel.uiState.value.looksLikeUrl)
+        viewModel.onAnalyse()
+
+        assertEquals(
+            "Aprikosenwähe",
+            viewModel.uiState.value.form
+                ?.title,
+        )
+        assertEquals(listOf(link), web.byHandCalls)
+    }
+
+    @Test
+    fun `ein geteilter Link laedt von selbst`() = runTest {
+        val viewModel = createViewModel(SavedStateHandle(mapOf(Destinations.ARG_URL to "Wähe\n$link")))
+
+        assertEquals(
+            "Aprikosenwähe",
+            viewModel.uiState.value.form
+                ?.title,
+        )
+    }
+
+    @Test
+    fun `ein geteilter Rezepttext steht schon im Feld`() = runTest {
+        val viewModel = createViewModel(SavedStateHandle(mapOf(Destinations.ARG_URL to sampleText)))
+
+        assertEquals(sampleText, viewModel.uiState.value.rawText)
+        assertEquals(emptyList<String>(), web.loadCalls)
+        viewModel.onAnalyse()
+        assertEquals(
+            "Rösti",
+            viewModel.uiState.value.form
+                ?.title,
+        )
+    }
+
+    @Test
+    fun `wer das Feld leert, bekommt das Rezept nicht doch noch`() = runTest {
+        web.latencyMs = { 5_000 }
+        val viewModel = createViewModel()
+        viewModel.onTextChange(link)
+        viewModel.onAnalyse()
+        assertTrue(viewModel.uiState.value.isLoadingFromWeb)
+
+        viewModel.onClearText()
+        mainDispatcher.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(RecipeImportUiState(), viewModel.uiState.value)
     }
 }

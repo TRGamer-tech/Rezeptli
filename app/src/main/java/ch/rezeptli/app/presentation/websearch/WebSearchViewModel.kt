@@ -25,6 +25,8 @@ data class WebSearchUiState(
     /** Wie viele der befragten Quellen schon geantwortet haben. */
     val finishedSources: Int = 0,
     val totalSources: Int = 0,
+    /** Wie viele davon sich gar nicht durchsuchen liessen. */
+    val unreachableSources: Int = 0,
 ) {
     val sources: List<RecipeSource> get() = RecipeSourceCatalog.SEARCHABLE
 
@@ -36,6 +38,12 @@ data class WebSearchUiState(
 
     /** Erst wenn alle Quellen durch sind, ist "nichts gefunden" auch wirklich wahr. */
     val isEmptyResult: Boolean get() = hasSearched && !isSearching && results.isEmpty()
+
+    /** Keine Quelle liess sich durchsuchen - das liegt am Netz und nicht am Stichwort. */
+    val isUnreachable: Boolean get() = isEmptyResult && totalSources > 0 && unreachableSources >= totalSources
+
+    /** Nichts gefunden, aber auch nicht ueberall nachgesehen. */
+    val isPartlyUnreachable: Boolean get() = isEmptyResult && unreachableSources > 0 && !isUnreachable
 
     companion object {
         /** Zum Start die drei Quellen mit dem groessten Rezeptbestand. */
@@ -71,9 +79,14 @@ class WebSearchViewModel @Inject constructor(
     fun onQueryChange(query: String) {
         _uiState.update { it.copy(query = query) }
 
+        searchSoon()
+    }
+
+    /** Sucht nach einer kurzen Pause - oder hoert auf, wenn es nichts (mehr) zu suchen gibt. */
+    private fun searchSoon() {
         tippJob?.cancel()
-        if (query.isBlank()) {
-            // Ein geleertes Feld beendet auch eine laufende Suche.
+        val state = _uiState.value
+        if (state.query.isBlank() || state.selectedSourceIds.isEmpty()) {
             searchJob?.cancel()
             _uiState.update { it.copy(isSearching = false, results = emptyList(), hasSearched = false) }
             return
@@ -85,6 +98,10 @@ class WebSearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Nimmt eine Quelle dazu oder weg - und sucht gleich noch einmal. "Waehle weitere Quellen" raet
+     * die App, wenn nichts gefunden wurde; wer das tat, sah vorher weiter dieselbe Meldung.
+     */
     fun onToggleSource(sourceId: String) {
         _uiState.update { state ->
             val selected = if (sourceId in state.selectedSourceIds) {
@@ -94,6 +111,7 @@ class WebSearchViewModel @Inject constructor(
             }
             state.copy(selectedSourceIds = selected)
         }
+        searchSoon()
     }
 
     /**
@@ -121,6 +139,7 @@ class WebSearchViewModel @Inject constructor(
                     results = emptyList(),
                     finishedSources = 0,
                     totalSources = 0,
+                    unreachableSources = 0,
                 )
             }
 
@@ -130,6 +149,7 @@ class WebSearchViewModel @Inject constructor(
                         results = update.results,
                         finishedSources = update.finishedSources,
                         totalSources = update.totalSources,
+                        unreachableSources = update.unreachableSources,
                     )
                 }
             }

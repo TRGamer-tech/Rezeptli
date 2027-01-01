@@ -3,6 +3,7 @@ package ch.rezeptli.app.presentation.recipeimport
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import ch.rezeptli.app.domain.parser.LinkInText
 import ch.rezeptli.app.domain.repository.WebImportError
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.ParseRecipeTextUseCase
@@ -14,6 +15,7 @@ import ch.rezeptli.app.presentation.common.form.IngredientDraft
 import ch.rezeptli.app.presentation.common.form.RecipeFormState
 import ch.rezeptli.app.presentation.navigation.Destinations
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,9 +46,10 @@ data class RecipeImportUiState(
 
     val hasUncertainLines: Boolean get() = form?.hasUncertainIngredients == true
 
-    /** Der eingefuegte Text ist ein Link - dann wird geladen statt geparst. */
-    val looksLikeUrl: Boolean
-        get() = rawText.trim().let { it.startsWith("http://") || it.startsWith("https://") }
+    /** Der Link, um den es im eingefuegten Text geht - dann wird geladen statt geparst. */
+    val link: String? get() = LinkInText.only(rawText)
+
+    val looksLikeUrl: Boolean get() = link != null
 }
 
 sealed interface RecipeImportEvent {
@@ -66,13 +69,16 @@ class RecipeImportViewModel @Inject constructor(
     private val _events = Channel<RecipeImportEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    private var loading: Job? = null
+
     init {
         // Aus der Web-Suche oder ueber "Teilen" kommt eine Adresse mit - dann wird
-        // direkt geladen, statt erst nach einem Text zu fragen.
-        val sharedUrl = savedStateHandle.get<String>(Destinations.ARG_URL).orEmpty()
-        if (sharedUrl.isNotBlank()) {
-            _uiState.update { it.copy(rawText = sharedUrl) }
-            loadFromUrl(sharedUrl)
+        // direkt geladen, statt erst nach einem Text zu fragen. Geteilt werden kann auch das
+        // Rezept selbst; das steht dann schon im Feld.
+        val shared = savedStateHandle.get<String>(Destinations.ARG_URL).orEmpty()
+        if (shared.isNotBlank()) {
+            _uiState.update { it.copy(rawText = shared) }
+            _uiState.value.link?.let(::loadFromUrl)
         }
     }
 
@@ -80,7 +86,9 @@ class RecipeImportViewModel @Inject constructor(
         _uiState.update { it.copy(rawText = text, nothingFound = false) }
     }
 
+    /** Ein geleertes Feld beendet auch das Laden - sonst taucht das verworfene Rezept doch noch auf. */
     fun onClearText() {
+        loading?.cancel()
         _uiState.update { RecipeImportUiState() }
     }
 
@@ -91,17 +99,14 @@ class RecipeImportViewModel @Inject constructor(
      * die Bestaetigung der Nutzerin legt das Rezept an.
      */
     fun onAnalyse() {
-        if (_uiState.value.looksLikeUrl) {
-            loadFromUrl(_uiState.value.rawText.trim())
-        } else {
-            onParse()
-        }
+        _uiState.value.link?.let(::loadFromUrl) ?: onParse()
     }
 
     private fun loadFromUrl(url: String) {
-        viewModelScope.launch {
+        loading?.cancel()
+        loading = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingFromWeb = true, webError = null, nothingFound = false) }
-            when (val outcome = loadWebRecipe(url)) {
+            when (val outcome = loadWebRecipe(url, byHand = true)) {
                 is WebImportOutcome.Loaded -> _uiState.update {
                     it.copy(
                         form = RecipeFormState.from(outcome.recipe),

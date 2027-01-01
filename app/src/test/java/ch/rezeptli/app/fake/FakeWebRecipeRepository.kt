@@ -44,6 +44,9 @@ class FakeWebRecipeRepository(
      */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** Wie viele der beiden Quellen sich nicht durchsuchen lassen. */
+    var unreachableSources: Int = 0
+
     /** Meldet die Treffer in zwei Schueben, so wie es zwei Quellen tun wuerden. */
     override fun search(query: String, sourceIds: Set<String>): Flow<WebSearchUpdate> = flow {
         lastQuery = query
@@ -54,7 +57,14 @@ class FakeWebRecipeRepository(
 
         val half = results.size / 2
         emit(WebSearchUpdate(results.take(half), finishedSources = 1, totalSources = 2))
-        emit(WebSearchUpdate(results, finishedSources = 2, totalSources = 2))
+        emit(
+            WebSearchUpdate(
+                results = results,
+                finishedSources = 2,
+                totalSources = 2,
+                unreachableSources = unreachableSources,
+            ),
+        )
     }
 
     override suspend fun warmUp(sourceIds: Set<String>) {
@@ -63,6 +73,9 @@ class FakeWebRecipeRepository(
 
     /** Adressen, die gerade nicht antworten - so, als waere das Netz weg oder die Seite gestoert. */
     var unreachable: Set<String> = emptySet()
+
+    /** Die Adressen, die jemand selbst oeffnen wollte - Link, Suchtreffer, Teilen. */
+    val byHandCalls: MutableList<String> = mutableListOf()
 
     /** Jede Adresse, die geladen werden sollte - auch die, bei denen es nicht klappte. */
     val loadCalls: MutableList<String> = mutableListOf()
@@ -80,6 +93,7 @@ class FakeWebRecipeRepository(
 
     override suspend fun loadRecipe(url: String, byHand: Boolean): WebRecipeResult {
         loadCalls += url
+        if (byHand) byHandCalls += url
         val wait = latencyMs(url)
         if (wait > 0L) {
             val host = url.substringAfter("://").substringBefore('/')

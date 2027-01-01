@@ -172,6 +172,10 @@
     <string name="websearch_intro_message">Gib ein Stichwort ein und wähle die Quellen, die dich interessieren. Gefundene Rezepte kannst du prüfen, anpassen und in deine Sammlung übernehmen.</string>
     <string name="websearch_no_results_title">Nichts gefunden</string>
     <string name="websearch_no_results_message">Zu diesem Stichwort gibt es bei den gewählten Quellen kein Rezept. Versuch es mit einem anderen Wort oder wähle weitere Quellen.</string>
+    <string name="websearch_no_results_partly">Zu diesem Stichwort gibt es kein Rezept – allerdings haben nicht alle Quellen geantwortet. Versuch es mit einem anderen Wort oder später nochmal.</string>
+    <string name="websearch_offline_title">Keine Verbindung</string>
+    <string name="websearch_offline_message">Die Verzeichnisse der Quellen liessen sich nicht laden. Prüf dein Internet und versuch es nochmal.</string>
+    <string name="websearch_retry">Nochmal versuchen</string>
     <string name="websearch_open">Im Web suchen</string>
     <string name="import_url_hint">Rezepttext einfügen – oder einen Link zu einem Rezept</string>
     <string name="import_loading_web">Rezept wird geladen…</string>

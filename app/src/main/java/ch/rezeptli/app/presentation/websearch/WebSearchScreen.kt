@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -129,11 +130,27 @@ fun WebSearchScreen(
             }
 
             when {
+                // Ohne Netz ist "nichts gefunden" gelogen - gesucht wurde gar nicht.
+                uiState.isUnreachable -> EmptyState(
+                    icon = Icons.Filled.WifiOff,
+                    title = stringResource(R.string.websearch_offline_title),
+                    message = stringResource(R.string.websearch_offline_message),
+                    primaryActionLabel = stringResource(R.string.websearch_retry),
+                    onPrimaryAction = onSearch,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
                 // Nichts gefunden gilt erst, wenn alle Quellen geantwortet haben.
                 uiState.isEmptyResult -> EmptyState(
                     icon = Icons.Filled.SearchOff,
                     title = stringResource(R.string.websearch_no_results_title),
-                    message = stringResource(R.string.websearch_no_results_message),
+                    message = stringResource(
+                        if (uiState.isPartlyUnreachable) {
+                            R.string.websearch_no_results_partly
+                        } else {
+                            R.string.websearch_no_results_message
+                        },
+                    ),
                     modifier = Modifier.fillMaxSize(),
                 )
 

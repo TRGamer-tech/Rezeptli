@@ -141,5 +141,53 @@ class WebSearchViewModelTest {
         assertTrue(viewModel.uiState.value.hasResults())
     }
 
+    @Test
+    fun `sucht gleich weiter, wenn eine Quelle dazukommt`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onQueryChange("Risotto")
+        warten()
+
+        viewModel.onToggleSource("ichkoche")
+        warten()
+
+        assertEquals(WebSearchUiState.DEFAULT_SOURCES + "ichkoche", webRepository.lastSourceIds)
+        assertTrue(viewModel.uiState.value.hasResults())
+    }
+
+    @Test
+    fun `ohne Quelle gibt es nichts zu suchen - und auch keine alten Treffer`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onQueryChange("Risotto")
+        warten()
+
+        WebSearchUiState.DEFAULT_SOURCES.forEach(viewModel::onToggleSource)
+        warten()
+
+        assertFalse(viewModel.uiState.value.hasResults())
+        assertFalse(viewModel.uiState.value.hasSearched)
+    }
+
+    @Test
+    fun `sagt, wenn es am Netz liegt und nicht am Stichwort`() = runTest {
+        val ohneNetz = FakeWebRecipeRepository(results = emptyList())
+        val viewModel = WebSearchViewModel(
+            SearchWebRecipesUseCase(ohneNetz, profileRepository, SourceRankingService()),
+        )
+
+        ohneNetz.unreachableSources = 2
+        viewModel.onQueryChange("Risotto")
+        warten()
+        assertTrue(viewModel.uiState.value.isUnreachable)
+
+        ohneNetz.unreachableSources = 1
+        viewModel.onSearch()
+        warten()
+        assertFalse(viewModel.uiState.value.isUnreachable)
+        assertTrue(viewModel.uiState.value.isPartlyUnreachable)
+    }
+
+    /** Laesst die Tipp-Pause verstreichen - sie laeuft auf der Uhr des Main-Dispatchers. */
+    private fun warten() = mainDispatcher.testDispatcher.scheduler.advanceUntilIdle()
+
     private fun WebSearchUiState.hasResults(): Boolean = results.isNotEmpty()
 }

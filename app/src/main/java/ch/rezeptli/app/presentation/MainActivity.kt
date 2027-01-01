@@ -1,7 +1,6 @@
 package ch.rezeptli.app.presentation
 
 import android.app.UiModeManager
-import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -62,8 +61,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // Ein aus dem Browser geteilter Link fuehrt direkt in den Import.
-        val sharedUrl = intent.sharedRecipeUrl()
+        // Was eine andere App teilt, fuehrt direkt in den Import - ein Link ebenso wie ein Rezepttext.
+        val shared = sharedText(intent, isRestored = savedInstanceState != null)
 
         setContent {
             val startState by viewModel.startState.collectAsStateWithLifecycle()
@@ -102,7 +101,7 @@ class MainActivity : ComponentActivity() {
                                 else -> Destinations.PLAN
                             }
                         }
-                        RezeptliNavHost(sharedUrl = sharedUrl, startDestination = startDestination)
+                        RezeptliNavHost(sharedUrl = shared, startDestination = startDestination)
                     }
                 }
             }
@@ -123,18 +122,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
     }
 
-    /** Der geteilte Text, sofern sich darin eine Adresse findet. */
-    private fun Intent?.sharedRecipeUrl(): String? {
-        if (this?.action != Intent.ACTION_SEND || type != "text/plain") return null
-        val text = getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-        // Manche Apps teilen "Titel https://..." - dann zaehlt der erste Link darin.
-        return text
-            .split(WHITESPACE)
-            .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
-    }
-
     private companion object {
-        val WHITESPACE = Regex("\\s+")
         const val SPLASH_EXIT_MS = 260L
         const val SPLASH_ICON_GROWTH = 1.12f
 
