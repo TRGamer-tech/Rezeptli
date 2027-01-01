@@ -195,7 +195,9 @@ object RecipeSourceCatalog {
         country = Country.FRANKREICH,
         name = "Ptitchef",
         homeUrl = "https://www.ptitchef.com",
-        urlPattern = Regex("ptitchef\\.com/recettes/", RegexOption.IGNORE_CASE),
+        // Nur mit Nummer am Ende: "/recettes/aperitif" ist eine Themenseite, kein Rezept. Davon
+        // standen knapp dreitausend im Verzeichnis.
+        urlPattern = Regex("ptitchef\\.com/recettes/.+-fid-\\d+", RegexOption.IGNORE_CASE),
         sitemapUrls = listOf("https://www.ptitchef.com/sitemap.xml"),
     )
 

@@ -7,6 +7,7 @@ import ch.rezeptli.app.data.web.StructuredRecipeExtractor
 import ch.rezeptli.app.data.web.WebFetchError
 import ch.rezeptli.app.data.web.WebFetchException
 import ch.rezeptli.app.data.web.WebRecipeSearcher
+import ch.rezeptli.app.data.web.WebUrl
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.deck.DeckEntry
 import ch.rezeptli.app.domain.deck.RecipeTitles
@@ -158,20 +159,21 @@ class WebRecipeRepositoryImpl @Inject constructor(
     override suspend fun cardImage(url: String): String? = withContext(ioDispatcher) {
         val source = RecipeSourceCatalog.forUrl(url)
         val html = runCatching { fetcher.fetch(url, source).text }.getOrNull() ?: return@withContext null
-        extractor.imageOf(html, url)
+        extractor.read(html, url, "").previewImage
     }
 
-    override suspend fun loadRecipe(url: String): WebRecipeResult {
-        val source = RecipeSourceCatalog.forUrl(url)
-        val sourceName = source?.name ?: url.substringAfter("//").substringBefore('/')
+    override suspend fun loadRecipe(url: String, byHand: Boolean): WebRecipeResult {
+        val adresse = WebUrl.clean(url)
+        val source = RecipeSourceCatalog.forUrl(adresse)
+        val sourceName = source?.name ?: adresse.substringAfter("//").substringBefore('/')
 
         val html = try {
-            fetcher.fetch(url, source).text
+            fetcher.fetch(adresse, source, byHand).text
         } catch (exception: WebFetchException) {
             return WebRecipeResult.Failed(exception.error.toDomain())
         }
 
-        val recipe = extractor.extract(html, url, sourceName)
+        val recipe = extractor.extract(html, adresse, sourceName)
             ?: return WebRecipeResult.Failed(WebImportError.NO_RECIPE_FOUND)
 
         // Die Sprache steht am Land der Quelle, nicht im Text: Eine Erkennung liegt

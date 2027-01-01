@@ -69,4 +69,20 @@ class WebUrlTest {
         assertNull(WebUrl.absolute("data:image/png;base64,AAAA", seite))
         assertNull(WebUrl.absolute("javascript:void(0)", seite))
     }
+
+    @Test
+    fun `nimmt einem geteilten Link die Kennungen ab, aber nicht, was zur Adresse gehoert`() {
+        val rezept = "https://www.swissmilk.ch/de/rezepte/roesti/"
+
+        assertEquals(rezept, WebUrl.clean("$rezept?utm_source=whatsapp&utm_medium=social&fbclid=IwAR0"))
+        assertEquals("$rezept?id=5#zutaten", WebUrl.clean("$rezept?gclid=x&id=5#zutaten"))
+        assertEquals("$rezept#frage?utm_source=x", WebUrl.clean("$rezept#frage?utm_source=x"))
+        assertEquals(rezept, WebUrl.clean("  $rezept "))
+    }
+
+    @Test
+    fun `macht einen unverschluesselten Link verschluesselt - sonst laedt Android ihn nicht`() {
+        assertEquals("https://www.bettybossi.ch/x", WebUrl.clean("http://www.bettybossi.ch/x"))
+        assertEquals("https://www.bettybossi.ch/x", WebUrl.clean("HTTP://www.bettybossi.ch/x"))
+    }
 }

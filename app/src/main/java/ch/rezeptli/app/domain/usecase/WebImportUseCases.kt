@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import javax.inject.Inject
 
@@ -67,8 +68,9 @@ class LoadWebRecipeUseCase @Inject constructor(
     private val splitter: InstructionSplitter,
     private val translator: RecipeTranslator,
 ) {
-    suspend operator fun invoke(url: String): WebImportOutcome =
-        when (val result = repository.loadRecipe(url.trim())) {
+    /** [byHand] heisst: Jemand oeffnet gerade genau diesen Link (siehe [WebRecipeRepository.loadRecipe]). */
+    suspend operator fun invoke(url: String, byHand: Boolean = false): WebImportOutcome =
+        when (val result = repository.loadRecipe(url.trim(), byHand)) {
             is WebRecipeResult.Failed -> WebImportOutcome.Failed(result.error)
             is WebRecipeResult.Loaded -> WebImportOutcome.Loaded(
                 uebersetzeWennNoetig(result.recipe).toRecipe(),
@@ -83,8 +85,9 @@ class LoadWebRecipeUseCase @Inject constructor(
      * und das Modell sieht genug Zusammenhang, um "Blanc d oeuf" nicht als
      * "Weiss von Ei" auszugeben.
      *
-     * Klappt es nicht, bleibt das Original stehen. Ein franzoesisches Rezept ist
-     * besser als gar keins.
+     * Klappt es nicht oder dauert es zu lange, bleibt das Original stehen. Ein
+     * franzoesisches Rezept ist besser als gar keins - und besser als ein Ladebalken, der
+     * unterwegs auf das WLAN wartet, mit dem das Sprachmodell kommt.
      */
     private suspend fun uebersetzeWennNoetig(recipe: WebRecipe): WebRecipe {
         val sprache = recipe.sourceLanguage ?: return recipe
@@ -95,7 +98,8 @@ class LoadWebRecipeUseCase @Inject constructor(
         }
         val stapel = listOf(recipe.title) + recipe.ingredientLines + schritte
 
-        val uebersetzt = translator.toGerman(stapel, sprache) ?: return recipe
+        val uebersetzt = withTimeoutOrNull(TRANSLATION_LIMIT_MS) { translator.toGerman(stapel, sprache) }
+            ?: return recipe
         if (uebersetzt.size != stapel.size) return recipe
 
         val zutatenEnde = 1 + recipe.ingredientLines.size
@@ -114,20 +118,26 @@ class LoadWebRecipeUseCase @Inject constructor(
         instructions = instructions,
         // Die Gliederung der Quelle stammt von Menschen und ist damit besser als jede
         // Aufteilung, die die App selbst vornehmen koennte. Nur wenn die Seite die
-        // Zubereitung als einen Block liefert, wird sie spaeter aufgeteilt.
-        steps = instructionSteps.mapIndexed { index, text ->
-            RecipeStep(
-                position = index,
-                text = text,
-                timerMinutes = splitter.timerMinutesIn(text),
-            )
+        // Zubereitung als einen Block liefert, teilt die App ihn auf.
+        steps = if (instructionSteps.size > 1) {
+            instructionSteps.mapIndexed { index, text ->
+                RecipeStep(
+                    position = index,
+                    text = text,
+                    timerMinutes = splitter.timerMinutesIn(text),
+                )
+            }
+        } else {
+            splitter.split(instructions)
         },
         ingredients = ingredientLines
             .mapNotNull { line -> ingredientParser.parseLine(line) }
             .mapIndexed { index, parsed -> parsed.toIngredient(index) },
         // Die Quelle kommt als Tag dazu, damit sich importierte Rezepte filtern lassen.
         tags = (keywords + listOfNotNull(sourceName)).distinctBy { it.lowercase() },
-        prepTimeMinutes = totalMinutes,
+        // Sauerteig und Eingelegtes brauchen Tage. So lang darf ein Rezept nicht dauern, und daran
+        // scheiterte das Speichern - lieber ohne Zeit als gar nicht.
+        prepTimeMinutes = totalMinutes?.takeIf { it in 1..SaveRecipeUseCase.MAX_PREP_TIME_MINUTES },
         servings = ServingsParser.parse(servings),
         // Was die Quelle an Naehrwerten nennt, bleibt beim Rezept - es gilt vor jeder Schaetzung.
         kcalPerServing = nutrition?.kcal,
@@ -136,4 +146,9 @@ class LoadWebRecipeUseCase @Inject constructor(
         sourceUrl = sourceUrl,
         sourceName = sourceName,
     )
+
+    private companion object {
+        /** Mit vorhandenem Modell dauert ein Rezept ein paar Sekunden. */
+        const val TRANSLATION_LIMIT_MS = 30_000L
+    }
 }

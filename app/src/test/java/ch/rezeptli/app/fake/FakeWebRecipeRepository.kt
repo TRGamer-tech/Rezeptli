@@ -78,7 +78,7 @@ class FakeWebRecipeRepository(
     var peakLoads: Int = 0
         private set
 
-    override suspend fun loadRecipe(url: String): WebRecipeResult {
+    override suspend fun loadRecipe(url: String, byHand: Boolean): WebRecipeResult {
         loadCalls += url
         val wait = latencyMs(url)
         if (wait > 0L) {

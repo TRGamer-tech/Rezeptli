@@ -8,7 +8,8 @@ package ch.rezeptli.app.data.web
  */
 object IsoDuration {
     private val ISO = Regex(
-        "^P(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$",
+        // Manche Seiten schreiben auch Jahre und Monate aus: "P0Y0M0DT1H15M0S".
+        "^P(?:0+Y)?(?:0+M)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$",
         RegexOption.IGNORE_CASE,
     )
 

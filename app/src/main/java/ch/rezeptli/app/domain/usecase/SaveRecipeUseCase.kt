@@ -75,7 +75,7 @@ class SaveRecipeUseCase @Inject constructor(
         return SaveRecipeResult.Saved(repository.saveRecipe(cleaned))
     }
 
-    private companion object {
+    companion object {
         /** 24 Stunden - alles darueber ist mit Sicherheit ein Tippfehler. */
         const val MAX_PREP_TIME_MINUTES = 24 * 60
     }
