@@ -15,6 +15,7 @@ import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import ch.rezeptli.app.presentation.navigation.Destinations
 import ch.rezeptli.app.util.MainDispatcherExtension
 import kotlinx.coroutines.test.runTest
@@ -43,7 +44,7 @@ class RecipeDetailViewModelTest {
             FakeShoppingListRepository(),
             ShoppingListAggregator(),
         ),
-        rememberServings = RememberServingsUseCase(sammlung),
+        rememberServings = RememberServingsUseCase(sammlung, adjustPlanFor(sammlung)),
         profileRepository = FakeUserProfileRepository(),
     )
 

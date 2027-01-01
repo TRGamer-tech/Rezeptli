@@ -42,6 +42,7 @@ import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import ch.rezeptli.app.util.MainDispatcherExtension
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -128,7 +129,7 @@ class DeckViewModelTest {
                 InstructionSplitter(),
                 NoTranslation,
             ),
-            saveRecipe = SaveRecipeUseCase(recipeRepository, InstructionSplitter()),
+            saveRecipe = SaveRecipeUseCase(recipeRepository, InstructionSplitter(), adjustPlanFor(recipeRepository)),
             profileRepository = profileRepository,
             recipeRepository = recipeRepository,
             checkCard = CheckRecipeCardUseCase(readCard),

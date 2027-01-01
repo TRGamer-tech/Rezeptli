@@ -406,12 +406,12 @@ class ReplaceMealUseCase @Inject constructor(
 }
 
 /**
- * Rechnet den bestehenden Plan auf die geltenden Angaben um: Personenzahl und Preise.
+ * Rechnet den bestehenden Plan auf die geltenden Angaben um: Personenzahl, Preise und Rezepte.
  *
  * Die Gerichte bleiben, wo sie sind - nur Mengen, Kosten und der Einkauf folgen dem Profil.
  * Wer den Hauptladen wechselt oder fuer eine Person mehr kocht, soll das sofort sehen, ohne
  * dafuer die ganze Woche neu wuerfeln zu muessen. Was gekocht ist, bleibt gekocht, und was
- * eingekauft ist, bleibt abgehakt - ausser es reicht fuer mehr Personen nicht mehr.
+ * eingekauft ist, bleibt abgehakt - ausser es reicht nicht mehr, weil mehr gebraucht wird.
  */
 class AdjustPlanUseCase @Inject constructor(
     private val profileRepository: UserProfileRepository,
@@ -443,6 +443,11 @@ class AdjustPlanUseCase @Inject constructor(
         val basket = generator.basketFor(meals.map { it.candidate to it.cost }, persons, profile)
         persister.save(PlanDraft(meals, basket, profile.budget), keep = true)
         true
+    }
+
+    /** Dasselbe, nachdem sich das Rezept [recipeId] geaendert hat - sofern es im Plan steht. */
+    suspend fun ifPlanned(recipeId: Long) {
+        if (planRepository.currentPlan().any { it.recipeId == recipeId }) invoke()
     }
 }
 

@@ -1,10 +1,17 @@
 package ch.rezeptli.app.fake
 
 import ch.rezeptli.app.domain.model.ShoppingItem
+import ch.rezeptli.app.domain.plan.AdjustPlanUseCase
 import ch.rezeptli.app.domain.plan.PlanEntry
+import ch.rezeptli.app.domain.plan.PlanGenerator
 import ch.rezeptli.app.domain.plan.PlanMemory
+import ch.rezeptli.app.domain.plan.PlanPersister
 import ch.rezeptli.app.domain.plan.PlanRepository
 import ch.rezeptli.app.domain.plan.PlanWrite
+import ch.rezeptli.app.domain.plan.RecipeClassifier
+import ch.rezeptli.app.domain.repository.RecipeRepository
+import ch.rezeptli.app.domain.shopping.ShoppingListAggregator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -77,6 +84,16 @@ class FakePlanRepository(
         cookedAt = cookedAt,
     )
 }
+
+/** Rechnet [plan] um, wenn sich eines seiner Rezepte aendert. Ohne Plan gibt es nichts zu tun. */
+fun adjustPlanFor(recipes: RecipeRepository, plan: PlanRepository = FakePlanRepository()) = AdjustPlanUseCase(
+    profileRepository = FakeUserProfileRepository(),
+    planRepository = plan,
+    recipeRepository = recipes,
+    classifier = RecipeClassifier(),
+    generator = PlanGenerator(ShoppingListAggregator()),
+    persister = PlanPersister(recipes, plan, Dispatchers.Unconfined),
+)
 
 /** Merkt sich im Speicher, was beim Tauschen verworfen, was eingeplant und was gekocht wurde. */
 class FakePlanMemory : PlanMemory {

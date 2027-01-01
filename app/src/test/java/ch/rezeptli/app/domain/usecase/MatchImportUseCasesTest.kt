@@ -16,6 +16,7 @@ import ch.rezeptli.app.fake.FakePairingRepository
 import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import ch.rezeptli.app.fake.adjustPlanFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -68,7 +69,8 @@ class MatchImportUseCasesTest {
         sammlung,
         LoadWebRecipeUseCase(web, IngredientTextParser(), InstructionSplitter(), NoTranslation),
     )
-    private val behalten = KeepMatchesUseCase(sammlung, SaveRecipeUseCase(sammlung, InstructionSplitter()))
+    private val behalten =
+        KeepMatchesUseCase(sammlung, SaveRecipeUseCase(sammlung, InstructionSplitter(), adjustPlanFor(sammlung)))
 
     private val eintopfInhalt = SharedContent(
         instructions = "Eine Stunde köcheln.",
