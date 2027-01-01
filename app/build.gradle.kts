@@ -13,6 +13,9 @@ plugins {
 // in den Pruef-Jobs bleibt es bei 1, damit der Build-Cache nicht bei jedem Lauf verfaellt.
 val buildNumber = System.getenv("REZEPTLI_BUILD_NUMBER")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
 
+// Nur fuer den Rauchtest: dieselbe APK, aber mit der Bibliothek fuer den Prozessor des Emulators.
+val forEmulator = providers.gradleProperty("rezeptli.emulator").isPresent
+
 android {
     namespace = "ch.rezeptli.app"
     compileSdk = 35
@@ -126,6 +129,20 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+        }
+    }
+}
+
+// Neun Zehntel der APK waren die Uebersetzungsbibliothek von ML Kit: viermal dieselbe, fuer vier
+// Prozessoren, ungepackt. Zwei davon gibt es nur in Emulatoren auf dem PC. Auf ein Telefon
+// kommen die beiden ARM-Fassungen, und sie liegen gepackt in der Datei, die man herunterlaedt.
+androidComponents {
+    onVariants(selector().withBuildType("verteilung")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging
+            .set(true)
+        if (!forEmulator) {
+            variant.packaging.jniLibs.excludes
+                .addAll("lib/x86/**", "lib/x86_64/**")
         }
     }
 }

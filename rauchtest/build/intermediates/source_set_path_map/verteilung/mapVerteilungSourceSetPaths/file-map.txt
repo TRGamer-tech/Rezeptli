@@ -1,0 +1,10 @@
+ch.rezeptli.rauchtest-uiautomator-2.3.0-0 /root/.gradle/caches/8.11.1/transforms/145d9778def689526332a2b8899f7aba/transformed/uiautomator-2.3.0/res
+ch.rezeptli.rauchtest-core-1.6.1-1 /root/.gradle/caches/8.11.1/transforms/41f6f3aef66e64f25d46b05cf96b3796/transformed/core-1.6.1/res
+ch.rezeptli.rauchtest-tracing-1.1.0-2 /root/.gradle/caches/8.11.1/transforms/a67ee8bbe977bf80d4e92dd2962f01e4/transformed/tracing-1.1.0/res
+ch.rezeptli.rauchtest-pngs-3 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/build/generated/res/pngs/verteilung
+ch.rezeptli.rauchtest-resValues-4 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/build/generated/res/resValues/verteilung
+ch.rezeptli.rauchtest-mergeVerteilungResources-5 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/build/intermediates/incremental/verteilung/mergeVerteilungResources/merged.dir
+ch.rezeptli.rauchtest-mergeVerteilungResources-6 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/build/intermediates/incremental/verteilung/mergeVerteilungResources/stripped.dir
+ch.rezeptli.rauchtest-verteilung-7 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/build/intermediates/merged_res/verteilung/mergeVerteilungResources
+ch.rezeptli.rauchtest-main-8 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/src/main/res
+ch.rezeptli.rauchtest-verteilung-9 /tmp/claude-0/s/110147772547/scratchpad/wt-apk/rauchtest/src/verteilung/res

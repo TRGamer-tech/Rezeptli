@@ -305,11 +305,15 @@ jobs:
       - name: Verteilte APK und Rauchtest bauen
         run: |
           set -o pipefail
-          ./gradlew :app:assembleVerteilung :rauchtest:assembleVerteilung --console=plain 2>&1 | tee /tmp/rauch.log
-          ls -l app/build/outputs/apk/verteilung/
+          ./gradlew :app:assembleVerteilung --console=plain 2>&1 | tee /tmp/rauch.log
+          cp app/build/outputs/apk/verteilung/app-verteilung.apk /tmp/rezeptli.apk
+          # Dieselbe APK fuer den Emulator, der einen anderen Prozessor hat als ein Telefon.
+          ./gradlew :app:assembleVerteilung :rauchtest:assembleVerteilung -Prezeptli.emulator --console=plain 2>&1 | tee -a /tmp/rauch.log
 
-      - name: Unterschrift prüfen
-        run: tools/pruefe-unterschrift.sh app/build/outputs/apk/verteilung/app-verteilung.apk
+      - name: Geprüft wird, was verteilt wird
+        run: |
+          tools/pruefe-unterschrift.sh /tmp/rezeptli.apk
+          tools/gleiche-apk.py /tmp/rezeptli.apk app/build/outputs/apk/verteilung/app-verteilung.apk
 
       - name: KVM freigeben
         run: |
@@ -328,7 +332,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # Zur Zeile mit der Bash siehe den Job darueber.
-          script: bash -c 'set -o pipefail; ./gradlew :rauchtest:connectedVerteilungAndroidTest --console=plain 2>&1 | tee -a /tmp/rauch.log'
+          script: bash -c 'set -o pipefail; ./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator --console=plain 2>&1 | tee -a /tmp/rauch.log'
 
       - name: Fehler zusammenfassen
         if: failure()
@@ -348,7 +352,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: rezeptli-apk
-          path: app/build/outputs/apk/verteilung/app-verteilung.apk
+          path: /tmp/rezeptli.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -381,7 +385,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Beide APKs bauen
-        run: ./gradlew :app:assembleDebug :app:assembleVerteilung --console=plain
+        run: ./gradlew :app:assembleDebug :app:assembleVerteilung -Prezeptli.emulator --console=plain
 
       - name: KVM freigeben
         run: |
@@ -426,7 +430,7 @@ jobs:
         run: |
           version="$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)"
           target="rezeptli-${version}-debug.apk"
-          cp geprueft/app-verteilung.apk "$target"
+          cp geprueft/rezeptli.apk "$target"
           echo "name=$target" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           sha256sum "$target"
@@ -538,7 +542,7 @@ jobs:
           version="$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)"
           marke="${GEWUENSCHT:-v${version}-beta.${GITHUB_RUN_NUMBER}}"
           datei="rezeptli-${marke}.apk"
-          cp geprueft/app-verteilung.apk "$datei"
+          cp geprueft/rezeptli.apk "$datei"
 
           {
             echo "marke=$marke"

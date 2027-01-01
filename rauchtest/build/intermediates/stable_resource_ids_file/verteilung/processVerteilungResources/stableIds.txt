@@ -1,0 +1,2 @@
+ch.rezeptli.rauchtest:style/WhiteBackgroundTheme = 0x7f010001
+ch.rezeptli.rauchtest:style/WhiteBackgroundDialogTheme = 0x7f010000
