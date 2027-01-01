@@ -1,6 +1,7 @@
 package ch.rezeptli.app.data
 
 import android.content.Context
+import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,6 +14,8 @@ import ch.rezeptli.app.data.local.entity.RecipeIdentity
 import ch.rezeptli.app.data.local.entity.RecipeStepEntity
 import ch.rezeptli.app.data.mapper.toDomain
 import ch.rezeptli.app.domain.model.IngredientUnit
+import ch.rezeptli.app.domain.model.RecipeFilter
+import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Weekday
 import kotlinx.coroutines.flow.first
@@ -204,13 +207,7 @@ class RecipeDaoTest {
         insertRecipe(title = "Älplermagronen", ingredients = listOf("Hörnli"))
         insertRecipe(title = "Rösti", ingredients = listOf("Kartoffeln"))
 
-        val ids = dao.filteredRecipeIds(
-            query = "Kartoffeln",
-            tags = emptyList(),
-            tagCount = 0,
-            maxPrepTimeMinutes = null,
-            cooked = null,
-        )
+        val ids = dao.filteredRecipeIds(RecipeFilter(query = "Kartoffeln"))
 
         assertEquals(1, ids.size)
         assertEquals("Rösti", dao.recipeWithDetails(ids.single())?.recipe?.title)
@@ -221,13 +218,7 @@ class RecipeDaoTest {
         insertRecipe(title = "Gemüsecurry", tags = listOf("vegan", "schnell"))
         insertRecipe(title = "Salat", tags = listOf("vegan"))
 
-        val ids = dao.filteredRecipeIds(
-            query = "",
-            tags = listOf("vegan", "schnell"),
-            tagCount = 2,
-            maxPrepTimeMinutes = null,
-            cooked = null,
-        )
+        val ids = dao.filteredRecipeIds(RecipeFilter(tags = setOf("vegan", "schnell")))
 
         assertEquals(1, ids.size)
         assertEquals("Gemüsecurry", dao.recipeWithDetails(ids.single())?.recipe?.title)
@@ -239,22 +230,94 @@ class RecipeDaoTest {
         insertRecipe(title = "Schmorbraten", prepTimeMinutes = 150)
         insertRecipe(title = "Ohne Zeitangabe")
 
-        val ids = dao.filteredRecipeIds(
-            query = "",
-            tags = emptyList(),
-            tagCount = 0,
-            maxPrepTimeMinutes = 30,
-            cooked = null,
-        )
+        val ids = dao.filteredRecipeIds(RecipeFilter(maxPrepTimeMinutes = 30))
 
         assertEquals(1, ids.size)
         assertEquals("Rührei", dao.recipeWithDetails(ids.single())?.recipe?.title)
     }
 
     private suspend fun titel(cooked: Boolean?): List<String> = dao
-        .filteredRecipeIds(query = "", tags = emptyList(), tagCount = 0, maxPrepTimeMinutes = null, cooked = cooked)
+        .filteredRecipeIds(RecipeFilter(cooked = cooked))
         .mapNotNull { dao.recipeWithDetails(it)?.recipe?.title }
         .sorted()
+
+    /** Die erste Seite der Liste, so wie der Bildschirm sie bekommt. */
+    private suspend fun liste(filter: RecipeFilter = RecipeFilter.NONE): List<RecipeSummary> {
+        val page = dao.pagedSummaries(filter).load(PagingSource.LoadParams.Refresh(null, 50, false))
+        return (page as PagingSource.LoadResult.Page).data.map { it.toDomain() }
+    }
+
+    @Test
+    fun findetAlleWoerterEgalInWelcherReihenfolgeUndWoSieStehen() = runTest {
+        insertRecipe(title = "Curry mit Poulet", ingredients = listOf("Zitronengras", "Öl"))
+        insertRecipe(title = "Pouletbrust", ingredients = listOf("Rahm"))
+
+        suspend fun treffer(suche: String) = liste(RecipeFilter(query = suche)).map { it.title }
+        assertEquals(listOf("Curry mit Poulet"), treffer("poulet curry"))
+        assertEquals(listOf("Curry mit Poulet"), treffer("zitronengras  poulet"))
+        assertEquals(listOf("Curry mit Poulet", "Pouletbrust"), treffer("POULET"))
+        assertEquals(listOf("Curry mit Poulet"), treffer("öl"))
+        assertEquals(emptyList<String>(), treffer("poulet fisch"))
+        // Der Stapel zum Wischen sucht nach derselben Regel.
+        assertEquals(1, dao.filteredRecipeIds(RecipeFilter(query = "poulet curry")).size)
+    }
+
+    @Test
+    fun prozentUndUnterstrichSindBeimSuchenGanzNormaleZeichen() = runTest {
+        insertRecipe(title = "Brot", ingredients = listOf("Mehl, 50% Vollkorn"))
+        insertRecipe(title = "Zopf", ingredients = listOf("500 g Mehl"))
+
+        assertEquals(listOf("Brot"), liste(RecipeFilter(query = "50%")).map { it.title })
+        assertEquals(emptyList<String>(), liste(RecipeFilter(query = "Z_pf")).map { it.title })
+    }
+
+    @Test
+    fun umlauteStehenInDerListeWoManSieSucht() = runTest {
+        listOf(
+            "Zopf",
+            "Älplermagronen",
+            "apfelkuchen",
+            "Öpfelchüechli",
+            "Rösti",
+            "Brot",
+        ).forEach { insertRecipe(title = it) }
+
+        assertEquals(
+            listOf("Älplermagronen", "apfelkuchen", "Brot", "Öpfelchüechli", "Rösti", "Zopf"),
+            liste().map { it.title },
+        )
+    }
+
+    @Test
+    fun einStrichImSchlagwortTrenntNichts() = runTest {
+        val id = insertRecipe(title = "Rösti", tags = listOf("Znacht|schnell", "vegan"))
+
+        assertEquals(listOf("Znacht|schnell", "vegan"), liste().single().tags)
+        assertEquals(
+            listOf("Znacht|schnell", "vegan"),
+            dao
+                .summariesByIds(listOf(id))
+                .single()
+                .toDomain()
+                .tags,
+        )
+        assertEquals(1, liste(RecipeFilter(tags = setOf("Znacht|schnell"))).size)
+        assertEquals(0, liste(RecipeFilter(tags = setOf("Znacht"))).size)
+    }
+
+    @Test
+    fun wasSchonGekochtWurdeGiltNieAlsNochNieGekocht() = runTest {
+        val id = insertRecipe(title = "Rösti")
+        dao.markCooked(id, 1_000_000_000L)
+        dao.markCooked(id, 2_000_000_000L)
+        dao.markCooked(id, null)
+
+        // Einmal bleibt uebrig - nur wann, ist nicht mehr bekannt.
+        assertNull(dao.recipeWithDetails(id)?.recipe?.lastCookedAt)
+        assertEquals(listOf("Rösti"), titel(cooked = true))
+        assertEquals(emptyList<String>(), titel(cooked = false))
+        assertEquals(listOf("Rösti"), liste(RecipeFilter(cooked = true)).map { it.title })
+    }
 
     @Test
     fun filtertNachGekochtUndNochNieGekocht() = runTest {

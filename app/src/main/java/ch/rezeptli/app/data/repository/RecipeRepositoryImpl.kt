@@ -37,13 +37,7 @@ class RecipeRepositoryImpl @Inject constructor(
                 enablePlaceholders = false,
             ),
             pagingSourceFactory = {
-                recipeDao.pagedSummaries(
-                    query = filter.query.trim(),
-                    tags = filter.tags.toList(),
-                    tagCount = filter.tags.size,
-                    maxPrepTimeMinutes = filter.maxPrepTimeMinutes,
-                    cooked = filter.cooked,
-                )
+                recipeDao.pagedSummaries(filter)
             },
         ).flow.map { pagingData -> pagingData.map { it.toDomain() } }
 
@@ -72,13 +66,7 @@ class RecipeRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getFilteredRecipeIds(filter: RecipeFilter): List<Long> = withContext(ioDispatcher) {
-        recipeDao.filteredRecipeIds(
-            query = filter.query.trim(),
-            tags = filter.tags.toList(),
-            tagCount = filter.tags.size,
-            maxPrepTimeMinutes = filter.maxPrepTimeMinutes,
-            cooked = filter.cooked,
-        )
+        recipeDao.filteredRecipeIds(filter)
     }
 
     override suspend fun changeStamps(): Map<Long, Long> = withContext(ioDispatcher) {

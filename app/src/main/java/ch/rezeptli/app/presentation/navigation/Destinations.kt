@@ -17,8 +17,8 @@ object Destinations {
     const val ARG_MAX_PREP_TIME = "maxPrepTime"
     const val ARG_URL = "url"
 
-    /** Trennzeichen der Tag-Liste in der Route. */
-    const val TAG_SEPARATOR = "|"
+    /** Trennzeichen der Tag-Liste in der Route - ein Steuerzeichen, das in keinem Tag vorkommt. */
+    private const val TAG_SEPARATOR = "\u001F"
 
     /** Der Startbildschirm: der Wochenplan. */
     const val PLAN = "plan"
@@ -56,9 +56,12 @@ object Destinations {
     fun swipe(filter: RecipeFilter): String = buildString {
         append("swipe/session")
         append("?$ARG_QUERY=" + Uri.encode(filter.query))
-        append("&$ARG_TAGS=" + Uri.encode(filter.tags.joinToString(TAG_SEPARATOR)))
+        append("&$ARG_TAGS=" + Uri.encode(tagsArgument(filter.tags)))
         append("&$ARG_MAX_PREP_TIME=" + (filter.maxPrepTimeMinutes ?: 0))
     }
+
+    /** Die Schlagworte als ein Argument der Route - [filterFrom] macht wieder einzelne daraus. */
+    fun tagsArgument(tags: Set<String>): String = tags.joinToString(TAG_SEPARATOR)
 
     /** Baut den Filter aus den Routen-Argumenten zurueck. */
     fun filterFrom(query: String?, tags: String?, maxPrepTime: Int?): RecipeFilter = RecipeFilter(

@@ -1,7 +1,9 @@
 package ch.rezeptli.app.presentation.recipelist
 
 import app.cash.turbine.test
+import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.plan.MealLabel
 import ch.rezeptli.app.domain.plan.PlanEntry
@@ -107,6 +109,34 @@ class RecipeListViewModelTest {
         viewModel.onCookedFilterChange(null)
         assertEquals(2, repository.visible(viewModel.uiState.value.filter).size)
         assertFalse(viewModel.uiState.value.isFilterActive)
+    }
+
+    @Test
+    fun `was schon einmal gekocht wurde, gilt nie als noch nie gekocht`() = runTest {
+        // Zweimal gekocht, den letzten Vermerk entfernt: Das Datum ist weg, gekocht wurde es trotzdem.
+        repository.saveRecipe(Recipe(id = 5L, title = "Gulasch", lastCookedAt = null, cookCount = 1))
+
+        assertEquals(listOf("Rösti", "Gulasch"), repository.visible(RecipeFilter(cooked = true)).map { it.title })
+        assertEquals(listOf("Älplermagronen"), repository.visible(RecipeFilter(cooked = false)).map { it.title })
+    }
+
+    @Test
+    fun `gesucht wird nach allen Woertern, egal in welcher Reihenfolge und wo sie stehen`() = runTest {
+        repository.saveRecipe(
+            Recipe(
+                id = 5L,
+                title = "Curry mit Poulet",
+                instructions = "Mit 100% Kokosmilch aufkochen.",
+                ingredients = listOf(Ingredient(name = "Zitronengras")),
+            ),
+        )
+
+        fun treffer(suche: String) = repository.visible(RecipeFilter(query = suche)).map { it.title }
+
+        assertEquals(listOf("Curry mit Poulet"), treffer("poulet curry"))
+        assertEquals(listOf("Curry mit Poulet"), treffer("zitronengras  kokosmilch"))
+        assertEquals(emptyList<String>(), treffer("curry rösti"))
+        assertEquals(listOf("Curry mit Poulet"), treffer("100%"))
     }
 
     @Test

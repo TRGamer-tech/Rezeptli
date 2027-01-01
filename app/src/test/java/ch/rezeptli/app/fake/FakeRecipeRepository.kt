@@ -98,12 +98,14 @@ class FakeRecipeRepository(
         recipes.value.collection().associate { it.id to it.hashCode().toLong() }
 
     private fun Recipe.matches(filter: RecipeFilter): Boolean {
-        val matchesQuery = filter.query.isBlank() || title.contains(filter.query, ignoreCase = true)
+        val matchesQuery = filter.words.all { word ->
+            (listOf(title, instructions) + ingredients.map { it.name }).any { it.contains(word, ignoreCase = true) }
+        }
         val matchesTags = filter.tags.isEmpty() || tags.containsAll(filter.tags)
         val matchesTime = filter.maxPrepTimeMinutes?.let { max ->
             prepTimeMinutes != null && prepTimeMinutes <= max
         } ?: true
-        val matchesCooked = filter.cooked?.let { cooked -> (lastCookedAt != null) == cooked } ?: true
+        val matchesCooked = filter.cooked?.let { cooked -> wasCooked == cooked } ?: true
         return matchesQuery && matchesTags && matchesTime && matchesCooked
     }
 

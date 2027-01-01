@@ -16,8 +16,11 @@ import ch.rezeptli.app.domain.model.SwipeDecision
 import ch.rezeptli.app.domain.model.SwipeSession
 import ch.rezeptli.app.domain.steps.RecipeStep
 
-/** Trennzeichen der zusammengefassten Tag-Spalte aus [RecipeSummaryProjection]. */
-private const val TAG_SEPARATOR = "|"
+/**
+ * Trennzeichen der zusammengefassten Tag-Spalte aus [RecipeSummaryProjection] - in den Abfragen steht es als
+ * `char(31)`. Ein Steuerzeichen, weil es niemand eintippt: Mit "|" wurden aus "Znacht|schnell" zwei Tags.
+ */
+internal const val TAG_SEPARATOR = "\u001F"
 
 fun RecipeWithDetails.toDomain(): Recipe = Recipe(
     id = recipe.id,
