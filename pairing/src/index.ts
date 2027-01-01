@@ -10,7 +10,20 @@
  * Quelladresse falls vorhanden, und ein Bildlink.
  */
 
-import { antwort, codeErzeugen, type Env, fehler, jetzt, SITZUNG_STUNDEN, teilnehmerId, text, veraltet } from "./basis";
+import {
+    antwort,
+    codeErzeugen,
+    type Env,
+    fehler,
+    gebremst,
+    jetzt,
+    rumpfLesen,
+    RumpfZuGross,
+    SITZUNG_STUNDEN,
+    teilnehmerId,
+    text,
+    veraltet,
+} from "./basis";
 import { TREFFER_QUERY } from "./queries";
 import { v2 } from "./v2";
 
@@ -50,8 +63,8 @@ async function sitzungLaden(env: Env, code: string) {
  * jemand einen Code erraten und ihn vor der eigentlichen Person belegen.
  */
 async function sitzungAnlegen(request: Request, env: Env): Promise<Response> {
-    const rumpf = await request.json().catch(() => null);
-    if (rumpf === null || typeof rumpf !== "object") return fehler("ungueltige Anfrage", 400);
+    const rumpf = await rumpfLesen(request);
+    if (rumpf === null) return fehler("ungueltige Anfrage", 400);
 
     const { gastgeber, rezepte } = rumpf as { gastgeber?: unknown; rezepte?: unknown };
 
@@ -131,7 +144,7 @@ function rezeptEingabenLesen(wert: unknown): RezeptEingabe[] {
  * taucht darum nur einmal auf.
  */
 async function beitreten(code: string, request: Request, env: Env): Promise<Response> {
-    const rumpf = await request.json().catch(() => null);
+    const rumpf = await rumpfLesen(request);
     const { teilnehmer, rezepte: mitgebracht } = (rumpf as
         | { teilnehmer?: unknown; rezepte?: unknown }
         | null) ?? {};
@@ -227,8 +240,8 @@ async function beitreten(code: string, request: Request, env: Env): Promise<Resp
 
 /** Nimmt Stimmen entgegen. Mehrfach dasselbe zu senden ist unschaedlich. */
 async function stimmenSenden(code: string, request: Request, env: Env): Promise<Response> {
-    const rumpf = await request.json().catch(() => null);
-    if (rumpf === null || typeof rumpf !== "object") return fehler("ungueltige Anfrage", 400);
+    const rumpf = await rumpfLesen(request);
+    if (rumpf === null) return fehler("ungueltige Anfrage", 400);
 
     const { teilnehmer, stimmen, fertig } = rumpf as {
         teilnehmer?: unknown;
@@ -360,8 +373,8 @@ async function stand(code: string, env: Env): Promise<Response> {
 
 /** Beendet eine Sitzung sofort. Nur die Person, die sie eroeffnet hat, darf das. */
 async function schliessen(code: string, request: Request, env: Env): Promise<Response> {
-    const rumpf = await request.json().catch(() => null);
-    const kennung = teilnehmerId((rumpf as { teilnehmer?: unknown } | null)?.teilnehmer);
+    const rumpf = await rumpfLesen(request);
+    const kennung = teilnehmerId(rumpf?.teilnehmer);
     if (kennung === null) return fehler("teilnehmer fehlt", 400);
 
     const sitzung = await sitzungLaden(env, code);
@@ -376,49 +389,58 @@ async function schliessen(code: string, request: Request, env: Env): Promise<Res
 
 const SITZUNG_PFAD = /^\/sitzung\/([A-Z0-9]{4,12})(\/[a-z]+)?$/;
 
+async function beantworten(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/gesundheit") {
+        // Die App fragt hier nicht nach - die Angabe ist fuer Menschen und fuer die
+        // Pruefung nach dem Veroeffentlichen: Welche Fassungen spricht dieser Dienst?
+        return antwort({ bereit: true, fassungen: [1, 2] });
+    }
+
+    if (url.pathname.startsWith("/v2/")) {
+        return (await v2(request, env)) ?? fehler("nicht gefunden", 404);
+    }
+
+    if (url.pathname === "/sitzung" && request.method === "POST") {
+        return (await gebremst(env.BREMSE_EROEFFNEN, request, "eroeffnen")) ?? sitzungAnlegen(request, env);
+    }
+
+    const treffer = SITZUNG_PFAD.exec(url.pathname);
+    if (treffer !== null) {
+        const code = treffer[1];
+        const aktion = treffer[2] ?? "";
+
+        if (aktion === "" && request.method === "GET") return stand(code, env);
+        if (aktion === "/beitreten" && request.method === "POST") {
+            return (await gebremst(env.BREMSE, request, "beitreten")) ?? beitreten(code, request, env);
+        }
+        if (aktion === "/stimmen" && request.method === "POST") {
+            return stimmenSenden(code, request, env);
+        }
+        if (aktion === "/schliessen" && request.method === "POST") {
+            return schliessen(code, request, env);
+        }
+    }
+
+    return fehler("nicht gefunden", 404);
+}
+
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
-        const url = new URL(request.url);
-
-        if (url.pathname === "/gesundheit") {
-            // Die App fragt hier nicht nach - die Angabe ist fuer Menschen und fuer die
-            // Pruefung nach dem Veroeffentlichen: Welche Fassungen spricht dieser Dienst?
-            return antwort({ bereit: true, fassungen: [1, 2] });
+        try {
+            return await beantworten(request, env);
+        } catch (grund) {
+            if (grund instanceof RumpfZuGross) return fehler("anfrage zu gross", 413);
+            throw grund;
         }
-
-        if (url.pathname.startsWith("/v2/")) {
-            return (await v2(request, env)) ?? fehler("nicht gefunden", 404);
-        }
-
-        if (url.pathname === "/sitzung" && request.method === "POST") {
-            return sitzungAnlegen(request, env);
-        }
-
-        const treffer = SITZUNG_PFAD.exec(url.pathname);
-        if (treffer !== null) {
-            const code = treffer[1];
-            const aktion = treffer[2] ?? "";
-
-            if (aktion === "" && request.method === "GET") return stand(code, env);
-            if (aktion === "/beitreten" && request.method === "POST") {
-                return beitreten(code, request, env);
-            }
-            if (aktion === "/stimmen" && request.method === "POST") {
-                return stimmenSenden(code, request, env);
-            }
-            if (aktion === "/schliessen" && request.method === "POST") {
-                return schliessen(code, request, env);
-            }
-        }
-
-        return fehler("nicht gefunden", 404);
     },
 
     /**
-     * Taeglicher Auftrag: alles Abgelaufene loeschen.
+     * Stuendlicher Auftrag: alles Abgelaufene loeschen.
      *
-     * Damit haelt der Dienst nie mehr als einen Tag an Daten - auch dann nicht,
-     * wenn niemand seine Sitzung ordentlich beendet hat.
+     * Damit ist jede Runde spaetestens zwoelf Stunden nach dem Eroeffnen weg - auch dann,
+     * wenn niemand sie ordentlich beendet hat.
      */
     async scheduled(_ereignis: ScheduledEvent, env: Env): Promise<void> {
         await env.DB.prepare("DELETE FROM sitzungen WHERE verfaellt_am < ?1").bind(jetzt()).run();
