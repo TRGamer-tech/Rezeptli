@@ -124,7 +124,7 @@ fun CookingRoute(
     // Solange ein Timer laeuft, schliesst auch die Zurueck-Taste nicht einfach: erst fragen.
     BackHandler(enabled = uiState.timer?.isFinished == false) { viewModel.onCloseRequest() }
 
-    val askForNotifications = rememberNotificationRequest()
+    val askForNotifications = rememberNotificationRequest(onAllowed = viewModel::onNotificationsAllowed)
     val timerActions = remember(viewModel, askForNotifications) {
         TimerActions(
             onStart = {
@@ -172,11 +172,15 @@ fun CookingRoute(
  * Gebraucht wird das nur fuer die Anzeige, waehrend das Telefon gesperrt oder eine andere
  * App offen ist. Klingeln tut der Timer auch ohne - deshalb startet er sofort und wartet
  * nicht auf die Antwort. Wer zweimal abgelehnt hat, wird von Android nicht mehr gefragt.
+ *
+ * Lautet sie Ja, ruft das [onAllowed]: Der Timer laeuft da schon, und seine Mitteilung fehlt noch.
  */
 @Composable
-private fun rememberNotificationRequest(): () -> Unit {
+private fun rememberNotificationRequest(onAllowed: () -> Unit): () -> Unit {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) onAllowed()
+    }
 
     return remember(context, launcher) {
         {

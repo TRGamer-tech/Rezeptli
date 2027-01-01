@@ -87,10 +87,13 @@ fun PlanRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val noAlternative = stringResource(R.string.plan_tauschen_keine)
+    val notSaved = stringResource(R.string.nicht_gespeichert)
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             PlanEvent.NoAlternative -> scope.launch { snackbarHostState.showSnackbar(noAlternative) }
+
+            PlanEvent.NotSaved -> scope.launch { snackbarHostState.showSnackbar(notSaved) }
 
             PlanEvent.Build -> onBuildPlan()
         }
@@ -222,7 +225,7 @@ fun PlanScreen(
  * Tipp mehr hoechstens, und keiner, wenn die letzte Auswahl noch stimmt.
  */
 @Composable
-private fun BuildDialog(
+internal fun BuildDialog(
     question: BuildQuestion,
     onSelect: (RecipeChoice) -> Unit,
     onConfirm: () -> Unit,

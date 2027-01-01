@@ -1,5 +1,16 @@
 package ch.rezeptli.app.data.web
 
+import ch.rezeptli.app.fake.FakePageFetcher
+import ch.rezeptli.app.fake.FakePrebuiltIndex
+import ch.rezeptli.app.fake.FakeWebIndexStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,63 +30,26 @@ private const val SITEMAP_INDEX = """<?xml version="1.0" encoding="UTF-8"?>
   <sitemap><loc>https://www.swissmilk.ch/de/sitemap-1.xml</loc></sitemap>
 </sitemapindex>"""
 
-private class FakeFetcher(private val responses: Map<String, String>) : PageFetcher {
-    var calls: Int = 0
-        private set
-
-    override suspend fun fetch(url: String, source: RecipeSource?): String {
-        calls++
-        return responses[url] ?: error("Unerwarteter Abruf: $url")
-    }
-}
-
-/**
- * Ein Verzeichnisdienst, der standardmaessig nichts liefert.
- *
- * Damit laufen die bestehenden Tests wie bisher ueber die Sitemaps - und ein Test
- * kann gezielt Eintraege setzen, um den schnellen Weg zu pruefen.
- */
-private class FakePrebuiltIndex(
-    var entries: List<SitemapEntry>? = null,
-    private var sample: List<SampleEntry>? = null,
-) : PrebuiltIndex {
-    var abgefragt = 0
-        private set
-
-    override suspend fun deckSample(): List<SampleEntry>? = sample
-
-    override suspend fun entriesFor(sourceId: String): List<SitemapEntry>? {
-        abgefragt += 1
-        return entries
-    }
-}
-
-private class FakeStore : WebIndexStore {
-    private val entries = mutableMapOf<String, List<SitemapEntry>>()
-    var writes: Int = 0
-        private set
-
-    override suspend fun read(sourceId: String): List<SitemapEntry>? = entries[sourceId]
-
-    override suspend fun write(sourceId: String, entries: List<SitemapEntry>) {
-        writes++
-        this.entries[sourceId] = entries
-    }
-}
-
+@OptIn(ExperimentalCoroutinesApi::class)
 class WebRecipeSearcherTest {
     private val source = RecipeSourceCatalog.SWISSMILK
     private val sitemapUrl = source.sitemapUrls.single()
 
-    private fun searcher(
+    private fun TestScope.searcher(
         fetcher: PageFetcher,
-        store: WebIndexStore = FakeStore(),
+        store: WebIndexStore = FakeWebIndexStore(),
         prebuilt: PrebuiltIndex = FakePrebuiltIndex(),
-    ) = WebRecipeSearcher(fetcher, SitemapParser(), store, prebuilt)
+    ) = WebRecipeSearcher(
+        fetcher,
+        SitemapParser(),
+        store,
+        prebuilt,
+        CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
+    )
 
     @Test
     fun `findet Rezepte ueber den sprechenden Teil der Adresse`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
 
         val results = searcher(fetcher).search(source, "Aprikosen")
 
@@ -86,7 +60,7 @@ class WebRecipeSearcherTest {
 
     @Test
     fun `nimmt nur Adressen die zum Rezeptmuster der Quelle passen`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
 
         val entries = searcher(fetcher).index(source)
 
@@ -96,7 +70,7 @@ class WebRecipeSearcherTest {
 
     @Test
     fun `verlangt dass alle Suchwoerter vorkommen`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
 
         val results = searcher(fetcher).search(source, "Aprikosen Risotto")
 
@@ -105,20 +79,20 @@ class WebRecipeSearcherTest {
 
     @Test
     fun `laedt das Verzeichnis nur einmal und nutzt danach den Zwischenspeicher`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
-        val store = FakeStore()
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
+        val store = FakeWebIndexStore()
         val searcher = searcher(fetcher, store)
 
         searcher.search(source, "Aprikosen")
         searcher.search(source, "Risotto")
 
-        assertEquals(1, fetcher.calls, "Beim zweiten Suchen darf nichts nachgeladen werden")
+        assertEquals(1, fetcher.calls.size, "Beim zweiten Suchen darf nichts nachgeladen werden")
         assertEquals(1, store.writes)
     }
 
     @Test
     fun `folgt einem Sitemap-Index zu den Unterverzeichnissen`() = runTest {
-        val fetcher = FakeFetcher(
+        val fetcher = FakePageFetcher(
             mapOf(
                 sitemapUrl to SITEMAP_INDEX,
                 "https://www.swissmilk.ch/de/sitemap-1.xml" to SITEMAP,
@@ -132,23 +106,23 @@ class WebRecipeSearcherTest {
 
     @Test
     fun `findet auch mit Umlauten und abweichender Schreibweise`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
 
         assertEquals(1, searcher(fetcher).search(source, "kuerbis").size)
     }
 
     @Test
     fun `liefert bei leerer Suche nichts`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
 
         assertTrue(searcher(fetcher).search(source, "  ").isEmpty())
-        assertEquals(0, fetcher.calls, "Ohne Suchbegriff wird gar nichts geladen")
+        assertEquals(0, fetcher.calls.size, "Ohne Suchbegriff wird gar nichts geladen")
     }
 
     @Test
     fun `bleibt still wenn eine Quelle nicht erreichbar ist`() = runTest {
         val fetcher = object : PageFetcher {
-            override suspend fun fetch(url: String, source: RecipeSource?): String =
+            override suspend fun fetch(url: String, source: RecipeSource?, byHand: Boolean): WebPage =
                 throw WebFetchException(WebFetchError.NoConnection, "offline")
         }
 
@@ -157,7 +131,7 @@ class WebRecipeSearcherTest {
 
     @Test
     fun `nutzt das fertige Verzeichnis und laesst die Sitemaps in Ruhe`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
         val prebuilt = FakePrebuiltIndex(
             listOf(
                 SitemapEntry("https://www.swissmilk.ch/de/rezepte-kochideen/rezepte/x/", "Kuerbis Risotto"),
@@ -167,18 +141,103 @@ class WebRecipeSearcherTest {
         val results = searcher(fetcher, prebuilt = prebuilt).search(source, "Risotto")
 
         assertEquals(listOf("Kuerbis Risotto"), results.map { it.title })
-        assertEquals(0, fetcher.calls, "Mit fertigem Verzeichnis wird keine Sitemap geladen")
+        assertEquals(0, fetcher.calls.size, "Mit fertigem Verzeichnis wird keine Sitemap geladen")
     }
 
     @Test
     fun `faellt auf die Sitemaps zurueck, wenn das fertige Verzeichnis fehlt`() = runTest {
-        val fetcher = FakeFetcher(mapOf(sitemapUrl to SITEMAP))
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
         val prebuilt = FakePrebuiltIndex(entries = null)
 
         val results = searcher(fetcher, prebuilt = prebuilt).search(source, "Aprikosen")
 
-        assertEquals(1, prebuilt.abgefragt, "Der schnelle Weg wird zuerst versucht")
-        assertEquals(1, fetcher.calls, "Danach die Sitemap")
+        assertEquals(1, prebuilt.calls, "Der schnelle Weg wird zuerst versucht")
+        assertEquals(1, fetcher.calls.size, "Danach die Sitemap")
         assertTrue(results.isNotEmpty())
+    }
+
+    @Test
+    fun `wer weitertippt, laedt das Verzeichnis nicht noch einmal`() = runTest {
+        val prebuilt = FakePrebuiltIndex(listOf(SitemapEntry("https://a.ch/1", "Kuerbis Risotto"))).apply {
+            latencyMs = { 3_000 }
+        }
+        val store = FakeWebIndexStore()
+        val searcher = searcher(FakePageFetcher(), store, prebuilt)
+
+        // Das Aufwaermen laeuft, und jede Tipp-Pause bricht die vorige Suche ab.
+        launch { searcher.index(source) }
+        listOf("ri", "riso", "risott").forEach { anfang ->
+            val suche = launch { searcher.search(source, anfang) }
+            delay(300)
+            suche.cancel()
+        }
+
+        assertEquals(listOf("Kuerbis Risotto"), searcher.search(source, "risotto").map { it.title })
+        assertEquals(1, prebuilt.calls)
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun `ein fast geladenes Verzeichnis wird fertig, auch wenn niemand mehr darauf wartet`() = runTest {
+        val prebuilt = FakePrebuiltIndex(listOf(SitemapEntry("https://a.ch/1", "Roesti"))).apply {
+            latencyMs = { 3_000 }
+        }
+        val store = FakeWebIndexStore()
+        val searcher = searcher(FakePageFetcher(), store, prebuilt)
+
+        val suche = launch { searcher.index(source) }
+        delay(2_900)
+        suche.cancel()
+        advanceUntilIdle()
+
+        assertEquals(1, store.writes, "Sonst waeren die Megabytes umsonst geladen")
+    }
+
+    @Test
+    fun `ein altes Verzeichnis ist besser, als die Sitemaps der Quelle durchzugehen`() = runTest {
+        val fetcher = FakePageFetcher(mapOf(sitemapUrl to SITEMAP))
+        val store = FakeWebIndexStore().apply { expired = listOf(SitemapEntry("https://a.ch/1", "Roesti")) }
+
+        val entries = searcher(fetcher, store).index(source)
+
+        assertEquals(listOf("Roesti"), entries.map { it.title })
+        assertEquals(emptyList<String>(), fetcher.calls)
+    }
+
+    @Test
+    fun `ganze Woerter passen besser als Wortanfaenge, und die besser als Zufallstreffer`() = runTest {
+        val titel = listOf("Preiselbeeren", "Reissalat", "Gemuese Mit Reis")
+
+        val treffer = searcher(
+            FakePageFetcher(),
+        ).match(source, TitleIndex(titel.map { SitemapEntry("https://a.ch/$it", it) }), "Reis")
+
+        assertEquals(titel.reversed(), treffer.map { it.title })
+        assertTrue(treffer.zipWithNext().all { (besser, schlechter) -> besser.relevance > schlechter.relevance })
+    }
+
+    @Test
+    fun `die zweite Suche liest das Verzeichnis nicht noch einmal`() = runTest {
+        val store = FakeWebIndexStore()
+        val searcher = searcher(FakePageFetcher(mapOf(sitemapUrl to SITEMAP)), store)
+
+        searcher.titles(source)
+        val gelesen = store.reads
+        val results = searcher.search(source, "Aprikosen")
+        searcher.search(source, "Risotto")
+
+        assertEquals(2, results.size)
+        assertEquals(gelesen, store.reads)
+    }
+
+    @Test
+    fun `war nichts zu holen, versucht es die naechste Suche wieder`() = runTest {
+        val antworten = mutableMapOf<String, String>()
+        val searcher = searcher(FakePageFetcher(antworten))
+
+        assertTrue(searcher.search(source, "Aprikosen").isEmpty())
+        antworten[sitemapUrl] = SITEMAP
+
+        assertEquals(2, searcher.search(source, "Aprikosen").size)
     }
 }

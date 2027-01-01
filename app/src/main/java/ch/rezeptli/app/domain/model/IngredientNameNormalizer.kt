@@ -9,30 +9,47 @@ package ch.rezeptli.app.domain.model
  * Die Normalisierung glaettet die typischen Schreibvarianten im deutschsprachigen
  * Raum: Gross-/Kleinschreibung, Umlaute ("Rüebli" / "Rueebli") und das in der Schweiz
  * unuebliche "ß" ("Grieß" / "Griess").
+ *
+ * Jeder Titel des Verzeichnisses, jede Zutat und jede Zubereitung laeuft hier durch - beim
+ * Suchen sind das hunderttausend Titel auf einmal. Darum geht es in einem einzigen Durchgang,
+ * Zeichen fuer Zeichen, statt mit einem Dutzend Ersetzungen und zwei regulaeren Ausdruecken.
  */
 object IngredientNameNormalizer {
-    private val NON_ALPHANUMERIC = Regex("[^a-z0-9 ]")
-    private val WHITESPACE = Regex("\\s+")
+    /** Uebrig bleiben Kleinbuchstaben und Ziffern; alles andere trennt Woerter - mit genau einem Leerzeichen. */
+    fun normalize(name: String): String {
+        // Die Kleinschreibung bleibt der Bibliothek ueberlassen: Sie kennt die Sonderfaelle.
+        val text = name.lowercase()
+        val result = StringBuilder(text.length + ROOM_FOR_UMLAUTS)
+        var gap = false
+        for (char in text) {
+            val isPlain = char in 'a'..'z' || char in '0'..'9'
+            val spelledOut = if (isPlain) null else spelledOut(char)
+            if (!isPlain && spelledOut == null) {
+                gap = true
+                continue
+            }
+            if (gap && result.isNotEmpty()) result.append(' ')
+            gap = false
+            if (spelledOut == null) result.append(char) else result.append(spelledOut)
+        }
+        return result.toString()
+    }
 
-    fun normalize(name: String): String =
-        name
-            .lowercase()
-            .replace("ä", "ae")
-            .replace("ö", "oe")
-            .replace("ü", "ue")
-            .replace("ß", "ss")
-            .replace("é", "e")
-            .replace("è", "e")
-            .replace("ê", "e")
-            .replace("à", "a")
-            .replace("â", "a")
-            .replace("î", "i")
-            .replace("ô", "o")
-            .replace("û", "u")
-            .replace("-", " ")
-            .replace(NON_ALPHANUMERIC, " ")
-            .replace(WHITESPACE, " ")
-            .trim()
+    /** Umlaute, das Eszett und die Akzente aus "Crème fraîche" - ausgeschrieben, wie man sie tippt. */
+    private fun spelledOut(char: Char): String? = when (char) {
+        'ä' -> "ae"
+        'ö' -> "oe"
+        'ü' -> "ue"
+        'ß' -> "ss"
+        'é', 'è', 'ê' -> "e"
+        'à', 'â' -> "a"
+        'î' -> "i"
+        'ô' -> "o"
+        'û' -> "u"
+        else -> null
+    }
+
+    private const val ROOM_FOR_UMLAUTS = 8
 }
 
 /**

@@ -69,12 +69,20 @@ Kochvorgang: Wer den Kochmodus schliesst, während die Zeit läuft, wird gefragt
 des Kochmodus bleibt er beim Blättern sichtbar – als Streifen über den Knöpfen, der zum
 Schritt zurückführt und das Klingeln abstellen lässt.
 
+Wer die App aus der Übersicht der letzten Apps wischt, lässt sich nicht mehr fragen. Dann läuft
+der Timer weiter: Seine Mitteilung zählt die Restzeit herunter, klingelt am Ende und lässt ihn
+stoppen – zu sehen ist er also noch. In der ersten Fassung endete er dabei ohne ein Wort. Sind
+Mitteilungen nicht erlaubt, fehlt dieser Knopf; dann endet der Timer mit der App, statt fünf
+Minuten lang zu klingeln, ohne dass ihn jemand abstellen kann.
+
 ## Folgen
 
 - Neue Berechtigungen im Manifest: Mitteilungen, Vibration, Wachhalten, Dienst im
   Vordergrund. Benutzt werden sie nur, solange ein Timer läuft. Um die Mitteilungen bittet
   die App beim Start des ersten Timers; lehnt die Person ab, klingelt der Timer trotzdem –
-  nur zeigt Android dann keine Restzeit.
+  nur zeigt Android dann keine Restzeit. Sagt sie Ja, läuft der Timer da schon, und der Dienst
+  zeigt seine Mitteilung noch einmal: Was er vor der Antwort zeigen wollte, holt Android nicht
+  nach.
 - Für eine Veröffentlichung im Play Store verlangt die Art `specialUse` eine Begründung im
   Formular. Sie steht schon im Manifest.
 - Es gibt einen Timer aufs Mal. Ein zweiter ersetzt den ersten.

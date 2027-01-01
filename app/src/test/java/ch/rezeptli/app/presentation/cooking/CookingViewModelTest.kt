@@ -1,11 +1,13 @@
 package ch.rezeptli.app.presentation.cooking
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import app.cash.turbine.test
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.steps.RecipeStep
 import ch.rezeptli.app.domain.steps.StepIngredientMatcher
 import ch.rezeptli.app.domain.timer.CookingTimer
+import ch.rezeptli.app.domain.timer.MonotonicClock
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.ObserveRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanMemory
@@ -50,15 +52,21 @@ class CookingViewModelTest {
 
     private val recipes = FakeRecipeRepository(listOf(risotto))
     private lateinit var timer: CookingTimer
+    private var mitteilungNeu = 0
 
-    private fun TestScope.createViewModel(): CookingViewModel {
-        timer = CookingTimer(backgroundScope) { testScheduler.currentTime }
+    private fun TestScope.createViewModel(
+        savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id)),
+    ): CookingViewModel {
+        val uhr = MonotonicClock { testScheduler.currentTime }
+        timer = CookingTimer(backgroundScope, uhr)
         return CookingViewModel(
-            savedStateHandle = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id)),
+            savedStateHandle = savedStateHandle,
             observeRecipe = ObserveRecipeUseCase(recipes),
             markCooked = MarkRecipeCookedUseCase(recipes, FakePlanRepository(), FakePlanMemory()),
             ingredientMatcher = StepIngredientMatcher(),
             cookingTimer = timer,
+            timerNotice = { mitteilungNeu += 1 },
+            clock = uhr,
         ).also { runCurrent() }
     }
 
@@ -223,7 +231,7 @@ class CookingViewModelTest {
         val viewModel = createViewModel()
         viewModel.onNextStep()
         viewModel.onStartTimer()
-        runCurrent()
+        warte(60_000)
 
         viewModel.events.test {
             viewModel.onFinish()
@@ -265,6 +273,82 @@ class CookingViewModelTest {
             assertEquals(CookingEvent.Finished, awaitItem())
         }
         // Mit dem Kochmodus endet auch das Klingeln.
+        assertNull(timer.state.value)
+    }
+
+    @Test
+    fun `raeumt Android die App im Hintergrund weg, geht es beim selben Schritt weiter`() = runTest {
+        // Ueberleben tut nur, was im SavedStateHandle steht.
+        val ueberlebt = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id))
+        val vorher = createViewModel(ueberlebt)
+        vorher.onNextStep()
+        vorher.onNextStep()
+        vorher.onNextStep()
+        vorher.onPreviousStep()
+
+        assertEquals(2, createViewModel(ueberlebt).state.stepIndex)
+    }
+
+    @Test
+    fun `wer schnell weitertippt, hat das Rezept nicht gekocht`() = runTest {
+        val viewModel = createViewModel()
+
+        viewModel.events.test {
+            // "Fertig gekocht" steht, wo eben noch "Weiter" stand - der vierte Tipp trifft es.
+            repeat(3) {
+                viewModel.onNextStep()
+                warte(200)
+            }
+            assertTrue(viewModel.state.isLastStep)
+            viewModel.onFinish()
+            runCurrent()
+            expectNoEvents()
+            assertTrue(recipes.cookedIds.isEmpty())
+
+            // Wer den letzten Schritt gelesen hat, kommt wie gewohnt hinaus.
+            warte(1_000)
+            viewModel.onFinish()
+            runCurrent()
+            assertEquals(CookingEvent.Finished, awaitItem())
+        }
+        assertEquals(listOf(risotto.id), recipes.cookedIds)
+    }
+
+    @Test
+    fun `werden Mitteilungen erst erlaubt, wenn der Timer laeuft, kommt seine noch einmal`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onNextStep()
+        viewModel.onStartTimer()
+        assertEquals(0, mitteilungNeu)
+
+        viewModel.onNotificationsAllowed()
+
+        assertEquals(1, mitteilungNeu)
+    }
+
+    /** Raeumt das ViewModel weg, wie es geschieht, wenn jemand die App aus der Uebersicht wischt. */
+    private fun TestScope.wischeWeg(viewModel: CookingViewModel) {
+        ViewModelStore().apply { put("kochen", viewModel) }.clear()
+        runCurrent()
+    }
+
+    @Test
+    fun `wird die App weggewischt, laeuft der Timer weiter - ein abgelaufener verstummt`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onNextStep()
+        viewModel.onStartTimer()
+        warte(60_000)
+
+        wischeWeg(viewModel)
+        assertEquals(19 * 60, timer.state.value?.remainingSeconds)
+
+        val zweites = createViewModel()
+        zweites.onNextStep()
+        zweites.onStartTimer()
+        warte(20 * 60_000)
+        assertTrue(zweites.state.timer!!.isRinging)
+
+        wischeWeg(zweites)
         assertNull(timer.state.value)
     }
 

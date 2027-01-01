@@ -66,6 +66,9 @@ class CuratedDeckBuilder @Inject constructor() {
      * [random] ist einsetzbar, damit sich die Ziehung testen laesst - ohne das waere
      * "zufaellig" nicht pruefbar. [cuisinesOf] nennt die Kuechen, die sich einem Eintrag
      * ansehen lassen; ohne das zaehlt nur der Sprachraum der Quelle.
+     *
+     * [passt] sagt, ob ein Eintrag ueberhaupt gezeigt werden darf. Gefragt wird das nur bei
+     * denen, die an der Reihe sind - siehe [Vorrat].
      */
     fun build(
         entriesBySource: Map<String, List<DeckEntry>>,
@@ -74,6 +77,7 @@ class CuratedDeckBuilder @Inject constructor() {
         size: Int = DEFAULT_SIZE,
         exclude: Set<String> = emptySet(),
         random: Random = Random.Default,
+        passt: (DeckEntry) -> Boolean = { true },
         cuisinesOf: (DeckEntry) -> Set<Cuisine> = { emptySet() },
     ): List<DeckEntry> {
         if (size <= 0) return emptyList()
@@ -82,18 +86,18 @@ class CuratedDeckBuilder @Inject constructor() {
         val wantedForeign = profile.cuisines.mapNotNullTo(mutableSetOf()) { it.region } - setOfNotNull(ownRegion)
 
         val verfuegbar = entriesBySource
-            .mapValues { (_, eintraege) -> eintraege.filterNot { it.url in exclude } }
-            .filterValues { it.isNotEmpty() }
+            .map { (quelle, eintraege) -> Vorrat(quelle, eintraege, random) { it.url !in exclude && passt(it) } }
+            .filter { it.hatPassendes() }
         if (verfuegbar.isEmpty()) return emptyList()
 
-        val (nah, fern) = verfuegbar.entries.partition { (quelle, _) ->
-            val region = origins[quelle]?.region
+        val (nah, fern) = verfuegbar.partition { vorrat ->
+            val region = origins[vorrat.quelle]?.region
             region == null || ownRegion == null || region == ownRegion
         }
 
         // Wurde im Onboarding eine fremde Kueche angegeben, kommt die Beimischung genau
         // aus deren Sprachraum - sonst waere die Angabe folgenlos.
-        val gewuenscht = fern.filter { origins[it.key]?.region in wantedForeign }
+        val gewuenscht = fern.filter { origins[it.quelle]?.region in wantedForeign }
         val beimischung = gewuenscht.ifEmpty { fern }
 
         // Fremdsprachige Quellen sind normalerweise nur eine Prise. Wer eine solche
@@ -110,19 +114,21 @@ class CuratedDeckBuilder @Inject constructor() {
 
         // Quellen aus dem Sprachraum einer gewuenschten Kueche zaehlen ganz als "gemocht":
         // Auf einer italienischen Seite ist jedes Rezept italienisch, auch ohne "Pasta" im Titel.
-        val gemochteQuellen = gewuenscht.mapTo(mutableSetOf()) { it.key }
+        val gemochteQuellen = gewuenscht.mapTo(mutableSetOf()) { it.quelle }
         val vorliebe = Vorliebe(profile.cuisines, gemochteQuellen, cuisinesOf)
 
-        val gezogen = ziehe(nah, ausNah, random, vorliebe) + ziehe(beimischung, ausFern, random, vorliebe)
+        val gezogen = ziehe(nah, ausNah, vorliebe) + ziehe(beimischung, ausFern, vorliebe)
 
         // Fehlt etwas, weil eine Gruppe zu klein war, mit dem Rest auffuellen.
         val fehlend = size - gezogen.size
         val nachschub = if (fehlend > 0) {
-            verfuegbar.values
-                .flatten()
-                .filterNot { eintrag -> gezogen.any { it.url == eintrag.url } }
+            verfuegbar
+                .flatMap { it.rest() }
                 .shuffled(random)
+                .asSequence()
+                .filter { it.url !in exclude && passt(it) }
                 .take(fehlend)
+                .toList()
         } else {
             emptyList()
         }
@@ -137,6 +143,63 @@ class CuratedDeckBuilder @Inject constructor() {
         val kuechenVon: (DeckEntry) -> Set<Cuisine>,
     ) {
         val aktiv: Boolean get() = kuechen.isNotEmpty()
+
+        fun topfFuer(quelle: String, eintrag: DeckEntry): Int {
+            if (!aktiv || quelle in gemochteQuellen) return GEMOCHT
+            val kuechen = kuechenVon(eintrag)
+            return when {
+                kuechen.any { it in this.kuechen } -> GEMOCHT
+                kuechen.isNotEmpty() -> ANDERS
+                else -> NEUTRAL
+            }
+        }
+    }
+
+    /**
+     * Die Eintraege einer Quelle, gemischt - und erst angesehen, wenn sie an der Reihe sind.
+     *
+     * Was eine Karte ist und ob sie passt, liest die App aus dem Titel. Das fuer die paar
+     * tausend Karten des Verzeichnisses zu tun, um dreissig davon zu ziehen, war der groesste
+     * Teil der Wartezeit vor der ersten Karte. Darum wird zuerst gemischt und dann der Reihe
+     * nach gelesen, bis genug beisammen ist. An der Ziehung aendert das nichts: Der Zufall
+     * steckt in der Reihenfolge, nicht im Aussortieren.
+     */
+    private class Vorrat(
+        val quelle: String,
+        eintraege: List<DeckEntry>,
+        random: Random,
+        private val passt: (DeckEntry) -> Boolean,
+    ) {
+        private val gemischt = eintraege.shuffled(random)
+        private var gelesen = 0
+
+        /** Was beim Suchen nach einem anderen Topf schon in der Hand war, aber noch nicht geprueft ist. */
+        private val beiseite = List(TOEPFE) { ArrayDeque<DeckEntry>() }
+
+        /** Gibt es hier ueberhaupt etwas, das gezeigt werden darf? Gelesen wird nur bis zum ersten. */
+        fun hatPassendes(): Boolean = gemischt.any(passt)
+
+        /** Die naechste passende Karte aus [topf] - oder `null`, wenn es keine mehr gibt. */
+        fun ziehe(topf: Int, vorliebe: Vorliebe): DeckEntry? {
+            while (true) {
+                val eintrag = beiseite[topf].removeFirstOrNull() ?: liesBis(topf, vorliebe) ?: return null
+                if (passt(eintrag)) return eintrag
+            }
+        }
+
+        private fun liesBis(topf: Int, vorliebe: Vorliebe): DeckEntry? {
+            while (gelesen < gemischt.size) {
+                val eintrag = gemischt[gelesen]
+                gelesen += 1
+                val gefunden = vorliebe.topfFuer(quelle, eintrag)
+                if (gefunden == topf) return eintrag
+                beiseite[gefunden].addLast(eintrag)
+            }
+            return null
+        }
+
+        /** Alles, was noch nicht gezogen oder aussortiert ist. */
+        fun rest(): List<DeckEntry> = beiseite.flatten() + gemischt.drop(gelesen)
     }
 
     /**
@@ -146,44 +209,18 @@ class CuratedDeckBuilder @Inject constructor() {
      * klar anders, ohne Zuordnung. Reicht ein Topf nicht, fuellen die anderen auf - eine
      * Vorliebe soll den Stapel faerben, nicht verkleinern.
      */
-    private fun ziehe(
-        gruppen: List<Map.Entry<String, List<DeckEntry>>>,
-        anzahl: Int,
-        random: Random,
-        vorliebe: Vorliebe,
-    ): List<DeckEntry> {
-        if (anzahl <= 0 || gruppen.isEmpty()) return emptyList()
-        if (!vorliebe.aktiv) return reihum(gruppen.map { it.value }, anzahl, random)
+    private fun ziehe(gruppe: List<Vorrat>, anzahl: Int, vorliebe: Vorliebe): List<DeckEntry> {
+        if (anzahl <= 0 || gruppe.isEmpty()) return emptyList()
+        // Ohne Vorliebe liegt alles im selben Topf.
+        if (!vorliebe.aktiv) return reihum(gruppe, GEMOCHT, anzahl, vorliebe)
 
-        val gemocht = mutableListOf<List<DeckEntry>>()
-        val anders = mutableListOf<List<DeckEntry>>()
-        val neutral = mutableListOf<List<DeckEntry>>()
-        gruppen.forEach { (quelle, eintraege) ->
-            val jeTopf = eintraege.groupBy { eintrag ->
-                val kuechen = vorliebe.kuechenVon(eintrag)
-                when {
-                    quelle in vorliebe.gemochteQuellen || kuechen.any { it in vorliebe.kuechen } -> GEMOCHT
-                    kuechen.isNotEmpty() -> ANDERS
-                    else -> NEUTRAL
-                }
-            }
-            jeTopf[GEMOCHT]?.let { gemocht += it }
-            jeTopf[ANDERS]?.let { anders += it }
-            jeTopf[NEUTRAL]?.let { neutral += it }
-        }
-
-        val ausGemocht = reihum(gemocht, (anzahl * LIKED_SHARE).roundToInt(), random)
-        val ausAnderen = reihum(anders, (anzahl * OTHER_SHARE).toInt(), random)
-        val ausNeutral = reihum(neutral, anzahl - ausGemocht.size - ausAnderen.size, random)
+        val ausGemocht = reihum(gruppe, GEMOCHT, (anzahl * LIKED_SHARE).roundToInt(), vorliebe)
+        val ausAnderen = reihum(gruppe, ANDERS, (anzahl * OTHER_SHARE).toInt(), vorliebe)
+        val ausNeutral = reihum(gruppe, NEUTRAL, anzahl - ausGemocht.size - ausAnderen.size, vorliebe)
         val gezogen = ausGemocht + ausAnderen + ausNeutral
 
-        val fehlend = anzahl - gezogen.size
-        if (fehlend <= 0) return gezogen
-
         // Ein Topf war zu klein: erst mehr Gemochtes, dann Neutrales, zuletzt anderes.
-        val schon = gezogen.mapTo(mutableSetOf()) { it.url }
-        val rest = (gemocht + neutral + anders).map { topf -> topf.filterNot { it.url in schon } }
-        return gezogen + nacheinander(rest, fehlend, random)
+        return gezogen + nacheinander(gruppe, anzahl - gezogen.size, vorliebe)
     }
 
     /**
@@ -193,26 +230,31 @@ class CuratedDeckBuilder @Inject constructor() {
      * 17'000 Rezepte, Bettys Kuechenschaetze 16 - bei reiner Gleichverteilung ueber alle
      * Eintraege kaeme die kleine Quelle praktisch nie vor.
      */
-    private fun reihum(quellen: List<List<DeckEntry>>, anzahl: Int, random: Random): List<DeckEntry> {
-        if (anzahl <= 0 || quellen.isEmpty()) return emptyList()
-
-        val vorraete = quellen
-            .map { eintraege -> eintraege.shuffled(random).toMutableList() }
-            .toMutableList()
-
+    private fun reihum(quellen: List<Vorrat>, topf: Int, anzahl: Int, vorliebe: Vorliebe): List<DeckEntry> {
         val ergebnis = mutableListOf<DeckEntry>()
-        var index = 0
-        while (ergebnis.size < anzahl && vorraete.any { it.isNotEmpty() }) {
-            val vorrat = vorraete[index % vorraete.size]
-            if (vorrat.isNotEmpty()) ergebnis += vorrat.removeAt(vorrat.lastIndex)
-            index += 1
+        var offen = quellen
+        while (ergebnis.size < anzahl && offen.isNotEmpty()) {
+            // Wer nichts mehr hergibt, wird in der naechsten Runde nicht mehr gefragt.
+            offen = offen.filter { vorrat ->
+                if (ergebnis.size >= anzahl) return@filter true
+                val eintrag = vorrat.ziehe(topf, vorliebe)
+                if (eintrag != null) ergebnis += eintrag
+                eintrag != null
+            }
         }
         return ergebnis
     }
 
     /** Leert die Toepfe der Reihe nach - fuer das Auffuellen, wo die Reihenfolge der Toepfe zaehlt. */
-    private fun nacheinander(toepfe: List<List<DeckEntry>>, anzahl: Int, random: Random): List<DeckEntry> =
-        toepfe.flatMap { it.shuffled(random) }.take(anzahl)
+    private fun nacheinander(quellen: List<Vorrat>, anzahl: Int, vorliebe: Vorliebe): List<DeckEntry> {
+        val ergebnis = mutableListOf<DeckEntry>()
+        for (topf in listOf(GEMOCHT, NEUTRAL, ANDERS)) {
+            for (vorrat in quellen) {
+                while (ergebnis.size < anzahl) ergebnis += vorrat.ziehe(topf, vorliebe) ?: break
+            }
+        }
+        return ergebnis
+    }
 
     companion object {
         /** So viele Karten, dass man eine Weile wischen kann, ohne endlos zu laden. */
@@ -237,6 +279,7 @@ class CuratedDeckBuilder @Inject constructor() {
         private const val GEMOCHT = 0
         private const val ANDERS = 1
         private const val NEUTRAL = 2
+        private const val TOEPFE = 3
 
         /**
          * Wie gross ein Stapel fuer ein gegebenes Ziel sein sollte.

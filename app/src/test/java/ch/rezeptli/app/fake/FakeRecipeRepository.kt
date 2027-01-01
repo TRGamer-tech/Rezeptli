@@ -78,6 +78,10 @@ class FakeRecipeRepository(
             .filter { it.matches(filter) }
             .map { it.id }
 
+    /** Die Datenbank fuehrt den Zeitpunkt der Aenderung mit; hier verraet der Inhalt selbst, ob er sich geaendert hat. */
+    override suspend fun changeStamps(): Map<Long, Long> =
+        recipes.value.collection().associate { it.id to it.hashCode().toLong() }
+
     private fun Recipe.matches(filter: RecipeFilter): Boolean {
         val matchesQuery = filter.query.isBlank() || title.contains(filter.query, ignoreCase = true)
         val matchesTags = filter.tags.isEmpty() || tags.containsAll(filter.tags)
@@ -88,7 +92,11 @@ class FakeRecipeRepository(
         return matchesQuery && matchesTags && matchesTime && matchesCooked
     }
 
+    /** Gesetzt verhaelt sich das Speichern wie auf einem Telefon ohne freien Platz. */
+    var saveError: Exception? = null
+
     override suspend fun saveRecipe(recipe: Recipe): Long {
+        saveError?.let { throw it }
         val id = if (recipe.id == 0L) nextId++ else recipe.id
         val stored = recipe.copy(id = id)
         savedRecipes.add(stored)

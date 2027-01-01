@@ -15,6 +15,18 @@ internal class Phrase(text: String) {
 
     val pairs: List<String> = words.zipWithNext { first, second -> first + second }
 
+    private var askedLexicon: Lexicon? = null
+    private var hits = 0L
+
+    /** Welche Listen von [lexicon] hier anschlagen. Gefragt wird oft, nachgeschlagen nur einmal. */
+    fun hitsIn(lexicon: Lexicon): Long {
+        if (askedLexicon !== lexicon) {
+            hits = lexicon.hitsIn(this)
+            askedLexicon = lexicon
+        }
+        return hits
+    }
+
     private companion object {
         const val MIN_LENGTH = 2
     }
@@ -37,68 +49,131 @@ internal class Phrase(text: String) {
  * Geschrieben werden die Stichwoerter, wie man sie liest - mit Umlauten; verglichen wird in
  * der geglaetteten Form der Zutatennamen.
  */
-internal class WordSet(include: String, except: String = "") {
-    private val wanted = patternsOf(include)
-    private val unwanted = patternsOf(except)
-
+internal class WordSet(
+    private val lexicon: Lexicon,
+    /** Das Bit der Liste im [Lexicon] - oder mehrere, wenn sie mehrere Listen zusammenfasst. */
+    private val bits: Long,
+) {
     /** Trifft die Liste dieses eine Wort? */
-    fun matches(word: String): Boolean = wanted.any { it.matches(word) } && unwanted.none { it.matches(word) }
+    fun matches(word: String): Boolean = isAmong(lexicon.hitsAt(word))
 
     /** Kommt eines der Stichwoerter in [phrase] vor? */
-    fun isIn(phrase: Phrase): Boolean = hitIn(phrase) != null
+    fun isIn(phrase: Phrase): Boolean = isAmong(phrase.hitsIn(lexicon))
+
+    /** Ist die Liste unter denen, die das [Lexicon] als Treffer gemeldet hat? */
+    fun isAmong(hits: Long): Boolean = hits and bits != 0L
+
+    /** Beide Listen in einer - jede mit ihren eigenen Ausnahmen. */
+    operator fun plus(other: WordSet): WordSet = WordSet(lexicon, bits or other.bits)
+}
+
+/** Verschiedene Woerter und was die Listen zu ihnen sagen - einmal nachgeschlagen, oft gefragt. */
+internal class WordHits(lexicon: Lexicon, words: Set<String>) {
+    private val hits: LongArray = LongArray(words.size).also { found ->
+        words.forEachIndexed { index, word -> found[index] = lexicon.hitsAt(word) }
+    }
+
+    /** Wie viele der Woerter trifft [list]? */
+    fun count(list: WordSet): Int = hits.count(list::isAmong)
+
+    fun any(list: WordSet): Boolean = hits.any(list::isAmong)
+}
+
+/**
+ * Alle Wortlisten der Einstufung, gemeinsam nachgeschlagen.
+ *
+ * Jede Zutat wird gegen ueber dreissig Listen gehalten. Statt sie fuer jede Liste neu zu lesen,
+ * wird sie einmal gelesen: Jedes Stichwort weiss, in welchen Listen es steht - je Liste ein Bit.
+ * Was ein Name bedeutet, ist danach eine einzige Zahl, und eine Liste zu fragen heisst, in ihr
+ * ein Bit anzusehen.
+ */
+internal class Lexicon {
+    /** Ein Stichwort und die Listen, in denen es steht - als Stichwort oder als Ausnahme. */
+    private class Entry(keyword: Keyword) : Keyword(keyword.text, keyword.mode) {
+        var wanted = 0L
+        var excepted = 0L
+    }
+
+    private val entries = mutableMapOf<Pair<String, Keyword.Mode>, Entry>()
+    private var lists = 0
+
+    /** Gebaut beim ersten Nachschlagen - dann muessen alle Listen da sein. */
+    private val table: KeywordTable<Entry> by lazy { KeywordTable(entries.values) }
+
+    /** Nimmt eine Liste auf; wie ihre Stichwoerter geschrieben werden, steht bei [WordSet]. */
+    fun wordSet(include: String, except: String = ""): WordSet {
+        check(lists < Long.SIZE_BITS) { "Je Liste ein Bit - mehr als ${Long.SIZE_BITS} haben nicht Platz." }
+        val bit = 1L shl lists
+        lists += 1
+        keywordsOf(include).forEach { it.wanted = it.wanted or bit }
+        keywordsOf(except).forEach { it.excepted = it.excepted or bit }
+        return WordSet(this, bit)
+    }
+
+    /** Nimmt eine Liste von Wortteilen auf, die irgendwo im Wort stehen duerfen. */
+    fun wordParts(vararg parts: String): WordSet = wordSet(parts.joinToString(","))
+
+    /** Die Listen, die dieses eine Wort treffen. */
+    fun hitsAt(word: String): Long {
+        var wanted = 0L
+        var excepted = 0L
+        table.forEachIn(word) {
+            wanted = wanted or it.wanted
+            excepted = excepted or it.excepted
+        }
+        return wanted and excepted.inv()
+    }
 
     /**
-     * Das Wort, an dem die Liste in [phrase] anschlaegt - oder `null`.
+     * Die Listen, die in [phrase] anschlagen - an einem Wort oder an einem Wortpaar.
      *
-     * Eine Ausnahme, die auf ein Wortpaar passt, nimmt beide Woerter aus: In "Oliven-Öl"
+     * Ein Wort, auf das eine Ausnahme passt, zaehlt nicht - auch nicht als Teil eines Paars.
+     * Und eine Ausnahme, die auf ein Wortpaar passt, nimmt beide Woerter aus: In "Oliven-Öl"
      * zaehlt "Oliven" nicht, und ein "Eierschwammerl-Gulasch" ist kein Gulasch.
      */
-    fun hitIn(phrase: Phrase): String? {
+    fun hitsIn(phrase: Phrase): Long {
         val words = phrase.words
-        // Ein Wort, auf das eine Ausnahme passt, zaehlt nicht - auch nicht als Teil eines Paars.
-        val excepted = BooleanArray(words.size) { index -> unwanted.any { it.matches(words[index]) } }
-        phrase.pairs.forEachIndexed { index, pair ->
-            if (unwanted.any { it.matches(pair) }) {
-                excepted[index] = true
-                excepted[index + 1] = true
+        val pairs = phrase.pairs
+        val wanted = LongArray(words.size)
+        val wantedPairs = LongArray(pairs.size)
+        val excepted = LongArray(words.size)
+        for (index in words.indices) {
+            table.forEachIn(words[index]) {
+                wanted[index] = wanted[index] or it.wanted
+                excepted[index] = excepted[index] or it.excepted
             }
         }
-        words.forEachIndexed { index, word ->
-            if (!excepted[index] && wanted.any { it.matches(word) }) return word
+        for (index in pairs.indices) {
+            table.forEachIn(pairs[index]) {
+                wantedPairs[index] = wantedPairs[index] or it.wanted
+                excepted[index] = excepted[index] or it.excepted
+                excepted[index + 1] = excepted[index + 1] or it.excepted
+            }
         }
-        phrase.pairs.forEachIndexed { index, pair ->
-            if (!excepted[index] && !excepted[index + 1] && wanted.any { it.matches(pair) }) return pair
+
+        var hits = 0L
+        for (index in words.indices) hits = hits or (wanted[index] and excepted[index].inv())
+        for (index in pairs.indices) {
+            hits = hits or (wantedPairs[index] and (excepted[index] or excepted[index + 1]).inv())
         }
-        return null
+        return hits
     }
 
-    private class Pattern(spec: String) {
-        private val mode: Mode = when {
-            spec.startsWith("=") -> Mode.WHOLE
-            spec.endsWith("*") -> Mode.START
-            spec.startsWith("*") -> Mode.END
-            else -> Mode.ANYWHERE
-        }
-        private val text: String = IngredientNameNormalizer.normalize(spec.trim('=', '*')).replace(" ", "")
+    private fun keywordsOf(list: String): List<Entry> = list
+        .split(',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .map(::keywordOf)
+        .filterNot { it.text.isEmpty() }
+        .map { keyword -> entries.getOrPut(keyword.text to keyword.mode) { Entry(keyword) } }
 
-        val isEmpty: Boolean get() = text.isEmpty()
-
-        fun matches(word: String): Boolean = when (mode) {
-            Mode.WHOLE -> word == text
-            Mode.START -> word.startsWith(text)
-            Mode.END -> word.endsWith(text)
-            Mode.ANYWHERE -> word.contains(text)
-        }
-    }
-
-    private enum class Mode { WHOLE, START, END, ANYWHERE }
-
-    private companion object {
-        fun patternsOf(list: String): List<Pattern> = list
-            .split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map(::Pattern)
-            .filterNot { it.isEmpty }
-    }
+    private fun keywordOf(spec: String) = Keyword(
+        text = IngredientNameNormalizer.normalize(spec.trim('=', '*')).replace(" ", ""),
+        mode = when {
+            spec.startsWith("=") -> Keyword.Mode.WHOLE
+            spec.endsWith("*") -> Keyword.Mode.START
+            spec.startsWith("*") -> Keyword.Mode.END
+            else -> Keyword.Mode.ANYWHERE
+        },
+    )
 }

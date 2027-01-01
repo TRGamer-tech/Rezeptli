@@ -32,6 +32,21 @@ object RecipeMatcher {
         return stored.filter { it.sourceUrl != null && UrlKey.of(it.sourceUrl) == key }.preferred()
     }
 
+    /**
+     * Wie [byUrl], fuer viele Adressen auf einmal: Die Sammlung wird einmal nach Adressen
+     * abgelegt, statt fuer jede von vorn durchgesehen. Fehlt eine Adresse im Ergebnis, gibt es
+     * das Rezept noch nicht.
+     */
+    fun byUrls(stored: List<StoredRecipe>, urls: Collection<String>): Map<String, Long> {
+        val byKey = stored.filter { it.sourceUrl != null }.groupBy { UrlKey.of(it.sourceUrl.orEmpty()) }
+        return buildMap {
+            urls.forEach { url ->
+                val key = UrlKey.of(url)
+                if (key.isNotEmpty()) byKey[key]?.preferred()?.let { put(url, it) }
+            }
+        }
+    }
+
     fun byTitle(stored: List<StoredRecipe>, title: String): Long? {
         val key = TitleKey.of(title)
         if (key.isEmpty()) return null

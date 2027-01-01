@@ -52,7 +52,7 @@ object RecipeTitles {
     }
 
     private fun shorten(title: String): String {
-        val woerter = title.split(Regex("\\s+"))
+        val woerter = title.split(SPACES)
         return if (woerter.size <= MAX_WORDS) title else woerter.take(MAX_WORDS).joinToString(" ") + " …"
     }
 
@@ -65,6 +65,7 @@ object RecipeTitles {
         )
     }.getOrDefault(segment)
 
+    private val SPACES = Regex("\\s+")
     private val PAGE_SUFFIX = Regex("\\.(html?|aspx|php)$", RegexOption.IGNORE_CASE)
     private val TRAILING_ID = Regex("-\\d+$")
     private val TRAILING_NOISE = Regex("-(rezept|recipe|recette|ricetta|fid)$", RegexOption.IGNORE_CASE)

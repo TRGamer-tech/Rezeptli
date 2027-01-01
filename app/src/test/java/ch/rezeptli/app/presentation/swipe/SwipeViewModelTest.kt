@@ -64,7 +64,12 @@ class SwipeViewModelTest {
     private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) = SwipeViewModel(
         savedStateHandle = savedStateHandle,
         startSwipeSession = StartSwipeSessionUseCase(
-            SelectSwipeRecipesUseCase(recipeRepository, profileRepository, RecipeClassifier()),
+            SelectSwipeRecipesUseCase(
+                recipeRepository,
+                profileRepository,
+                RecipeClassifier(),
+                mainDispatcher.testDispatcher,
+            ),
             sessionRepository,
         ),
         recordSwipe = RecordSwipeUseCase(sessionRepository),

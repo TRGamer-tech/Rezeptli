@@ -46,7 +46,12 @@ class SwipeSetupViewModelTest {
 
     private fun viewModel(vorlieben: FakeUserProfileRepository) = SwipeSetupViewModel(
         observeTags = ObserveTagsUseCase(sammlung),
-        selectRecipes = SelectSwipeRecipesUseCase(sammlung, vorlieben, RecipeClassifier()),
+        selectRecipes = SelectSwipeRecipesUseCase(
+            sammlung,
+            vorlieben,
+            RecipeClassifier(),
+            mainDispatcher.testDispatcher,
+        ),
     )
 
     @Test

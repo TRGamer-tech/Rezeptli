@@ -41,6 +41,10 @@ MAX_TIEFE = 2
 # Ein Server darf sich verschlucken: So lange wird vor dem zweiten und dritten Versuch gewartet.
 PAUSEN_VOR_NEUEM_VERSUCH = (10, 30)
 
+# Verlangt eine Quelle mehr Abstand als das, wird sie nicht geholt - zwoelf Verzeichnisse mit je
+# einer Stunde Pause dauerten laenger, als der Auftrag laufen darf.
+HOECHSTENS_ABSTAND = 60
+
 # Der Index, der gerade veroeffentlicht ist. Faellt eine Quelle aus, kommt ihre Datei von dort.
 VEROEFFENTLICHT = os.environ.get("INDEX_VORHER", "https://rezeptli.schmidtbit.ch/index").rstrip("/")
 
@@ -126,6 +130,97 @@ def laden(url: str, timeout: int = 60, pausen: tuple[int, ...] = PAUSEN_VOR_NEUE
     raise AssertionError("unerreichbar")
 
 
+class Untersagt(Exception):
+    """Die robots.txt einer Quelle will diesen Abruf nicht."""
+
+
+class Regeln:
+    """Die robots.txt eines Hosts, gelesen wie in der App (RobotsRules.kt).
+
+    Es gilt die Gruppe mit dem eigenen Namen, sonst die fuer "*". Von mehreren passenden Regeln
+    gewinnt die laengste, bei Gleichstand die Erlaubnis; "*" und "$" sind Platzhalter. Der Leser
+    aus der Standardbibliothek kann beides nicht: Er nimmt die erste Regel, die passt, und haelt
+    "*" fuer ein Zeichen wie jedes andere.
+    """
+
+    NAMEN = ("rezeptli-index", "rezeptli", "*")
+
+    def __init__(self, text: str = "") -> None:
+        gruppen: dict[str, list[tuple[str, bool]]] = {}
+        abstaende: dict[str, float] = {}
+        namen: list[str] = []
+        nennt_namen = False
+
+        for zeile in text.lstrip("\ufeff").splitlines():
+            feld, trenner, wert = zeile.split("#", 1)[0].partition(":")
+            if not trenner:
+                continue
+            feld, wert = feld.strip().lower(), wert.strip()
+            if feld == "user-agent":
+                namen = namen if nennt_namen else []
+                namen.append(wert.lower())
+                gruppen.setdefault(wert.lower(), [])
+            elif feld in ("allow", "disallow") and wert:
+                for name in namen:
+                    gruppen[name].append((wert, feld == "allow"))
+            elif feld == "crawl-delay":
+                try:
+                    abstaende.update(dict.fromkeys(namen, float(wert.replace(",", "."))))
+                except ValueError:
+                    pass
+            nennt_namen = feld == "user-agent"
+
+        name = next((n for n in self.NAMEN if n in gruppen), "*")
+        self._regeln = [(len(regel), erlaubt, self._muster(regel)) for regel, erlaubt in gruppen.get(name, [])]
+        self.abstand = abstaende.get(name, abstaende.get("*", 0.0))
+
+    @staticmethod
+    def _muster(regel: str) -> re.Pattern:
+        kern = regel.removesuffix("$")
+        return re.compile(".*".join(map(re.escape, kern.split("*"))) + ("$" if kern != regel else ""), re.S)
+
+    def erlaubt(self, url: str) -> bool:
+        teile = urllib.parse.urlsplit(url)
+        pfad = (teile.path or "/") + (f"?{teile.query}" if teile.query else "")
+        passend = [(laenge, erlaubt) for laenge, erlaubt, muster in self._regeln if muster.match(pfad)]
+        return max(passend)[1] if passend else True
+
+
+class Erlaubnis:
+    """Fragt jeden Host einmal je Lauf nach seiner robots.txt, bevor etwas von ihm geholt wird."""
+
+    def __init__(self) -> None:
+        self._je_host: dict[str, Regeln | Exception] = {}
+
+    def fuer(self, url: str) -> Regeln:
+        """Die Regeln zu einer Adresse - wirft, wenn sie untersagt ist oder niemand antwortet."""
+        teile = urllib.parse.urlsplit(url)
+        host = f"{teile.scheme}://{teile.netloc}"
+        if host not in self._je_host:
+            self._je_host[host] = self._holen(host)
+
+        regeln = self._je_host[host]
+        if isinstance(regeln, Exception):
+            # Ein Serverfehler ist keine Erlaubnis. Die Quelle gilt als ausgefallen, und es bleibt
+            # bei ihrer letzten Datei.
+            raise regeln
+        if not regeln.erlaubt(url):
+            raise Untersagt(f"robots.txt untersagt {url}")
+        if regeln.abstand > HOECHSTENS_ABSTAND:
+            raise Untersagt(f"robots.txt verlangt {regeln.abstand:.0f} s Abstand")
+        return regeln
+
+    @staticmethod
+    def _holen(host: str) -> Regeln | Exception:
+        try:
+            return Regeln(laden(f"{host}/robots.txt", pausen=PAUSEN_VOR_NEUEM_VERSUCH))
+        except urllib.error.HTTPError as fehler:
+            # Keine robots.txt heisst: keine Regeln. "Zu viele Anfragen" heisst etwas anderes.
+            return Regeln() if 400 <= fehler.code < 500 and fehler.code != 429 else fehler
+        except Exception as fehler:
+            return fehler
+
+
 RUBRIKEN = {"de", "fr", "it", "en", "rezepte", "rezept", "recipes", "recipe", "recettes", "recette",
             "ricette", "ricetta", "kochen", "www"}
 
@@ -158,24 +253,34 @@ class Ausfall:
     def __init__(self) -> None:
         self.gruende: list[str] = []
         self.absage = False
+        self.schweigt = False
 
     def merke(self, fehler: Exception) -> None:
         self.gruende.append(str(fehler)[:70])
+        self.schweigt = self.schweigt or voruebergehend(fehler)
+        if isinstance(fehler, Untersagt):
+            self.absage = True
         if isinstance(fehler, urllib.error.HTTPError) and fehler.code in (401, 403, 410, 451):
             self.absage = True
 
 
-def eintraege(quelle: dict, ausfall: Ausfall) -> list[tuple[str, str, str]]:
-    """Alle Rezeptadressen einer Quelle, mit Titel und - falls vorhanden - Bild."""
+def eintraege(quelle: dict, ausfall: Ausfall, erlaubnis: Erlaubnis) -> list[tuple[str, str, str]]:
+    """Alle Rezeptadressen einer Quelle, mit Titel und - falls vorhanden - Bild.
+
+    Was die robots.txt untersagt, bleibt weg - auch ein einzelnes Unterverzeichnis.
+    """
     gesammelt: dict[str, tuple[str, str]] = {}
 
     def verarbeite(url: str, tiefe: int) -> None:
         if tiefe > MAX_TIEFE:
             return
         try:
+            abstand = max(quelle["pause"], erlaubnis.fuer(url).abstand)
+            if tiefe and abstand:
+                time.sleep(abstand)
             # Antwortet die Quelle schon einmal gar nicht, wird fuer ihre uebrigen Verzeichnisse
             # nicht auch noch je eine Minute gewartet.
-            xml = laden(url, pausen=() if ausfall.gruende else PAUSEN_VOR_NEUEM_VERSUCH)
+            xml = laden(url, pausen=() if ausfall.schweigt else PAUSEN_VOR_NEUEM_VERSUCH)
         except Exception as fehler:
             print(f"    {url}: {str(fehler)[:70]}", file=sys.stderr)
             ausfall.merke(fehler)
@@ -185,8 +290,6 @@ def eintraege(quelle: dict, ausfall: Ausfall) -> list[tuple[str, str, str]]:
         if "<sitemapindex" in xml.lower():
             kinder = [a for a in adressen if quelle["muster"].search(a)] or adressen
             for kind in kinder[:MAX_UNTERVERZEICHNISSE]:
-                if quelle["pause"]:
-                    time.sleep(quelle["pause"])
                 verarbeite(kind, tiefe + 1)
             return
 
@@ -318,6 +421,7 @@ def main() -> int:
     manifest = {"gebautAm": int(time.time() * 1000), "quellen": {}, "ausgefallen": {}}
     fehlgeschlagen = []
     vorher = Vorher()
+    erlaubnis = Erlaubnis()
 
     # Der Tag in UTC - so wie der Auftrag laeuft. Wer einen anderen Tag nachbauen will,
     # gibt ihn als STAPEL_TAG mit.
@@ -327,7 +431,7 @@ def main() -> int:
         kennung = quelle["id"]
         print(f"{kennung} ...", flush=True)
         ausfall = Ausfall()
-        gefunden = eintraege(quelle, ausfall)
+        gefunden = eintraege(quelle, ausfall, erlaubnis)
         stand = tag
 
         # Kam etwas nicht durch, ist die letzte veroeffentlichte Datei besser als eine leere

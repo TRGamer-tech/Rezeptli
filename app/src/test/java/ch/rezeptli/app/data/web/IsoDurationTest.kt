@@ -15,6 +15,7 @@ class IsoDurationTest {
         "PT1H, 60",
         "PT165M, 165",
         "P1DT2H, 1560",
+        "P0Y0M0DT1H15M0.000S, 75",
         "pt30m, 30",
         "45, 45",
         "'  PT15M  ', 15",

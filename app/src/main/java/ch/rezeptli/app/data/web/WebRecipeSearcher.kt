@@ -1,7 +1,13 @@
 package ch.rezeptli.app.data.web
 
+import ch.rezeptli.app.di.ApplicationScope
 import ch.rezeptli.app.domain.model.IngredientNameNormalizer
 import ch.rezeptli.app.domain.model.WebSearchResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.lang.ref.SoftReference
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,51 +25,96 @@ class WebRecipeSearcher @Inject constructor(
     private val sitemapParser: SitemapParser,
     private val store: WebIndexStore,
     private val prebuiltIndex: PrebuiltIndex,
+    @ApplicationScope scope: CoroutineScope,
 ) {
+    /**
+     * Je Quelle laedt immer nur einer, und er laedt zu Ende. Vorher holte das Aufwaermen ein
+     * Verzeichnis und jede Tipp-Pause dasselbe noch einmal: fuenf Abrufe statt einem, wenn das Netz
+     * langsam genug war.
+     */
+    private val loads = SharedLoads<String, List<SitemapEntry>>(scope, finishUnwatched = true)
+
+    private val prepared = ConcurrentHashMap<String, Prepared>()
+    private val preparing = ConcurrentHashMap<String, Mutex>()
+
+    /** Steht in [query] ueberhaupt etwas, wonach sich suchen laesst? */
+    fun isSearchable(query: String): Boolean = tokenize(query).isNotEmpty()
+
     /**
      * Sucht in [source] nach [query].
      *
      * Beim ersten Mal wird das Verzeichnis der Quelle geladen und zwischengespeichert;
      * danach laeuft die Suche ohne Netzzugriff.
      */
-    suspend fun search(source: RecipeSource, query: String, limit: Int = DEFAULT_LIMIT): List<WebSearchResult> {
-        val tokens = tokenize(query)
-        if (tokens.isEmpty()) return emptyList()
+    suspend fun search(source: RecipeSource, query: String, limit: Int = DEFAULT_LIMIT): List<WebSearchResult> =
+        if (isSearchable(query)) match(source, titles(source), query, limit) else emptyList()
 
-        val entries = index(source)
-
-        return entries
-            .mapNotNull { entry ->
-                val haystack = IngredientNameNormalizer.normalize(entry.title)
-                val score = score(haystack, tokens) ?: return@mapNotNull null
-                score to entry
-            }.sortedWith(compareByDescending<Pair<Int, SitemapEntry>> { it.first }.thenBy { it.second.title.length })
-            .take(limit)
-            .map { (_, entry) ->
-                WebSearchResult(
-                    title = entry.title,
-                    url = entry.url,
-                    sourceId = source.id,
-                    sourceName = source.name,
-                    country = source.country,
-                )
-            }
+    /** Sucht in einem schon aufbereiteten Verzeichnis. Die besten Treffer stehen vorn. */
+    internal fun match(
+        source: RecipeSource,
+        titles: TitleIndex,
+        query: String,
+        limit: Int = DEFAULT_LIMIT,
+    ): List<WebSearchResult> = titles.search(tokenize(query), limit).map { (entry, score) ->
+        WebSearchResult(
+            title = entry.title,
+            url = entry.url,
+            sourceId = source.id,
+            sourceName = source.name,
+            country = source.country,
+            relevance = score,
+        )
     }
 
     /**
-     * Laedt das Verzeichnis einer Quelle. Drei Wege, in dieser Reihenfolge:
+     * Die aufbereiteten Titel einer Quelle - aus dem Speicher, solange sie nicht zu alt sind.
+     *
+     * Aufbereitet wird je Quelle nur einmal zugleich: Wer zu suchen beginnt, waehrend das
+     * Vorbereiten noch laeuft, wartet auf dessen Ergebnis, statt dieselbe Arbeit noch einmal zu tun.
+     */
+    internal suspend fun titles(source: RecipeSource): TitleIndex {
+        prepared[source.id]?.fresh()?.let { return it }
+        return preparing.getOrPut(source.id) { Mutex() }.withLock {
+            prepared[source.id]?.fresh() ?: TitleIndex(index(source)).also {
+                // Ein leeres Verzeichnis heisst, dass gerade nichts zu holen war - das merkt man sich nicht.
+                if (it.size > 0) prepared[source.id] = Prepared(it)
+            }
+        }
+    }
+
+    /**
+     * Ein aufbereitetes Verzeichnis und seit wann es gilt.
+     *
+     * Nur weich festgehalten: Wird der Speicher knapp, darf Android es wegwerfen - dann wird es
+     * aus der abgelegten Datei neu gebaut.
+     */
+    private class Prepared(titles: TitleIndex) {
+        private val titles = SoftReference(titles)
+        private val since = System.currentTimeMillis()
+
+        fun fresh(): TitleIndex? = titles.get()?.takeIf { System.currentTimeMillis() - since in 0..MAX_AGE_MS }
+    }
+
+    /**
+     * Das Verzeichnis einer Quelle - leer, wenn keiner dieser Wege eines bringt:
      *
      * 1. Der eigene Zwischenspeicher - kein Netzzugriff.
      * 2. Das taeglich gebaute Verzeichnis - ein einziger Abruf.
-     * 3. Die Sitemaps der Quelle - bis zu hundert Abrufe, deshalb zuletzt.
+     * 3. Das abgelaufene aus dem Zwischenspeicher.
+     * 4. Die Sitemaps der Quelle - bis zu hundert Abrufe, deshalb zuletzt.
      */
-    suspend fun index(source: RecipeSource): List<SitemapEntry> {
+    suspend fun index(source: RecipeSource): List<SitemapEntry> =
+        store.read(source.id) ?: loads.get(source.id) { load(source) }
+
+    private suspend fun load(source: RecipeSource): List<SitemapEntry> {
+        // Zwischen dem Nachsehen und hier kann ein anderer fertig geworden sein.
         store.read(source.id)?.let { return it }
 
         prebuiltIndex.entriesFor(source.id)?.let { prebuilt ->
             store.write(source.id, prebuilt)
             return prebuilt
         }
+        store.readExpired(source.id)?.let { return it }
 
         val entries = mutableListOf<SitemapEntry>()
         source.sitemapUrls.forEach { sitemapUrl ->
@@ -78,7 +129,7 @@ class WebRecipeSearcher @Inject constructor(
     private suspend fun loadSitemap(url: String, source: RecipeSource, depth: Int): List<SitemapEntry> {
         if (depth > MAX_INDEX_DEPTH) return emptyList()
 
-        val xml = runCatching { fetcher.fetch(url, source) }.getOrElse { return emptyList() }
+        val xml = runCatching { fetcher.fetch(url, source).text }.getOrElse { return emptyList() }
 
         if (!sitemapParser.isIndex(xml)) {
             return sitemapParser.recipeEntries(xml, source)
@@ -92,28 +143,6 @@ class WebRecipeSearcher @Inject constructor(
             .flatMap { child -> loadSitemap(child, source, depth + 1) }
     }
 
-    /**
-     * Bewertet einen Treffer: vollstaendige Wortuebereinstimmung zaehlt mehr als ein
-     * Wortanfang. Fehlt ein Suchwort ganz, ist es kein Treffer.
-     */
-    private fun score(haystack: String, tokens: List<String>): Int? {
-        var total = 0
-        val words = haystack.split(' ').filter { it.isNotBlank() }
-
-        tokens.forEach { token ->
-            val exact = words.any { it == token }
-            val prefix = words.any { it.startsWith(token) }
-            val contained = haystack.contains(token)
-            total += when {
-                exact -> EXACT_WORD_SCORE
-                prefix -> PREFIX_SCORE
-                contained -> CONTAINED_SCORE
-                else -> return null
-            }
-        }
-        return total
-    }
-
     private fun tokenize(query: String): List<String> =
         IngredientNameNormalizer
             .normalize(query)
@@ -125,8 +154,8 @@ class WebRecipeSearcher @Inject constructor(
         const val MAX_INDEX_DEPTH = 2
         const val MAX_CHILD_SITEMAPS = 12
         const val MIN_TOKEN_LENGTH = 2
-        const val EXACT_WORD_SCORE = 10
-        const val PREFIX_SCORE = 5
-        const val CONTAINED_SCORE = 2
+
+        /** So lange gilt, was im Speicher liegt. Die abgelegte Datei wird danach neu befragt - sie hat ihr eigenes Alter. */
+        const val MAX_AGE_MS = 6L * 60 * 60 * 1_000
     }
 }

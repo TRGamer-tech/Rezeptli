@@ -1,5 +1,6 @@
 package ch.rezeptli.app.domain.usecase
 
+import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.model.SwipeDecision
@@ -10,11 +11,16 @@ import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.SwipeSessionRepository
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.swipe.SwipeMatcher
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /** Eine frisch gestartete Session samt der Rezepte, durch die geswiped wird. */
 data class StartedSwipeSession(
@@ -40,12 +46,29 @@ data class SwipeSelection(
  *
  * Die Rezepte bleiben in der Sammlung, wie sie sind. Der Bildschirm sagt, wie viele deshalb
  * fehlen - ein Stapel, der still kleiner ist als die Sammlung, waere ein Raetsel.
+ *
+ * Gefragt wird bei jedem Antippen eines Schlagworts. Ob ein Rezept zu den Vorlieben passt,
+ * haengt aber nicht am Filter - also wird es je Rezept einmal geprueft und behalten, bis sich
+ * das Rezept oder die Vorlieben aendern.
  */
+@Singleton
 class SelectSwipeRecipesUseCase @Inject constructor(
     private val recipeRepository: RecipeRepository,
     private val profileRepository: UserProfileRepository,
     private val classifier: RecipeClassifier,
+    @IoDispatcher private val dispatcher: CoroutineDispatcher,
 ) {
+    private val lock = Mutex()
+    private var checked = Checked(DietaryFilter())
+
+    /** Was fuer diese Vorlieben schon geprueft ist. */
+    private class Checked(val wishes: DietaryFilter) {
+        val byRecipe = HashMap<Long, Verdict>()
+    }
+
+    /** Passt das Rezept - in der Fassung, die es bei [stamp] hatte? */
+    private class Verdict(val stamp: Long, val fits: Boolean)
+
     /**
      * Die Vorlieben, soweit sie die Auswahl betreffen. Wer die Auswahl anzeigt, rechnet neu,
      * sobald sich hier etwas aendert - der Bildschirm bleibt liegen, wenn man zum Tab
@@ -58,11 +81,31 @@ class SelectSwipeRecipesUseCase @Inject constructor(
         val wishes = DietaryFilter.of(profileRepository.profile.first())
         if (!wishes.isActive) return SwipeSelection(ids)
 
-        val fitting = ids.filter { id ->
-            val recipe = recipeRepository.getRecipe(id) ?: return@filter false
-            wishes.allows(classifier.classify(recipe))
-        }
+        // Eine ganze Sammlung einzuschaetzen dauert einen Moment - auf dem Hauptfaden stockte der Bildschirm.
+        val fitting = withContext(dispatcher) { lock.withLock { fitting(ids, wishes) } }
         return SwipeSelection(recipeIds = fitting, hiddenByPreferences = ids.size - fitting.size)
+    }
+
+    private suspend fun fitting(ids: List<Long>, wishes: DietaryFilter): List<Long> {
+        if (checked.wishes != wishes) checked = Checked(wishes)
+        val verdicts = checked.byRecipe
+        val stamps = recipeRepository.changeStamps()
+
+        // Neu dazugekommen oder seither bearbeitet. In Stuecken, damit ein schnelles zweites
+        // Antippen nicht wartet, bis die ganze Sammlung durch ist: Was schon geprueft ist, bleibt.
+        val open = ids.filter { id -> verdicts[id].let { it == null || it.stamp != stamps[id] } }
+        open.forEach(verdicts::remove)
+        open.chunked(CHECKED_AT_ONCE).forEach { part ->
+            recipeRepository.getRecipes(part).forEach { recipe ->
+                val stamp = stamps[recipe.id] ?: return@forEach
+                verdicts[recipe.id] = Verdict(stamp, fits = wishes.allows(classifier.classify(recipe)))
+            }
+        }
+        return ids.filter { verdicts[it]?.fits == true }
+    }
+
+    private companion object {
+        const val CHECKED_AT_ONCE = 200
     }
 }
 

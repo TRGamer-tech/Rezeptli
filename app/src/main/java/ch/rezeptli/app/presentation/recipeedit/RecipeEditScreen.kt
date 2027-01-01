@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.recipeedit
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -95,6 +96,9 @@ fun RecipeEditScreen(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = onPhotoSelected,
     )
+
+    // Die Zurueck-Geste fragt wie der Pfeil - sonst waere ein halb getipptes Rezept einfach weg.
+    BackHandler(enabled = uiState.hasUnsavedChanges, onBack = onBack)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

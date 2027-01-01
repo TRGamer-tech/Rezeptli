@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.BuildConfig
 import ch.rezeptli.app.R
 import ch.rezeptli.app.presentation.backup.RecipeBackupSection
+import ch.rezeptli.app.presentation.common.ObserveAsEvents
 import ch.rezeptli.app.presentation.common.components.BouncyButton
 import ch.rezeptli.app.presentation.common.components.BouncyTextButton
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
@@ -42,6 +43,12 @@ fun PreferencesRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val profile = uiState.profile
+
+    ObserveAsEvents(viewModel.events) { event ->
+        when (event) {
+            PreferencesEvent.Build -> onBuildPlan()
+        }
+    }
 
     Scaffold(
         topBar = { RezeptliTopBar(title = stringResource(R.string.vorlieben_titel)) },
@@ -131,7 +138,7 @@ fun PreferencesRoute(
             }
             Hint(R.string.vorlieben_plan_hinweis)
             BouncyButton(
-                onClick = onBuildPlan,
+                onClick = viewModel::onBuildRequest,
                 shape = Tokens.Radius.PillShape,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -168,6 +175,16 @@ fun PreferencesRoute(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
             )
         }
+    }
+
+    // Dieselbe Frage wie auf der Plan-Seite: Auch von hier aus weicht dafuer die bestehende Woche.
+    uiState.buildQuestion?.let { question ->
+        BuildDialog(
+            question = question,
+            onSelect = viewModel::onChoiceSelect,
+            onConfirm = viewModel::onBuildConfirm,
+            onDismiss = viewModel::onBuildDismiss,
+        )
     }
 
     if (uiState.showResetDialog) {

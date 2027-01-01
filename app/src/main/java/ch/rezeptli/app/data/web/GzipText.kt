@@ -4,7 +4,7 @@ import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
 
 /**
- * Macht aus einer heruntergeladenen Antwort Text - auch wenn sie gepackt ankommt.
+ * Packt eine heruntergeladene Antwort aus, falls sie gepackt ankommt.
  *
  * Manche Quellen veroeffentlichen ihre Sitemap als `.xml.gz`. Der Server schickt so
  * eine Datei als Inhalt, nicht als gepackte Uebertragung: `Content-Encoding` fehlt,
@@ -18,13 +18,17 @@ object GzipText {
     private const val MAGIC_FIRST = 0x1f.toByte()
     private const val MAGIC_SECOND = 0x8b.toByte()
 
-    fun decode(bytes: ByteArray): String =
+    /**
+     * Der ausgepackte Inhalt - oder [bytes] selbst, wenn nichts gepackt oder der Strom kaputt
+     * ist. Ausgepackt wird hoechstens bis [limit] Bytes; was darueber geht, gilt als kaputt.
+     */
+    fun unpack(bytes: ByteArray, limit: Long): ByteArray =
         if (isGzip(bytes)) {
             runCatching {
-                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes().decodeToString() }
-            }.getOrElse { bytes.decodeToString() }
+                LimitedInputStream(GZIPInputStream(ByteArrayInputStream(bytes)), limit).use { it.readBytes() }
+            }.getOrDefault(bytes)
         } else {
-            bytes.decodeToString()
+            bytes
         }
 
     fun isGzip(bytes: ByteArray): Boolean =

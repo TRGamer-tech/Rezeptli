@@ -68,6 +68,17 @@ class CookingTimerService : Service() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Die App wurde aus der Uebersicht gewischt. Der Timer laeuft weiter: Seine Mitteilung zeigt ihn,
+     * klingelt und laesst ihn stoppen. Sind Mitteilungen verboten, gibt es diesen Knopf nicht - dann
+     * endet er mit der App, statt zu klingeln, ohne dass ihn jemand abstellen kann.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val visible = getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
+        if (!visible) timer.stop()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         scope.cancel()
         releaseWakeLock()

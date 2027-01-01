@@ -203,6 +203,8 @@ private fun BackupMessage.text(): String = when (this) {
 
     BackupMessage.ExportFailed -> stringResource(R.string.sichern_fehler_schreiben)
 
+    BackupMessage.NotSaved -> stringResource(R.string.nicht_gespeichert)
+
     is BackupMessage.ImportFailed -> stringResource(
         when (reason) {
             ArchiveError.UNREADABLE -> R.string.sichern_fehler_lesen

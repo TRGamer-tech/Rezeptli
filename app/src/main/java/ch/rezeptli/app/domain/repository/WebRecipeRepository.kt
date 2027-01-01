@@ -42,6 +42,8 @@ data class WebSearchUpdate(
     val results: List<WebSearchResult> = emptyList(),
     val finishedSources: Int = 0,
     val totalSources: Int = 0,
+    /** So viele Quellen liessen sich gar nicht durchsuchen - ihr Verzeichnis war nicht zu bekommen. */
+    val unreachableSources: Int = 0,
 ) {
     val isComplete: Boolean get() = totalSources > 0 && finishedSources >= totalSources
 
@@ -70,8 +72,14 @@ interface WebRecipeRepository {
      */
     fun search(query: String, sourceIds: Set<String>): Flow<WebSearchUpdate>
 
-    /** Laedt ein einzelnes Rezept von seiner Adresse. */
-    suspend fun loadRecipe(url: String): WebRecipeResult
+    /**
+     * Laedt ein einzelnes Rezept von seiner Adresse.
+     *
+     * [byHand] heisst: Jemand oeffnet gerade genau diesen Link, statt dass die App ihn fuer eine
+     * Karte oder den Wochenplan laedt. Hat ein Server um eine Pause gebeten, darf es nur so einer
+     * trotzdem versuchen.
+     */
+    suspend fun loadRecipe(url: String, byHand: Boolean = false): WebRecipeResult
 
     /**
      * Laedt die Verzeichnisse im Hintergrund, damit die erste Suche nicht darauf wartet.

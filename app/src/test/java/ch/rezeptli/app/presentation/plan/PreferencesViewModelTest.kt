@@ -1,33 +1,50 @@
 package ch.rezeptli.app.presentation.plan
 
+import app.cash.turbine.test
+import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
+import ch.rezeptli.app.domain.deck.DeckTitles
 import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.IngredientUnit
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.plan.AdjustPlanUseCase
+import ch.rezeptli.app.domain.plan.GetPlanOfferUseCase
 import ch.rezeptli.app.domain.plan.MealLabel
+import ch.rezeptli.app.domain.plan.ObservePlanUseCase
+import ch.rezeptli.app.domain.plan.PlanCandidateSource
 import ch.rezeptli.app.domain.plan.PlanGenerator
+import ch.rezeptli.app.domain.plan.PlanOffer
 import ch.rezeptli.app.domain.plan.PlanPersister
 import ch.rezeptli.app.domain.plan.PlanWrite
 import ch.rezeptli.app.domain.plan.RecipeClassifier
 import ch.rezeptli.app.domain.profile.Country
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.Mood
+import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.settings.AppearanceRepository
 import ch.rezeptli.app.domain.settings.ThemeChoice
 import ch.rezeptli.app.domain.shopping.ShoppingListAggregator
+import ch.rezeptli.app.domain.steps.InstructionSplitter
+import ch.rezeptli.app.domain.translate.NoTranslation
+import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
+import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
+import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -82,15 +99,43 @@ class PreferencesViewModelTest {
     private val recipes = FakeRecipeRepository(listOf(gratin)).also { it.plan = plan }
     private val appearance = FakeAppearance()
 
-    private fun createViewModel() = PreferencesViewModel(
+    private fun createViewModel(
+        recipes: FakeRecipeRepository = this.recipes,
+        generator: PlanGenerator = PlanGenerator(ShoppingListAggregator()),
+        classifier: RecipeClassifier = RecipeClassifier(),
+        web: FakeWebRecipeRepository = FakeWebRecipeRepository(),
+    ) = PreferencesViewModel(
         profileRepository = profile,
         appearanceRepository = appearance,
+        observePlan = ObservePlanUseCase(plan),
+        getPlanOffer = GetPlanOfferUseCase(
+            profile,
+            PlanCandidateSource(
+                buildDeck = BuildSwipeDeckUseCase(
+                    web,
+                    profile,
+                    CuratedDeckBuilder(),
+                    DeckTitles(classifier),
+                    mainDispatcher.testDispatcher,
+                ),
+                loadWebRecipe = LoadWebRecipeUseCase(
+                    web,
+                    IngredientTextParser(),
+                    InstructionSplitter(),
+                    NoTranslation,
+                ),
+                recipeRepository = recipes,
+                classifier = classifier,
+                dispatcher = mainDispatcher.testDispatcher,
+            ),
+            generator,
+        ),
         adjustPlan = AdjustPlanUseCase(
             profileRepository = profile,
             planRepository = plan,
             recipeRepository = recipes,
-            classifier = RecipeClassifier(),
-            generator = PlanGenerator(ShoppingListAggregator()),
+            classifier = classifier,
+            generator = generator,
             persister = PlanPersister(recipes, FakeShoppingListRepository(), plan),
         ),
     )
@@ -178,6 +223,45 @@ class PreferencesViewModelTest {
         assertEquals(gratin.id, mahlzeit.recipeId)
         // Ohne Angabe wird fuer zwei gekocht - der Plan zeigt, was jetzt gilt.
         assertEquals(2, mahlzeit.servings)
+    }
+
+    @Test
+    fun `neu bauen fragt auch von hier aus, bevor die bestehende Woche weicht`() = runTest {
+        // Frueher genuegte hier ein Tipp, und die Woche war weg - samt allem Abgehakten.
+        mitPlan()
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope + mainDispatcher.testDispatcher)
+
+        viewModel.events.test {
+            viewModel.onBuildRequest()
+            assertEquals(
+                BuildQuestion(
+                    replacesPlan = true,
+                    selected = RecipeChoice.GEMISCHT,
+                    offer = PlanOffer(meals = 10, saved = 1, cooked = 0),
+                ),
+                viewModel.uiState.value.buildQuestion,
+            )
+            viewModel.onBuildDismiss()
+            assertNull(viewModel.uiState.value.buildQuestion)
+            expectNoEvents()
+
+            viewModel.onBuildRequest()
+            viewModel.onChoiceSelect(RecipeChoice.GESPEICHERT)
+            viewModel.onBuildConfirm()
+            assertEquals(PreferencesEvent.Build, awaitItem())
+            assertEquals(RecipeChoice.GESPEICHERT, profile.current.recipeChoice)
+        }
+    }
+
+    @Test
+    fun `gibt es nichts zu fragen und nichts zu verlieren, wird auch von hier aus gleich gebaut`() = runTest {
+        val viewModel = createViewModel(recipes = FakeRecipeRepository())
+
+        viewModel.events.test {
+            viewModel.onBuildRequest()
+            assertEquals(PreferencesEvent.Build, awaitItem())
+        }
     }
 
     @Test

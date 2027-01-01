@@ -128,13 +128,13 @@ class BuildRoundContributionUseCase @Inject constructor(
      * erst danach kommen neue. Die Grenze ist nur noch die des Dienstes.
      */
     private suspend fun saved(rules: CardRules): List<RoundOffer> = withContext(dispatcher) {
-        val offers = mutableListOf<RoundOffer>()
-        for (id in recipeRepository.getFilteredRecipeIds(RecipeFilter())) {
-            if (offers.size >= MAX_OFFERS) break
-            val recipe = recipeRepository.getRecipe(id) ?: continue
-            if (rules.allows(classifier.classify(recipe))) offers += recipe.toOffer()
-        }
-        offers
+        recipeRepository
+            .getRecipes(recipeRepository.getFilteredRecipeIds(RecipeFilter()))
+            .asSequence()
+            .filter { rules.allows(classifier.classify(it)) }
+            .take(MAX_OFFERS)
+            .map { it.toOffer() }
+            .toList()
     }
 
     /**

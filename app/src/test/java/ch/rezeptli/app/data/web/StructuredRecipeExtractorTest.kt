@@ -294,7 +294,7 @@ class StructuredRecipeExtractorTest {
         assertNotNull(recipe)
         assertEquals("Schwammerlgulasch", recipe?.title)
         assertEquals(listOf("500 g Eierschwammerl", "1 Zwiebel"), recipe?.ingredientLines)
-        assertEquals(listOf("Schwammerl putzen und mit der Zwiebel anbraten."), recipe?.instructionSteps)
+        assertEquals("Schwammerl putzen und mit der Zwiebel anbraten.", recipe?.instructions)
     }
 
     /**
@@ -486,5 +486,164 @@ class StructuredRecipeExtractorTest {
 
             assertEquals(SourceNutrition(kcal = 412, proteinGrams = 24.0), naehrwerte(seite))
         }
+    }
+
+    @Nested
+    @DisplayName("Eine Zubereitung ohne Gliederung")
+    inner class EinBlock {
+        private val dreiZeilen = "Butter schaumig schlagen.\n\nMehl zugeben.\n\n30 Minuten backen."
+
+        private fun gelesen(recipeInstructions: String) = extractor.extract(
+            page(
+                """{"@type":"Recipe","name":"Kuchen","recipeIngredient":["1 Ei"],"recipeInstructions":$recipeInstructions}""",
+            ),
+            "https://example.ch/kuchen",
+            "Beispiel",
+        )
+
+        @Test
+        fun `behaelt ihre Zeilen, damit sie sich spaeter aufteilen laesst`() {
+            val alsText = gelesen("\"Butter schaumig schlagen.\\n\\nMehl zugeben.\\n\\n30 Minuten backen.\"")
+            val alsEinziger =
+                gelesen(
+                    "[{\"@type\":\"HowToStep\",\"text\":\"Butter schaumig schlagen.\\n\\nMehl zugeben.\\n\\n30 Minuten backen.\"}]",
+                )
+
+            assertEquals(dreiZeilen, alsText?.instructions)
+            assertEquals(dreiZeilen, alsEinziger?.instructions)
+            assertEquals(emptyList<String>(), alsText?.instructionSteps, "Ein Block ist keine Gliederung")
+        }
+
+        @Test
+        fun `liest HTML so, wie der Browser es umbricht`() {
+            val liste = gelesen("\"<ol><li>Butter <b>schlagen</b>.</li>\\n<li>Mehl zugeben.</li></ol>\"")
+            val umbrueche = gelesen("\"Butter schlagen.<br>Mehl zugeben.<br />Backen.\"")
+
+            assertEquals("Butter schlagen.\nMehl zugeben.", liste?.instructions)
+            assertEquals("Butter schlagen.\nMehl zugeben.\nBacken.", umbrueche?.instructions)
+        }
+
+        @Test
+        fun `verliert keine Schritte in Listen von Listen und leeren Texten`() {
+            val rezept = gelesen(
+                """[[{"@type":"HowToStep","text":"Kneten."}],
+                    {"@type":"HowToSection","text":"","itemListElement":[{"@type":"HowToStep","text":"Backen."}]}]""",
+            )
+
+            assertEquals(listOf("Kneten.", "Backen."), rezept?.instructionSteps)
+        }
+
+        @Test
+        fun `auch in Microdata`() {
+            val seite = """
+                <div itemscope itemtype="http://schema.org/Recipe"><h1 itemprop="name">Gulasch</h1>
+                  <li itemprop="recipeIngredient">500 g Rind</li>
+                  <div itemprop="recipeInstructions">Fleisch
+                    anbraten.<br>Zwei Stunden schmoren.</div></div>
+            """
+
+            val rezept = extractor.extract(page(body = seite), "https://example.ch/gulasch", "Beispiel")
+
+            assertEquals("Fleisch anbraten.\nZwei Stunden schmoren.", rezept?.instructions)
+        }
+    }
+
+    @Nested
+    @DisplayName("JSON-LD aus freier Wildbahn")
+    inner class Nachsicht {
+        private val rezept =
+            """{"@type":"Recipe","name":"Rösti","recipeIngredient":["800 g Kartoffeln","2 EL Butter"]}"""
+
+        private fun titel(vararg jsonLd: String) =
+            extractor.extract(page(*jsonLd), "https://example.ch/roesti", "Beispiel")?.title
+
+        @Test
+        fun `stoert sich nicht an Verpackung und Flüchtigkeitsfehlern`() {
+            assertEquals("Rösti", titel("//<![CDATA[\n$rezept\n//]]>"), "CDATA")
+            assertEquals("Rösti", titel("<!--\n$rezept\n-->"), "Kommentar")
+            assertEquals("Rösti", titel("$rezept;"), "Semikolon")
+            assertEquals("Rösti", titel(rezept.replace("\"]}", "\",],}")), "Komma am Ende")
+            assertEquals(
+                "Rösti",
+                titel(rezept.replace("\"Recipe\"", "\"http://schema.org/Recipe\"")),
+                "Typ als Adresse",
+            )
+        }
+
+        @Test
+        fun `nimmt das Rezept der Seite und nicht den Anriss davor`() {
+            val anriss = """{"@type":"Recipe","name":"Auch lecker: Gulasch","image":"https://example.ch/g.jpg"}"""
+
+            assertEquals("Rösti", titel(anriss, rezept))
+            assertEquals("Rösti", titel("""{"@graph":[{"@type":"ItemList","itemListElement":[$anriss]},$rezept]}"""))
+        }
+
+        @Test
+        fun `trennt eine Zutatenliste, die als ein Text kommt`() {
+            val seite =
+                page("""{"@type":"Recipe","name":"Wähe","recipeIngredient":"200 g Mehl\n2 Eier\n1,5 dl Milch"}""")
+
+            val zutaten = extractor.extract(seite, "https://example.ch/waehe", "Beispiel")?.ingredientLines
+
+            assertEquals(listOf("200 g Mehl", "2 Eier", "1,5 dl Milch"), zutaten)
+        }
+
+        @Test
+        fun `null ist kein Text`() {
+            val seite = page(
+                """{"@type":"Recipe","name":"Rösti","recipeIngredient":["1 Ei"],
+                    "image":null,"recipeYield":null,"recipeInstructions":null}""",
+            )
+
+            val gelesen = extractor.extract(seite, "https://example.ch/roesti", "Beispiel")
+
+            assertEquals(null, gelesen?.imageUrl)
+            assertEquals(null, gelesen?.servings)
+            assertEquals("", gelesen?.instructions)
+        }
+
+        @Test
+        fun `nimmt das Vorschaubild der Seite, wenn das Rezept keins nennt`() {
+            val seite = "<html><head><meta property=\"og:image\" content=\"/roesti.jpg\"></head><body>${page(
+                rezept,
+            )}</body></html>"
+
+            val gelesen = extractor.read(seite, "https://example.ch/roesti", "Beispiel")
+
+            assertEquals("https://example.ch/roesti.jpg", gelesen.recipe?.imageUrl)
+            assertEquals("https://example.ch/roesti.jpg", gelesen.previewImage)
+        }
+
+        @Test
+        fun `liest Portionen auch als Mengenangabe`() {
+            val seite = page(rezept.replace("}", ""","recipeYield":{"@type":"QuantitativeValue","value":4}}"""))
+
+            assertEquals("4", extractor.extract(seite, "https://example.ch/roesti", "Beispiel")?.servings)
+        }
+    }
+
+    /** ichkoche.at liefert nur Microdata - ohne das hier rechnete der Plan dort immer mit vier Portionen. */
+    @Test
+    fun `liest Portionen und Zeiten auch aus Microdata`() {
+        fun gelesen(angaben: String) = extractor.extract(
+            page(
+                body = """<div itemscope itemtype="http://schema.org/Recipe"><h1 itemprop="name">Gulasch</h1>
+                    <li itemprop="recipeIngredient">500 g Rind</li>$angaben</div>""",
+            ),
+            "https://www.ichkoche.at/gulasch-rezept-1",
+            "ichkoche.at",
+        )
+
+        val gesamt =
+            gelesen("""<span itemprop="recipeYield">2 Portionen</span><meta itemprop="totalTime" content="PT1H30M">""")
+        val einzeln = gelesen(
+            """<time itemprop="prepTime" datetime="PT15M">eine Viertelstunde</time>
+               <time itemprop="cookTime" datetime="PT45M">45 Min.</time>""",
+        )
+
+        assertEquals("2 Portionen", gesamt?.servings)
+        assertEquals(90, gesamt?.totalMinutes)
+        assertEquals(60, einzeln?.totalMinutes)
+        assertEquals(null, einzeln?.servings)
     }
 }

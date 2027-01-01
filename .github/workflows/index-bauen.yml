@@ -29,7 +29,7 @@ jobs:
 
     environment:
       name: github-pages
-      url: ${{ steps.veroeffentlichen.outputs.page_url }}
+      url: ${{ steps.zweiter_versuch.outputs.page_url || steps.veroeffentlichen.outputs.page_url }}
 
     steps:
       - name: Checkout
@@ -97,8 +97,22 @@ jobs:
         with:
           path: build/pages
 
+      # Kurz nach dem Hochladen findet dieser Schritt das Artefakt ab und zu noch nicht
+      # ("No artifacts named github-pages were found"), und der Index blieb einen Tag alt.
+      # Eine Minute spaeter ist es da. Hochgeladen wird nicht noch einmal: Zwei Artefakte
+      # mit demselben Namen nimmt GitHub nicht an.
       - name: Veröffentlichen
         id: veroeffentlichen
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Auf das Artefakt warten
+        if: steps.veroeffentlichen.outcome == 'failure'
+        run: sleep 60
+
+      - name: Veröffentlichen, zweiter Versuch
+        id: zweiter_versuch
+        if: steps.veroeffentlichen.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Jede Quelle auf Inhalt prüfen
@@ -125,7 +139,7 @@ jobs:
           # Startseite entpackt sich selbst per JavaScript, deshalb wird hier
           # geprueft, dass die Bundle-Daten wirklich ankommen - nicht nur ein
           # HTTP 200 auf irgendwas.
-          BASIS="${{ steps.veroeffentlichen.outputs.page_url }}"
+          BASIS="${{ steps.zweiter_versuch.outputs.page_url || steps.veroeffentlichen.outputs.page_url }}"
           BASIS="${BASIS%/}"
           echo "Prüfe $BASIS"
 
@@ -176,6 +190,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Bauskript prüfen
+        run: python3 tools/index-bauen-test.py
 
       - name: Index bauen
         run: |

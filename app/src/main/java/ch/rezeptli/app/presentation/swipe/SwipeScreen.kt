@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.swipe
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,6 +87,10 @@ fun SwipeScreen(
     modifier: Modifier = Modifier,
 ) {
     val cardStackState = rememberSwipeCardStackState()
+
+    // Ein Wisch vom Bildschirmrand ist schnell passiert, wo ohnehin gewischt wird. Er fragt darum
+    // wie das Kreuz, statt die Runde zu beenden.
+    BackHandler(enabled = uiState.decidedCount > 0, onBack = onExitRequest)
 
     uiState.info?.let { info -> RecipeInfoSheet(info = info, onDismiss = onInfoDismiss) }
 

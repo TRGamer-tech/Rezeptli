@@ -34,4 +34,13 @@ class SitemapParserTest {
     fun `leitet aus der Adresse einen lesbaren Titel ab`(url: String, expected: String) {
         assertEquals(expected, parser.titleFromUrl(url))
     }
+
+    @Test
+    fun `Themenseiten von Ptitchef sind keine Rezepte`() {
+        val ptitchef = RecipeSourceCatalog.PTITCHEF
+
+        assertTrue(ptitchef.matches("https://www.ptitchef.com/recettes/plat/risotto-a-la-saucisse-fid-1200100"))
+        assertFalse(ptitchef.matches("https://www.ptitchef.com/recettes/recette-de-nems"))
+        assertFalse(ptitchef.matches("https://www.ptitchef.com/recettes/aperitif"))
+    }
 }

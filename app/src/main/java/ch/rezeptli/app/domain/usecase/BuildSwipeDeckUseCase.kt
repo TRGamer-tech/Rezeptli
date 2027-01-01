@@ -58,22 +58,18 @@ class BuildSwipeDeckUseCase @Inject constructor(
         val profile = profileRepository.profile.first()
         val geltend = rules ?: CardRules.of(profile)
 
-        // Ein paar tausend Titel einzuschaetzen dauert einen Moment - nicht auf dem Hauptfaden.
+        // Titel einzuschaetzen dauert einen Moment - nicht auf dem Hauptfaden.
         return withContext(dispatcher) {
             // Verglichen wird nicht Zeichen fuer Zeichen: Ein gespeichertes Rezept kann unter
             // einer leicht anderen Adresse bekannt sein als im Verzeichnis.
             val ausgeschlossen = exclude.mapTo(HashSet()) { UrlKey.of(it) }
-            val passend = pool.entriesBySource
-                .mapValues { (_, eintraege) ->
-                    eintraege.filter { UrlKey.of(it.url) !in ausgeschlossen && geltend.allows(titles.traits(it)) }
-                }.filterValues { it.isNotEmpty() }
-
             builder.build(
-                entriesBySource = passend,
+                entriesBySource = pool.entriesBySource,
                 origins = pool.origins,
                 profile = profile,
                 size = size,
-                cuisinesOf = { titles.traits(it).cuisines },
+                passt = { UrlKey.of(it.url) !in ausgeschlossen && geltend.allows(titles.traits(it)) },
+                cuisinesOf = titles::cuisines,
             )
         }
     }

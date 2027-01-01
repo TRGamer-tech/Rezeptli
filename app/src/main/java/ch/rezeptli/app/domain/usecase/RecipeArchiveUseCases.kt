@@ -84,8 +84,7 @@ class ExportRecipesUseCase @Inject constructor(
     ): ExportResult =
         withContext(io) {
             val recipes = repository
-                .getFilteredRecipeIds(RecipeFilter())
-                .mapNotNull { repository.getRecipe(it) }
+                .getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
                 .sortedBy { it.title.lowercase() }
             val preferences = if (includePreferences) currentPreferences() else null
             if (recipes.isEmpty() && preferences == null) {
@@ -155,11 +154,13 @@ class ImportRecipesUseCase @Inject constructor(
             return@withContext ImportResult.Failed(ArchiveError.EMPTY)
         }
 
-        val own = repository
-            .getFilteredRecipeIds(RecipeFilter())
-            .mapNotNull { repository.getRecipe(it) }
+        val own = repository.getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
         val knownAddresses = own.mapNotNullTo(mutableSetOf()) { it.sourceUrl?.let(UrlKey::of) }
         val knownDishes = own.filter { it.sourceUrl == null }.mapTo(mutableSetOf(), ::fingerprint)
+
+        // Was nur im Wochenplan steht, erkennt man ebenfalls an der Adresse. Nachgesehen wird einmal
+        // fuer alle: Jedes Rezept einzeln nachzuschlagen hiess, die Sammlung jedes Mal neu zu lesen.
+        val stored = repository.findIdsBySourceUrl(recipes.mapNotNull { it.sourceUrl })
 
         var imported = 0
         var skipped = 0
@@ -171,7 +172,7 @@ class ImportRecipesUseCase @Inject constructor(
                 fingerprint(recipe) in knownDishes
             }
             // Stand das Rezept bisher nur im Wochenplan, kommt es in die Sammlung, statt doppelt zu entstehen.
-            val planOnly = if (isKnown || address == null) null else repository.findIdBySourceUrl(address)
+            val planOnly = if (isKnown || address == null) null else stored[address]
 
             when {
                 isKnown -> skipped += 1

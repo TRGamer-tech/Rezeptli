@@ -27,11 +27,25 @@ interface RecipeRepository {
 
     suspend fun getRecipe(id: Long): Recipe?
 
+    /**
+     * Mehrere Rezepte auf einmal, in der Reihenfolge von [ids]. Was es nicht (mehr) gibt, fehlt.
+     *
+     * Wer eine Sammlung durchgeht, nimmt das hier: Einzeln geholt, wartet jedes Rezept auf seine
+     * eigenen Abfragen, und bei ein paar hundert sieht man dem Bildschirm das an.
+     */
+    suspend fun getRecipes(ids: List<Long>): List<Recipe> = ids.mapNotNull { getRecipe(it) }
+
     /** Summaries zu [ids], in der Reihenfolge von [ids]. */
     suspend fun getSummaries(ids: List<Long>): List<RecipeSummary>
 
     /** IDs aller Rezepte, die zum Filter passen - in zufaelliger Reihenfolge. */
     suspend fun getFilteredRecipeIds(filter: RecipeFilter): List<Long>
+
+    /**
+     * Zu jedem Rezept der Sammlung ein Wert, der sich aendert, sobald jemand das Rezept bearbeitet.
+     * Wer sich etwas ueber ein Rezept gemerkt hat, sieht daran, ob es noch gilt.
+     */
+    suspend fun changeStamps(): Map<Long, Long>
 
     /** Legt ein Rezept an oder aktualisiert es und liefert dessen ID zurueck. */
     suspend fun saveRecipe(recipe: Recipe): Long
@@ -47,6 +61,14 @@ interface RecipeRepository {
      * entstanden beim Uebernehmen gemeinsamer Treffer Dubletten.
      */
     suspend fun findIdBySourceUrl(url: String): Long?
+
+    /**
+     * Dasselbe fuer viele Adressen - die Sammlung wird dafuer nur einmal gelesen. Im Ergebnis
+     * stehen nur die Adressen, zu denen es schon ein Rezept gibt.
+     */
+    suspend fun findIdsBySourceUrl(urls: Collection<String>): Map<String, Long> = buildMap {
+        urls.forEach { url -> findIdBySourceUrl(url)?.let { put(url, it) } }
+    }
 
     /**
      * Die ID eines selbst erfassten Rezepts (ohne Adresse) mit diesem Titel - ohne Ruecksicht

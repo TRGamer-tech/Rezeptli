@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.recipeimport
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,6 +94,9 @@ fun RecipeImportScreen(
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Aus der Vorschau geht es wie mit dem Pfeil zurueck zum Text, nicht gleich aus dem Import.
+    BackHandler(enabled = uiState.isPreviewVisible, onBack = onBack)
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {

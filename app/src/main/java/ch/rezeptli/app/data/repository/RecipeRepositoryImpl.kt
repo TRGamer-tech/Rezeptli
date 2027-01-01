@@ -58,6 +58,13 @@ class RecipeRepositoryImpl @Inject constructor(
         recipeDao.recipeWithDetails(id)?.toDomain()
     }
 
+    override suspend fun getRecipes(ids: List<Long>): List<Recipe> = withContext(ioDispatcher) {
+        ids.chunked(READ_AT_ONCE).flatMap { part ->
+            val byId = recipeDao.recipesWithDetails(part).associateBy { it.recipe.id }
+            part.mapNotNull { byId[it]?.toDomain() }
+        }
+    }
+
     override suspend fun getSummaries(ids: List<Long>): List<RecipeSummary> = withContext(ioDispatcher) {
         if (ids.isEmpty()) return@withContext emptyList()
         val byId = recipeDao.summariesByIds(ids).associateBy { it.id }
@@ -72,6 +79,10 @@ class RecipeRepositoryImpl @Inject constructor(
             maxPrepTimeMinutes = filter.maxPrepTimeMinutes,
             cooked = filter.cooked,
         )
+    }
+
+    override suspend fun changeStamps(): Map<Long, Long> = withContext(ioDispatcher) {
+        recipeDao.changes().associate { it.id to it.updatedAt }
     }
 
     override suspend fun saveRecipe(recipe: Recipe): Long = withContext(ioDispatcher) {
@@ -93,6 +104,10 @@ class RecipeRepositoryImpl @Inject constructor(
 
     override suspend fun findIdBySourceUrl(url: String): Long? = withContext(ioDispatcher) {
         RecipeMatcher.byUrl(stored(), url)
+    }
+
+    override suspend fun findIdsBySourceUrl(urls: Collection<String>): Map<String, Long> = withContext(ioDispatcher) {
+        if (urls.isEmpty()) emptyMap() else RecipeMatcher.byUrls(stored(), urls)
     }
 
     override suspend fun findHandwrittenIdByTitle(title: String): Long? = withContext(ioDispatcher) {
@@ -135,5 +150,8 @@ class RecipeRepositoryImpl @Inject constructor(
 
     private companion object {
         const val PAGE_SIZE = 30
+
+        /** So viele ganze Rezepte holt eine Abfrage - Zubereitungen sind lang, und Android liest in 2-MB-Stuecken. */
+        const val READ_AT_ONCE = 200
     }
 }
