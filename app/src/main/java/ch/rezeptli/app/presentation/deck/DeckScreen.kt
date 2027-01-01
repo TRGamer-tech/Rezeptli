@@ -72,6 +72,7 @@ import ch.rezeptli.app.presentation.plan.labelRes
 import ch.rezeptli.app.presentation.swipe.RecipeInfoSheet
 import ch.rezeptli.app.presentation.swipe.SwipeCardStack
 import ch.rezeptli.app.presentation.swipe.SwipeDecisionButtons
+import ch.rezeptli.app.presentation.swipe.SwipeLayout
 import ch.rezeptli.app.presentation.swipe.rememberSwipeCardStackState
 
 /**
@@ -431,61 +432,60 @@ private fun SwipingStep(
     onFinishEarly: () -> Unit,
 ) {
     val stapel = rememberSwipeCardStackState()
-    Column(modifier = Modifier.fillMaxSize()) {
-        DeckProgress(uiState = uiState)
-
-        if (uiState.isEmpty) {
-            // Die naechsten Karten werden noch geprueft oder ihre Bilder geholt.
-            RezeptliLoader(modifier = Modifier.weight(1f))
-        } else {
-            SwipeCardStack(
-                cards = uiState.remainingCards,
-                onSwiped = { summary, liked ->
-                    // Der Stapel kennt nur RecipeSummary; die Kennung ist die Adresse.
-                    val eintrag = uiState.cards.firstOrNull { it.url.hashCode().toLong() == summary.id }
-                    if (eintrag != null) onSwiped(eintrag, liked)
-                },
-                state = stapel,
-                onInfo = { summary -> onInfo(summary.id) },
-                badge = { summary ->
-                    when {
-                        summary.cookCount > 0 -> stringResource(R.string.herkunft_gekocht, summary.cookCount)
-                        uiState.isOwnCard(summary.id) -> stringResource(R.string.herkunft_gespeichert)
-                        else -> null
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-
-        SwipeDecisionButtons(
-            onNo = { stapel.swipe(false) },
-            onYes = { stapel.swipe(true) },
-            enabled = !uiState.isEmpty,
-            onUndo = onUndo,
-            canUndo = uiState.canUndo,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-        )
-
-        // Ohne Ziel gibt es keine Zahl, bei der die Runde von selbst endet - dafuer
-        // dieser eigene, gut sichtbare Knopf statt der kleinen Textschaltflaeche oben.
-        if (uiState.target == null) {
-            BouncyOutlinedButton(
-                onClick = onFinishEarly,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-                    .heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.stapel_fertig))
+    SwipeLayout(
+        progress = { DeckProgress(uiState = uiState) },
+        stack = { platz ->
+            if (uiState.isEmpty) {
+                // Die naechsten Karten werden noch geprueft oder ihre Bilder geholt.
+                RezeptliLoader(modifier = platz)
+            } else {
+                SwipeCardStack(
+                    cards = uiState.remainingCards,
+                    onSwiped = { summary, liked ->
+                        // Der Stapel kennt nur RecipeSummary; die Kennung ist die Adresse.
+                        val eintrag = uiState.cards.firstOrNull { it.url.hashCode().toLong() == summary.id }
+                        if (eintrag != null) onSwiped(eintrag, liked)
+                    },
+                    state = stapel,
+                    onInfo = { summary -> onInfo(summary.id) },
+                    badge = { summary ->
+                        when {
+                            summary.cookCount > 0 -> stringResource(R.string.herkunft_gekocht, summary.cookCount)
+                            uiState.isOwnCard(summary.id) -> stringResource(R.string.herkunft_gespeichert)
+                            else -> null
+                        }
+                    },
+                    modifier = platz.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
-        }
-    }
+        },
+        buttons = {
+            SwipeDecisionButtons(
+                onNo = { stapel.swipe(false) },
+                onYes = { stapel.swipe(true) },
+                enabled = !uiState.isEmpty,
+                onUndo = onUndo,
+                canUndo = uiState.canUndo,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+            )
+
+            // Ohne Ziel gibt es keine Zahl, bei der die Runde von selbst endet - dafuer
+            // dieser eigene, gut sichtbare Knopf statt der kleinen Textschaltflaeche oben.
+            if (uiState.target == null) {
+                BouncyOutlinedButton(
+                    onClick = onFinishEarly,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.stapel_fertig))
+                }
+            }
+        },
+    )
 }
 
 /** Zeigt leise mit, wie weit die Runde ist - ohne den Stapel zu verdecken. */

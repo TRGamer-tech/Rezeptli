@@ -135,43 +135,45 @@ fun SwipeScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                else -> {
-                    SwipeProgress(
-                        decided = uiState.decidedCount,
-                        total = uiState.totalCount,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-
-                    SwipeCardStack(
-                        cards = uiState.cards,
-                        onSwiped = onSwiped,
-                        state = cardStackState,
-                        onInfo = { recipe -> onInfo(recipe.id) },
-                        badge = { recipe ->
-                            if (recipe.cookCount > 0) {
-                                stringResource(R.string.herkunft_gekocht, recipe.cookCount)
-                            } else {
-                                null
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-
-                    // Der Rueckweg sitzt zwischen Nein und Ja - dort, wo der Daumen ohnehin ist.
-                    SwipeDecisionButtons(
-                        onNo = { cardStackState.swipe(false) },
-                        onYes = { cardStackState.swipe(true) },
-                        onUndo = onUndo,
-                        canUndo = uiState.canUndo,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 32.dp, vertical = 20.dp),
-                    )
-                }
+                else -> SwipeLayout(
+                    progress = {
+                        SwipeProgress(
+                            decided = uiState.decidedCount,
+                            total = uiState.totalCount,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    },
+                    stack = { platz ->
+                        SwipeCardStack(
+                            cards = uiState.cards,
+                            onSwiped = onSwiped,
+                            state = cardStackState,
+                            onInfo = { recipe -> onInfo(recipe.id) },
+                            badge = { recipe ->
+                                if (recipe.cookCount > 0) {
+                                    stringResource(R.string.herkunft_gekocht, recipe.cookCount)
+                                } else {
+                                    null
+                                }
+                            },
+                            modifier = platz.padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    },
+                    buttons = {
+                        // Der Rueckweg sitzt zwischen Nein und Ja - dort, wo der Daumen ohnehin ist.
+                        SwipeDecisionButtons(
+                            onNo = { cardStackState.swipe(false) },
+                            onYes = { cardStackState.swipe(true) },
+                            onUndo = onUndo,
+                            canUndo = uiState.canUndo,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                        )
+                    },
+                )
             }
         }
     }

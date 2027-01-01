@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -349,6 +351,8 @@ private fun SwipeCardContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                // Auf einer niedrigen Karte oder mit grosser Schrift stuende der Titel sonst darueber.
+                .heightIn(min = SCRIM_MIN_HEIGHT * LocalDensity.current.fontScale)
                 .fillMaxHeight(SCRIM_FRACTION)
                 .background(
                     Brush.verticalGradient(
@@ -494,6 +498,7 @@ private const val STAMP_TILT = 12f
 
 /** Anteil der Karte, ueber den der Schatten von unten laeuft. */
 private const val SCRIM_FRACTION = 0.55f
+private val SCRIM_MIN_HEIGHT = 160.dp
 
 /** Mehr gleichzeitig zu zeichnen bringt nichts - man sieht nur die obersten. */
 private const val VISIBLE_CARDS = 3
