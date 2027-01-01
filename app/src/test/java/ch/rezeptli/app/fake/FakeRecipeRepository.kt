@@ -78,6 +78,10 @@ class FakeRecipeRepository(
             .filter { it.matches(filter) }
             .map { it.id }
 
+    /** Die Datenbank fuehrt den Zeitpunkt der Aenderung mit; hier verraet der Inhalt selbst, ob er sich geaendert hat. */
+    override suspend fun changeStamps(): Map<Long, Long> =
+        recipes.value.collection().associate { it.id to it.hashCode().toLong() }
+
     private fun Recipe.matches(filter: RecipeFilter): Boolean {
         val matchesQuery = filter.query.isBlank() || title.contains(filter.query, ignoreCase = true)
         val matchesTags = filter.tags.isEmpty() || tags.containsAll(filter.tags)

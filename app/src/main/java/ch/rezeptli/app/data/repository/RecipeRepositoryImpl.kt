@@ -81,6 +81,10 @@ class RecipeRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun changeStamps(): Map<Long, Long> = withContext(ioDispatcher) {
+        recipeDao.changes().associate { it.id to it.updatedAt }
+    }
+
     override suspend fun saveRecipe(recipe: Recipe): Long = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
         recipeDao.upsertRecipe(

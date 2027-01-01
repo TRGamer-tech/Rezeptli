@@ -9,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import ch.rezeptli.app.data.local.entity.CookMarkRow
 import ch.rezeptli.app.data.local.entity.IngredientEntity
+import ch.rezeptli.app.data.local.entity.RecipeChange
 import ch.rezeptli.app.data.local.entity.RecipeEntity
 import ch.rezeptli.app.data.local.entity.RecipeIdentity
 import ch.rezeptli.app.data.local.entity.RecipeStepEntity
@@ -164,6 +165,9 @@ abstract class RecipeDao {
      */
     @Query("SELECT id, title, sourceUrl, inCollection FROM recipes")
     abstract suspend fun identities(): List<RecipeIdentity>
+
+    @Query("SELECT id, updatedAt FROM recipes WHERE inCollection = 1")
+    abstract suspend fun changes(): List<RecipeChange>
 
     @Query("SELECT sourceUrl FROM recipes WHERE inCollection = 1 AND sourceUrl IS NOT NULL")
     abstract suspend fun savedSourceUrls(): List<String>

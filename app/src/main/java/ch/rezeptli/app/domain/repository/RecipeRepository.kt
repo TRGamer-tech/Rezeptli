@@ -41,6 +41,12 @@ interface RecipeRepository {
     /** IDs aller Rezepte, die zum Filter passen - in zufaelliger Reihenfolge. */
     suspend fun getFilteredRecipeIds(filter: RecipeFilter): List<Long>
 
+    /**
+     * Zu jedem Rezept der Sammlung ein Wert, der sich aendert, sobald jemand das Rezept bearbeitet.
+     * Wer sich etwas ueber ein Rezept gemerkt hat, sieht daran, ob es noch gilt.
+     */
+    suspend fun changeStamps(): Map<Long, Long>
+
     /** Legt ein Rezept an oder aktualisiert es und liefert dessen ID zurueck. */
     suspend fun saveRecipe(recipe: Recipe): Long
 

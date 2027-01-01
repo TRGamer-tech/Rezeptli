@@ -134,6 +134,12 @@ data class CookMarkRow(
     val cookCount: Int,
 )
 
+/** Wann ein Rezept zuletzt geaendert wurde - ohne es ganz zu laden. */
+data class RecipeChange(
+    val id: Long,
+    val updatedAt: Long,
+)
+
 /** Woran ein Rezept wiedererkannt wird - ohne es ganz zu laden. */
 data class RecipeIdentity(
     val id: Long,
