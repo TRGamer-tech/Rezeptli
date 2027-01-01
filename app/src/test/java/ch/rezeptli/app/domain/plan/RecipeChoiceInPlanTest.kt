@@ -199,6 +199,22 @@ class RecipeChoiceInPlanTest {
     }
 
     @Test
+    fun `hat das teuerste Gericht keinen Ersatz, wird beim naechstteuren gespart`() = wuerfe { zufall ->
+        // Beide gespeicherten Gerichte sind teuer und stehen fest - gespart werden kann nur beim Auffuellen.
+        val eigene = (1..2).map { gericht("Rindsbraten $it", id = it.toLong(), zutat = "Rindfleisch", gramm = 2_000.0) }
+        val teuer = (1..4).map { gericht("Lachs $it", zutat = "Lachs", gramm = 800.0) }
+        val guenstig = (1..4).map { gericht("Kartoffelpfanne $it") }
+
+        val plan = generator.generate(
+            (eigene + teuer + guenstig).shuffled(zufall),
+            profil(RecipeChoice.GESPEICHERT, tage = 5, budget = 60),
+            zufall,
+        )
+
+        assertEquals(eigene.titel() + plan.titel().filter { it.startsWith("Kartoffel") }, plan.titel().toSet())
+    }
+
+    @Test
     fun `beim Tauschen gilt dieselbe Auswahl - erst wenn nichts mehr frei ist, kommt anderes`() = wuerfe { zufall ->
         val profil = profil(RecipeChoice.HAEUFIG_GEKOCHT, tage = 1)
         val plan = generator.generate(alles, profil, zufall)

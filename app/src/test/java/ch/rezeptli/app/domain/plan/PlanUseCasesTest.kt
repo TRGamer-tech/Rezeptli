@@ -479,6 +479,17 @@ class PlanUseCasesTest {
     }
 
     @Test
+    fun `dasselbe Rezept zweimal in der Sammlung macht die Woche nicht voller`() = runTest {
+        // Mit "Omas Hackbraten" fuenf Rezepte fuer fuenf Abende - aber nur vier Gerichte.
+        sammle(listOf("Hackbraten eins", "Hackbraten eins", "Hackbraten zwei", "Hackbraten drei"))
+
+        planer(nurAbends(RecipeChoice.GESPEICHERT)).bauen()
+
+        assertEquals(5, titelImPlan().size)
+        assertEquals(4, titelImPlan().count { "ackbraten" in it }, "${titelImPlan()}")
+    }
+
+    @Test
     fun `nur Neues laesst das Gespeicherte draussen - auch, was eben erst gespeichert wurde`() = runTest {
         val planer = planer(nurAbends(RecipeChoice.NEU))
         planer.bauen()
