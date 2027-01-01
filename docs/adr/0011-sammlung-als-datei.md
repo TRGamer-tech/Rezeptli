@@ -94,3 +94,26 @@ kocht, hat vielleicht nie ein Rezept in die Sammlung gelegt.
 Ausserdem stehen bei jedem Rezept, sofern die Quelle sie nennt, `kcalProPortion` und
 `eiweissProPortion`. Geschätzte Werte werden nicht geschrieben – die rechnet die App nach
 dem Einlesen neu (siehe ADR 0013).
+
+## Nachtrag: eine Sicherung, auf die man sich verlassen kann
+
+Eine Durchsicht fand mehrere Wege, auf denen aus einer guten Sicherung eine schlechte wurde.
+Seither gilt:
+
+- **Fotos liegen verkleinert in der App** – höchstens 2048 Pixel lang, als JPEG. Vorher schrieb
+  der Export auch Fotos in die Datei, die das Einlesen danach ablehnte: eines ab 25 Megabyte,
+  alle zusammen ab zwei Gigabyte. Ein einziges Foto mit voller Auflösung genügte, und die ganze
+  Datei war wertlos. Grosse Fotos von früher verkleinert der Export beim Schreiben; was er
+  trotzdem weglassen muss, sagt die Meldung danach. Gelesen werden Fotos bis 64 Megabyte, damit
+  Sicherungen aus Version 1.2 nicht verloren sind.
+- **Einlesen ersetzt weiterhin nichts – mit zwei Ausnahmen.** Steht ein Rezept nur im
+  Wochenplan, so wie die Webseite es nennt, tritt die eigene Fassung aus der Datei an seine
+  Stelle. Auf einem neuen Telefon ist das der Normalfall, denn der erste Plan entsteht, bevor
+  man zum Einlesen kommt. Und fehlt die Datei eines Fotos auf dem Telefon – Androids eigene
+  Sicherung nimmt Fotos nicht mit –, kommt es aus der Exportdatei zurück.
+- **Export und Einlesen laufen zu Ende**, auch wenn man den Bildschirm dabei verlässt.
+- **Reicht der Platz auf dem Telefon nicht, kommt gar nichts an** statt Rezepte ohne Fotos.
+
+Fotos, die zu keinem Rezept mehr gehören, räumt die App höchstens einmal am Tag weg – aber nur,
+wenn sie älter als ein Tag sind, und nie, wenn die Datenbank leer ist oder sich nicht lesen
+lässt.

@@ -9,6 +9,7 @@ import ch.rezeptli.app.data.local.dao.RecipeDao
 import ch.rezeptli.app.data.mapper.toDomain
 import ch.rezeptli.app.data.mapper.toEntity
 import ch.rezeptli.app.di.IoDispatcher
+import ch.rezeptli.app.domain.model.CookMark
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
@@ -37,13 +38,7 @@ class RecipeRepositoryImpl @Inject constructor(
                 enablePlaceholders = false,
             ),
             pagingSourceFactory = {
-                recipeDao.pagedSummaries(
-                    query = filter.query.trim(),
-                    tags = filter.tags.toList(),
-                    tagCount = filter.tags.size,
-                    maxPrepTimeMinutes = filter.maxPrepTimeMinutes,
-                    cooked = filter.cooked,
-                )
+                recipeDao.pagedSummaries(filter)
             },
         ).flow.map { pagingData -> pagingData.map { it.toDomain() } }
 
@@ -72,13 +67,7 @@ class RecipeRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getFilteredRecipeIds(filter: RecipeFilter): List<Long> = withContext(ioDispatcher) {
-        recipeDao.filteredRecipeIds(
-            query = filter.query.trim(),
-            tags = filter.tags.toList(),
-            tagCount = filter.tags.size,
-            maxPrepTimeMinutes = filter.maxPrepTimeMinutes,
-            cooked = filter.cooked,
-        )
+        recipeDao.filteredRecipeIds(filter)
     }
 
     override suspend fun changeStamps(): Map<Long, Long> = withContext(ioDispatcher) {
@@ -137,15 +126,22 @@ class RecipeRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Planrezepte kommen aus dem Web und haben kein eigenes Foto auf dem Geraet - es
-     * bleibt also keine Datei zurueck, wenn sie hier in einem Rutsch verschwinden.
+     * Die meisten Planrezepte kommen aus dem Web und haben kein eigenes Foto auf dem Geraet. Wer aber ein selbst
+     * erfasstes Rezept entfernt, waehrend es im Plan steht, ueberlaesst es dem Plan - samt Foto. Verschwindet es
+     * hier, geht das Foto mit.
      */
     override suspend fun deleteUnusedPlanRecipes() = withContext(ioDispatcher) {
-        recipeDao.deleteUnusedPlanRecipes()
+        recipeDao.takeOutUnusedPlanRecipes().forEach { photoStorage.deletePhoto(it) }
     }
 
-    override suspend fun markCooked(id: Long, cookedAt: Long?) = withContext(ioDispatcher) {
+    override suspend fun photoUris(): List<String?> = withContext(ioDispatcher) { recipeDao.photoUris() }
+
+    override suspend fun markCooked(id: Long, cookedAt: Long?): CookMark? = withContext(ioDispatcher) {
         recipeDao.markCooked(id, cookedAt)
+    }
+
+    override suspend fun setCookMark(id: Long, mark: CookMark) = withContext(ioDispatcher) {
+        recipeDao.setCookMark(id, mark.lastCookedAt, mark.count)
     }
 
     private companion object {

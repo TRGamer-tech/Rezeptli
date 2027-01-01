@@ -102,8 +102,26 @@ data class RecipeFilter(
     val isActive: Boolean
         get() = query.isNotBlank() || tags.isNotEmpty() || maxPrepTimeMinutes != null || cooked != null
 
+    /**
+     * Die Woerter der Suche. Ein Rezept passt, wenn jedes davon irgendwo vorkommt - im Titel, in der
+     * Zubereitung oder in einer Zutat. Wer "Poulet Curry" sucht, meint auch "Curry mit Poulet".
+     *
+     * Begrenzt, weil im Suchfeld auch einmal ein ganzes Rezept landet: Mit tausend Woertern oder einem
+     * endlosen kaeme die Datenbank nicht zurecht.
+     */
+    val words: List<String>
+        get() = query
+            .split(WHITESPACE)
+            .filter { it.isNotEmpty() }
+            .take(MAX_WORDS)
+            .map { it.take(MAX_WORD_LENGTH) }
+
     companion object {
         val NONE = RecipeFilter()
+
+        private val WHITESPACE = Regex("\\s+")
+        private const val MAX_WORDS = 8
+        private const val MAX_WORD_LENGTH = 60
     }
 }
 

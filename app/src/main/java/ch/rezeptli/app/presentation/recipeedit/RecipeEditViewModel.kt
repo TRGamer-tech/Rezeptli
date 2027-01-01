@@ -5,14 +5,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ch.rezeptli.app.data.local.PhotoStorage
+import ch.rezeptli.app.di.ApplicationScope
 import ch.rezeptli.app.domain.usecase.ObserveRecipeUseCase
 import ch.rezeptli.app.domain.usecase.RecipeValidationError
 import ch.rezeptli.app.domain.usecase.SaveRecipeResult
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.presentation.common.form.IngredientDraft
 import ch.rezeptli.app.presentation.common.form.RecipeFormState
+import ch.rezeptli.app.presentation.common.form.SavedRecipeForm
 import ch.rezeptli.app.presentation.navigation.Destinations
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,15 +46,34 @@ sealed interface RecipeEditEvent {
  *
  * Das Rezept wird einmalig geladen und danach nur noch lokal im Formular gehalten -
  * ein laufendes Flow-Abo wuerde die Eingaben der Nutzerin ueberschreiben.
+ *
+ * Fotos wechseln ihren Besitzer erst mit dem Speichern. Bis dahin gehoert dem Rezept sein bisheriges,
+ * und jedes neue gehoert niemandem. Frueher verschwand die alte Datei schon beim Antippen von "Foto
+ * entfernen" - wer danach verwarf, hatte das Foto trotzdem verloren.
  */
 @HiltViewModel
 class RecipeEditViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val observeRecipe: ObserveRecipeUseCase,
     private val saveRecipe: SaveRecipeUseCase,
     private val photoStorage: PhotoStorage,
+    @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     private val recipeId: Long = savedStateHandle.get<Long>(Destinations.ARG_RECIPE_ID) ?: 0L
+    private val savedForm = SavedRecipeForm(savedStateHandle)
+
+    /** Das Foto, das dem gespeicherten Rezept gehoert. */
+    private var recipePhoto: String? = null
+
+    /**
+     * Fotos, die keinem Rezept gehoeren: neue, bis sie gespeichert sind - und das bisherige, sobald ein
+     * anderes gespeichert ist. Sie verschwinden, wenn der Bildschirm zugeht.
+     */
+    private var sparePhotos: Set<String> = savedStateHandle.get<ArrayList<String>>(KEY_SPARE_PHOTOS).orEmpty().toSet()
+        set(value) {
+            field = value
+            savedStateHandle[KEY_SPARE_PHOTOS] = ArrayList(value)
+        }
 
     private val _uiState = MutableStateFlow(
         RecipeEditUiState(isLoading = recipeId != 0L, isNewRecipe = recipeId == 0L),
@@ -62,9 +84,13 @@ class RecipeEditViewModel @Inject constructor(
     val events = _events.receiveAsFlow()
 
     init {
-        if (recipeId != 0L) {
+        val unfinished = savedForm.restore()
+        if (unfinished != null) {
+            resume(unfinished)
+        } else if (recipeId != 0L) {
             viewModelScope.launch {
                 val recipe = observeRecipe(recipeId).first()
+                recipePhoto = recipe?.photoUri
                 _uiState.update { state ->
                     if (recipe == null) {
                         state.copy(isLoading = false)
@@ -80,10 +106,23 @@ class RecipeEditViewModel @Inject constructor(
         }
     }
 
-    /** Uebernimmt einen Import-Vorschlag als Ausgangspunkt fuer die Bearbeitung. */
-    fun applyForm(form: RecipeFormState) {
-        _uiState.update { it.copy(form = form, hasUnsavedChanges = true) }
+    /** Android hat die App im Hintergrund beendet - es geht weiter mit dem, was im Formular stand. */
+    private fun resume(form: RecipeFormState) {
+        _uiState.update { it.copy(form = form, isLoading = false, hasUnsavedChanges = true) }
+        viewModelScope.launch {
+            val own = if (recipeId == 0L) null else observeRecipe(recipeId).first()?.photoUri
+            recipePhoto = own
+            // Das Formular kann tagelang gewartet haben. Ist das neue Foto noch da, zaehlt es ab jetzt wieder
+            // als frisch abgelegt; ist es weg, steht im Formular wieder das des Rezepts.
+            val picked = form.photoUri?.takeIf { it in sparePhotos } ?: return@launch
+            if (!photoStorage.keep(picked)) {
+                _uiState.update { if (it.form.photoUri == picked) it.copy(form = it.form.copy(photoUri = own)) else it }
+            }
+        }
     }
+
+    /** Uebernimmt einen Import-Vorschlag als Ausgangspunkt fuer die Bearbeitung. */
+    fun applyForm(form: RecipeFormState) = updateForm { form }
 
     fun onTitleChange(title: String) = updateForm { it.copy(title = title, titleError = false) }
 
@@ -117,24 +156,22 @@ class RecipeEditViewModel @Inject constructor(
         if (uri == null) return
         viewModelScope.launch {
             val stored = photoStorage.savePhoto(uri) ?: return@launch
-            val previous = _uiState.value.form.photoUri
+            sparePhotos += stored
             updateForm { it.copy(photoUri = stored) }
-            photoStorage.deletePhoto(previous)
         }
     }
 
-    fun onPhotoRemove() {
-        val previous = _uiState.value.form.photoUri
-        updateForm { it.copy(photoUri = null) }
-        viewModelScope.launch { photoStorage.deletePhoto(previous) }
-    }
+    fun onPhotoRemove() = updateForm { it.copy(photoUri = null) }
 
     fun onSave() {
         if (_uiState.value.isSaving) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
-            when (val result = saveRecipe(_uiState.value.form.toRecipe())) {
+            val recipe = _uiState.value.form.toRecipe()
+            when (val result = saveRecipe(recipe)) {
                 is SaveRecipeResult.Saved -> {
+                    handOver(recipe.photoUri)
+                    savedForm.clear()
                     _uiState.update { it.copy(isSaving = false, hasUnsavedChanges = false) }
                     _events.send(RecipeEditEvent.Saved(result.recipeId))
                 }
@@ -169,9 +206,30 @@ class RecipeEditViewModel @Inject constructor(
         viewModelScope.launch { _events.send(RecipeEditEvent.Discarded) }
     }
 
+    /** Ab jetzt gehoert [saved] dem Rezept - und sein bisheriges Foto niemandem mehr. */
+    private fun handOver(saved: String?) {
+        sparePhotos = (sparePhotos + setOfNotNull(recipePhoto)) - setOfNotNull(saved)
+        recipePhoto = saved
+    }
+
+    override fun onCleared() {
+        // Laeuft das Speichern noch, steht nicht fest, welches Foto das Rezept danach traegt. Dann bleibt hier
+        // alles liegen - was wirklich uebrig ist, raeumt die App spaeter auf.
+        if (!_uiState.value.isSaving) {
+            val spare = sparePhotos
+            appScope.launch { spare.forEach { photoStorage.deletePhoto(it) } }
+        }
+        super.onCleared()
+    }
+
     private fun updateForm(transform: (RecipeFormState) -> RecipeFormState) {
         _uiState.update { state ->
             state.copy(form = transform(state.form), hasUnsavedChanges = true)
         }
+        savedForm.store(_uiState.value.form)
+    }
+
+    private companion object {
+        const val KEY_SPARE_PHOTOS = "fotosOhneRezept"
     }
 }

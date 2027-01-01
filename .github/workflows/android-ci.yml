@@ -26,6 +26,10 @@ on:
         description: 'Nur fuer quellen-pruefen: genau diese Quelle ausfuehrlich (Teil der Adresse, leer = alle kurz)'
         type: string
         default: ''
+      vergleich:
+        description: 'Nur fuer start-messen: Stand, mit dem verglichen wird (Zweig oder Commit, leer = Debug-Build)'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -387,7 +391,21 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Beide APKs bauen
-        run: ./gradlew :app:assembleDebug :app:assembleVerteilung -Prezeptli.emulator --console=plain
+        env:
+          VERGLEICH: ${{ inputs.vergleich }}
+        run: |
+          cp tools/start-messen.sh /tmp/
+          ./gradlew :app:assembleVerteilung -Prezeptli.emulator --console=plain
+          cp app/build/outputs/apk/verteilung/app-verteilung.apk /tmp/neu.apk
+          if [ -z "$VERGLEICH" ]; then
+            ./gradlew :app:assembleDebug --console=plain
+            cp app/build/outputs/apk/debug/app-debug.apk /tmp/vorher.apk
+          else
+            git fetch -q --depth=1 origin "$VERGLEICH"
+            git checkout -q FETCH_HEAD
+            ./gradlew :app:assembleVerteilung -Prezeptli.emulator --console=plain
+            cp app/build/outputs/apk/verteilung/app-verteilung.apk /tmp/vorher.apk
+          fi
 
       - name: KVM freigeben
         run: |
@@ -397,6 +415,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Zweimal abwechselnd: Wird der Emulator mit der Zeit schneller, trifft das beide gleich.
       - name: Messen
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -405,7 +424,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash -c 'set -o pipefail; tools/start-messen.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/verteilung/app-verteilung.apk | tee -a "$GITHUB_STEP_SUMMARY"'
+          script: bash -c 'set -o pipefail; /tmp/start-messen.sh /tmp/vorher.apk /tmp/neu.apk /tmp/vorher.apk /tmp/neu.apk | tee -a "$GITHUB_STEP_SUMMARY"'
 
   publish-apk:
     name: APK veröffentlichen

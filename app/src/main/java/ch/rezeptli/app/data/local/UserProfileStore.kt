@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import ch.rezeptli.app.domain.profile.Appliance
 import ch.rezeptli.app.domain.profile.Country
 import ch.rezeptli.app.domain.profile.Cuisine
@@ -31,7 +30,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.profileDataStore: DataStore<Preferences> by preferencesDataStore(name = "profil")
+private val Context.profileDataStore: DataStore<Preferences> by settingsFile("profil")
 
 /**
  * Legt das Profil als Einstellungsdatei ab.

@@ -13,6 +13,7 @@ import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.domain.usecase.WebImportOutcome
 import ch.rezeptli.app.presentation.common.form.IngredientDraft
 import ch.rezeptli.app.presentation.common.form.RecipeFormState
+import ch.rezeptli.app.presentation.common.form.SavedRecipeForm
 import ch.rezeptli.app.presentation.navigation.Destinations
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -20,6 +21,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -53,7 +58,11 @@ data class RecipeImportUiState(
 }
 
 sealed interface RecipeImportEvent {
-    data class Saved(val recipeId: Long) : RecipeImportEvent
+    data class Saved(
+        val recipeId: Long,
+        /** Das Rezept gab es schon - die Korrekturen stehen jetzt dort. */
+        val correctedExisting: Boolean = false,
+    ) : RecipeImportEvent
 }
 
 @HiltViewModel
@@ -63,6 +72,16 @@ class RecipeImportViewModel @Inject constructor(
     private val loadWebRecipe: LoadWebRecipeUseCase,
     private val saveRecipe: SaveRecipeUseCase,
 ) : ViewModel() {
+    private val savedForm = SavedRecipeForm(savedStateHandle)
+    private val savedOriginal = SavedRecipeForm(savedStateHandle, key = "importoriginal")
+
+    /** Das Formular, wie es von der Rezeptseite kam - daran laesst sich ablesen, was jemand geaendert hat. */
+    private var loadedForm: RecipeFormState? = null
+        set(value) {
+            field = value
+            if (value == null) savedOriginal.clear() else savedOriginal.store(value)
+        }
+
     private val _uiState = MutableStateFlow(RecipeImportUiState())
     val uiState: StateFlow<RecipeImportUiState> = _uiState.asStateFlow()
 
@@ -76,10 +95,22 @@ class RecipeImportViewModel @Inject constructor(
         // direkt geladen, statt erst nach einem Text zu fragen. Geteilt werden kann auch das
         // Rezept selbst; das steht dann schon im Feld.
         val shared = savedStateHandle.get<String>(Destinations.ARG_URL).orEmpty()
-        if (shared.isNotBlank()) {
-            _uiState.update { it.copy(rawText = shared) }
+        _uiState.update { it.copy(rawText = shared) }
+        val kept = savedForm.restore()
+        if (kept != null) {
+            // Android hat die App beendet, waehrend jemand am Rezept korrigierte. Neu geladen waere
+            // die Korrektur weg.
+            loadedForm = savedOriginal.restore()
+            _uiState.update { it.copy(form = kept) }
+        } else {
             _uiState.value.link?.let(::loadFromUrl)
         }
+
+        _uiState
+            .map { it.form }
+            .distinctUntilChanged()
+            .onEach { form -> if (form == null) savedForm.clear() else savedForm.store(form) }
+            .launchIn(viewModelScope)
     }
 
     fun onTextChange(text: String) {
@@ -89,6 +120,7 @@ class RecipeImportViewModel @Inject constructor(
     /** Ein geleertes Feld beendet auch das Laden - sonst taucht das verworfene Rezept doch noch auf. */
     fun onClearText() {
         loading?.cancel()
+        loadedForm = null
         _uiState.update { RecipeImportUiState() }
     }
 
@@ -107,11 +139,10 @@ class RecipeImportViewModel @Inject constructor(
         loading = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingFromWeb = true, webError = null, nothingFound = false) }
             when (val outcome = loadWebRecipe(url, byHand = true)) {
-                is WebImportOutcome.Loaded -> _uiState.update {
-                    it.copy(
-                        form = RecipeFormState.from(outcome.recipe),
-                        isLoadingFromWeb = false,
-                    )
+                is WebImportOutcome.Loaded -> {
+                    val form = RecipeFormState.from(outcome.recipe)
+                    loadedForm = form
+                    _uiState.update { it.copy(form = form, isLoadingFromWeb = false) }
                 }
 
                 is WebImportOutcome.Failed -> _uiState.update {
@@ -127,6 +158,7 @@ class RecipeImportViewModel @Inject constructor(
             _uiState.update { it.copy(nothingFound = true, form = null) }
             return
         }
+        loadedForm = null
         val form = RecipeFormState.fromParsed(parsed)
         _uiState.update {
             it.copy(
@@ -175,10 +207,10 @@ class RecipeImportViewModel @Inject constructor(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
-            when (val result = saveRecipe(form.toRecipe())) {
+            when (val result = saveRecipe(form.toRecipe(), original = loadedForm?.toRecipe())) {
                 is SaveRecipeResult.Saved -> {
                     _uiState.update { it.copy(isSaving = false) }
-                    _events.send(RecipeImportEvent.Saved(result.recipeId))
+                    _events.send(RecipeImportEvent.Saved(result.recipeId, result.correctedExisting))
                 }
 
                 is SaveRecipeResult.Invalid -> _uiState.update { state ->

@@ -2,6 +2,8 @@ package ch.rezeptli.app.fake
 
 import ch.rezeptli.app.domain.archive.DocumentAccess
 import ch.rezeptli.app.domain.archive.PhotoFiles
+import ch.rezeptli.app.domain.archive.StorageFullException
+import ch.rezeptli.app.domain.archive.StoredPhoto
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -15,9 +17,26 @@ class FakePhotoFiles(
     val files = initial.toMutableMap()
     private var next = 1
 
-    override fun open(photoUri: String): InputStream? = files[photoUri]?.let(::ByteArrayInputStream)
+    /** Was geschieht, waehrend ein Foto abgelegt wird - etwa, dass jemand auf "Zurueck" tippt. */
+    var onSave: () -> Unit = {}
+
+    /** So gross wird ein Foto beim Verkleinern - `null`, wenn es sich nicht verkleinern laesst. */
+    var shrinksTo: Int? = null
+
+    /** So viele Fotos haben auf dem Telefon Platz. */
+    var room: Int = Int.MAX_VALUE
+
+    override fun sizeOf(photoUri: String): Long = files[photoUri]?.size?.toLong() ?: 0L
+
+    override fun open(photoUri: String, maxBytes: Long): InputStream? {
+        val photo = files[photoUri] ?: return null
+        val fitting = if (photo.size <= maxBytes) photo else shrinksTo?.takeIf { it <= maxBytes }?.let(photo::copyOf)
+        return fitting?.let(::ByteArrayInputStream)
+    }
 
     override fun save(input: InputStream, maxBytes: Long): String? {
+        onSave()
+        if (files.size >= room) throw StorageFullException()
         val bytes = input.readNBytes((maxBytes + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         if (bytes.isEmpty() || bytes.size > maxBytes) return null
         return "file:///fotos/neu-${next++}.jpg".also { files[it] = bytes }
@@ -26,6 +45,13 @@ class FakePhotoFiles(
     override fun delete(photoUri: String) {
         files.remove(photoUri)
     }
+
+    /** Seit wann ein Foto hier liegt - ohne Angabe seit jeher. */
+    val storedAt = mutableMapOf<String, Long>()
+
+    override fun all(): List<StoredPhoto> = files.keys.map { StoredPhoto(it, storedAt[it] ?: 1L) }
+
+    override var tidiedAt: Long = 0L
 }
 
 /** Die Dateien aus dem Dateidialog - im Speicher. */

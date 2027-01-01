@@ -15,7 +15,11 @@ enum class RecipeValidationError {
 }
 
 sealed interface SaveRecipeResult {
-    data class Saved(val recipeId: Long) : SaveRecipeResult
+    data class Saved(
+        val recipeId: Long,
+        /** Das Rezept gab es schon, und die Aenderungen daran sind uebernommen. */
+        val correctedExisting: Boolean = false,
+    ) : SaveRecipeResult
 
     data class Invalid(val errors: Set<RecipeValidationError>) : SaveRecipeResult
 }
@@ -28,12 +32,19 @@ sealed interface SaveRecipeResult {
  * Ein Rezept aus dem Web, das es schon gibt, wird nicht ein zweites Mal angelegt: Stand
  * es bisher nur im Wochenplan, kommt es in die Sammlung; war es schon dort, bleibt alles,
  * wie es ist. Vorher landete dasselbe Rezept doppelt in der Liste, wenn man es zweimal mochte.
+ *
+ * Nur wer vor dem Speichern etwas daran geaendert hat, will offenbar nicht, dass alles bleibt. Genau diese
+ * Aenderungen kommen dann ins vorhandene Rezept. Frueher fielen sie ohne ein Wort weg.
  */
 class SaveRecipeUseCase @Inject constructor(
     private val repository: RecipeRepository,
     private val splitter: InstructionSplitter,
 ) {
-    suspend operator fun invoke(recipe: Recipe): SaveRecipeResult {
+    /**
+     * [original] ist das Rezept, wie es von seiner Seite kam - anzugeben, wenn es vor dem Speichern
+     * jemand aendern konnte.
+     */
+    suspend operator fun invoke(recipe: Recipe, original: Recipe? = null): SaveRecipeResult {
         val errors = buildSet {
             if (recipe.title.isBlank()) add(RecipeValidationError.TITLE_BLANK)
             val prepTime = recipe.prepTimeMinutes
@@ -42,14 +53,6 @@ class SaveRecipeUseCase @Inject constructor(
             }
         }
         if (errors.isNotEmpty()) return SaveRecipeResult.Invalid(errors)
-
-        if (recipe.id == 0L) {
-            val existing = recipe.sourceUrl?.let { repository.findIdBySourceUrl(it) }
-            if (existing != null) {
-                repository.setInCollection(existing, inCollection = true)
-                return SaveRecipeResult.Saved(existing)
-            }
-        }
 
         val cleaned = recipe.copy(
             title = recipe.title.trim(),
@@ -72,7 +75,39 @@ class SaveRecipeUseCase @Inject constructor(
                 .ifEmpty { splitter.split(recipe.instructions) },
         )
 
-        return SaveRecipeResult.Saved(repository.saveRecipe(cleaned))
+        val existing = if (recipe.id == 0L) recipe.sourceUrl?.let { repository.findIdBySourceUrl(it) } else null
+        return if (existing != null) {
+            SaveRecipeResult.Saved(existing, correctedExisting = keepExisting(existing, cleaned, recipe, original))
+        } else {
+            SaveRecipeResult.Saved(repository.saveRecipe(cleaned))
+        }
+    }
+
+    /**
+     * Nimmt das Rezept [id] in die Sammlung und uebertraegt darauf, was sich von [original] zu [recipe]
+     * geaendert hat. Alles andere bleibt, wie es gespeichert ist - eigene Notizen und das eigene Foto
+     * stehen ja nicht im Formular. Liefert, ob etwas zu uebertragen war.
+     */
+    private suspend fun keepExisting(id: Long, cleaned: Recipe, recipe: Recipe, original: Recipe?): Boolean {
+        repository.setInCollection(id, inCollection = true)
+        if (original == null || recipe == original) return false
+        val stored = repository.getRecipe(id) ?: return false
+
+        fun <T> changed(part: (Recipe) -> T): Recipe = if (part(recipe) != part(original)) cleaned else stored
+        val text = changed { it.instructions }
+        repository.saveRecipe(
+            stored.copy(
+                title = changed { it.title }.title,
+                instructions = text.instructions,
+                steps = text.steps,
+                ingredients = changed { it.ingredients }.ingredients,
+                // Nur was dazukam oder wegfiel: Eigene Schlagworte des gespeicherten Rezepts zeigt das Formular nicht.
+                tags = (stored.tags - (original.tags - recipe.tags).toSet() + (recipe.tags - original.tags))
+                    .distinctBy { it.lowercase() },
+                prepTimeMinutes = changed { it.prepTimeMinutes }.prepTimeMinutes,
+            ),
+        )
+        return true
     }
 
     companion object {

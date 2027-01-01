@@ -48,6 +48,9 @@ enum class ArchiveError {
 
     /** Sie ist in Ordnung, enthaelt aber kein einziges Rezept. */
     EMPTY,
+
+    /** Auf dem Telefon ist zu wenig Platz fuer die Fotos. */
+    NO_SPACE,
 }
 
 class ArchiveException(
@@ -192,6 +195,7 @@ object RecipeArchive {
 
     /** Wirft [ArchiveException], wenn [text] keine Exportdatei ist. */
     fun decode(text: String): ArchiveContent {
+        if (isNestedTooDeeply(text)) throw ArchiveException(ArchiveError.UNREADABLE)
         val root = try {
             json.parseToJsonElement(text) as? JsonObject
         } catch (_: SerializationException) {
@@ -209,6 +213,29 @@ object RecipeArchive {
                 .mapNotNull { it.toRecipe() },
             preferences = (root["vorlieben"] as? JsonObject)?.toPreferences(),
         )
+    }
+
+    /**
+     * Ob [text] tiefer verschachtelt ist, als eine Exportdatei je waere.
+     *
+     * Der Leser geht fuer jede Ebene einen Schritt tiefer, und nach ein paar tausend beendet Android die App.
+     * Dafuer genuegen ein paar Kilobyte voller Klammern - also wird vor dem Lesen nachgezaehlt.
+     */
+    private fun isNestedTooDeeply(text: String): Boolean {
+        var depth = 0
+        var isInText = false
+        var isEscaped = false
+        for (char in text) {
+            when {
+                isEscaped -> isEscaped = false
+                isInText && char == '\\' -> isEscaped = true
+                char == '"' -> isInText = !isInText
+                isInText -> Unit
+                char == '[' || char == '{' -> if (++depth > MAX_DEPTH) return true
+                char == ']' || char == '}' -> depth -= 1
+            }
+        }
+        return false
     }
 
     /**
@@ -326,6 +353,8 @@ object RecipeArchive {
     private fun JsonObject.names(name: String): List<String> =
         (this[name] as? JsonArray)?.mapNotNull { it.primitive()?.content?.takeIf(String::isNotBlank) }.orEmpty()
 
+    /** Das Format selbst braucht fuenf Ebenen. */
+    private const val MAX_DEPTH = 64
     private const val MAX_RECIPES = 20_000
     private const val MAX_TITLE = 300
     private const val MAX_INSTRUCTIONS = 100_000

@@ -36,8 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -106,14 +108,26 @@ fun RecipeListRoute(
     val entfernt = stringResource(R.string.rezept_entfernt)
     val gekocht = stringResource(R.string.rezept_gekocht_vermerkt)
     val zurueckgenommen = stringResource(R.string.rezept_gekocht_zurueckgenommen)
+    val rueckgaengig = stringResource(R.string.rezept_gekocht_rueckgaengig)
 
     ObserveAsEvents(viewModel.events) { event ->
-        val meldung = when (event) {
-            is RecipeListEvent.Removed -> entfernt.format(event.title)
-            is RecipeListEvent.MarkedCooked -> gekocht.format(event.title)
-            is RecipeListEvent.CookedCleared -> zurueckgenommen.format(event.title)
+        scope.launch {
+            when (event) {
+                is RecipeListEvent.Removed -> snackbarHostState.showSnackbar(entfernt.format(event.title))
+
+                is RecipeListEvent.MarkedCooked -> {
+                    val antwort = snackbarHostState.showSnackbar(
+                        message = gekocht.format(event.title),
+                        actionLabel = rueckgaengig,
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (antwort == SnackbarResult.ActionPerformed) viewModel.onCookedUndo(event.recipeId, event.title)
+                }
+
+                is RecipeListEvent.CookedCleared ->
+                    snackbarHostState.showSnackbar(zurueckgenommen.format(event.title))
+            }
         }
-        scope.launch { snackbarHostState.showSnackbar(meldung) }
     }
 
     RecipeListScreen(

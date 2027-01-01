@@ -1,6 +1,7 @@
 package ch.rezeptli.app.domain.usecase
 
 import androidx.paging.PagingData
+import ch.rezeptli.app.domain.model.CookMark
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
@@ -79,19 +80,66 @@ class RememberServingsUseCase @Inject constructor(
 }
 
 /**
+ * Wie es vor einem Vermerk "gekocht" aussah - am Rezept, an der Mahlzeit im Plan und im Gedaechtnis des Plans.
+ *
+ * Ein Vermerk ueberschreibt den davor. Nur wer den alten Stand noch hat, kann ihn zuruecknehmen, ohne dass
+ * auch verloren geht, wann zuvor gekocht wurde.
+ */
+data class BeforeCooked(
+    val recipeId: Long,
+    /** Der Vermerk, der diesen Stand abgeloest hat. */
+    val markedAt: Long,
+    val mark: CookMark,
+    val mealCookedAt: Long?,
+    /** Je Erkennungszeichen des Gerichts, wann es dem Plan zufolge zuletzt gekocht wurde. */
+    val remembered: Map<String, Long?>,
+)
+
+/**
  * Haelt fest, dass ein Rezept gekocht wurde - am Rezept selbst und, falls es diese Woche
- * im Plan steht, an der Mahlzeit dort. Mit `null` wird der Vermerk zurueckgenommen.
+ * im Plan steht, an der Mahlzeit dort. Mit `null` wird der letzte Vermerk gestrichen.
  */
 class MarkRecipeCookedUseCase @Inject constructor(
     private val repository: RecipeRepository,
     private val planRepository: PlanRepository,
     private val memory: PlanMemory,
 ) {
-    suspend operator fun invoke(recipeId: Long, cookedAt: Long? = System.currentTimeMillis()) {
-        repository.markCooked(recipeId, cookedAt)
+    /** Liefert den Stand davor fuer [takeBack] - `null`, wenn kein neuer Vermerk dazukam. */
+    suspend operator fun invoke(
+        recipeId: Long,
+        cookedAt: Long? = System.currentTimeMillis(),
+    ): BeforeCooked? {
+        val keys = repository.getRecipe(recipeId)?.let(RecentlyCooked::keysOf).orEmpty()
+        val meal = planRepository
+            .currentPlan()
+            .filter { it.recipeId == recipeId }
+            .mapNotNull { it.cookedAt }
+            .maxOrNull()
+        val remembered = memory.cooked()
+
+        val mark = repository.markCooked(recipeId, cookedAt) ?: return null
         planRepository.markCooked(recipeId, cookedAt)
         // Der Plan merkt es sich fuer sich: Ein Rezept, das nur fuer ihn geholt wurde, ist mit
         // dem naechsten Plan wieder weg - und mit ihm der Vermerk am Rezept.
-        repository.getRecipe(recipeId)?.let { memory.noteCooked(RecentlyCooked.keysOf(it), cookedAt) }
+        memory.noteCooked(keys, cookedAt)
+
+        if (cookedAt == null) return null
+        return BeforeCooked(recipeId, cookedAt, mark, meal, keys.associateWith { remembered[it] })
+    }
+
+    /**
+     * Nimmt den letzten Vermerk zurueck.
+     *
+     * Mit [before] steht danach alles so da wie vor ihm. Ohne - oder wenn inzwischen ein anderer Vermerk
+     * dazukam - wird der letzte gestrichen; wann davor gekocht wurde, weiss dann niemand mehr.
+     */
+    suspend fun takeBack(recipeId: Long, before: BeforeCooked?) {
+        if (before == null || repository.getRecipe(recipeId)?.lastCookedAt != before.markedAt) {
+            invoke(recipeId, cookedAt = null)
+            return
+        }
+        repository.setCookMark(recipeId, before.mark)
+        planRepository.markCooked(recipeId, before.mealCookedAt)
+        before.remembered.forEach { (key, at) -> memory.noteCooked(listOf(key), at) }
     }
 }

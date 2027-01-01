@@ -5,8 +5,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.sqlite.db.SupportSQLiteQuery
 import ch.rezeptli.app.data.local.entity.CookMarkRow
 import ch.rezeptli.app.data.local.entity.IngredientEntity
 import ch.rezeptli.app.data.local.entity.RecipeChange
@@ -17,6 +19,7 @@ import ch.rezeptli.app.data.local.entity.RecipeSummaryProjection
 import ch.rezeptli.app.data.local.entity.RecipeTagEntity
 import ch.rezeptli.app.data.local.entity.RecipeWithDetails
 import ch.rezeptli.app.domain.model.CookMark
+import ch.rezeptli.app.domain.model.RecipeFilter
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -26,78 +29,23 @@ abstract class RecipeDao {
      * Zubereitung und Zutatennamen; Tags werden mit UND-Semantik gefiltert.
      *
      * Gezeigt wird nur die Sammlung - Rezepte, die bloss fuer den Wochenplan gespeichert
-     * sind, gehoeren nicht dazu. Mit [cooked] laesst sich auf schon Gekochtes (`true`) oder
-     * noch nie Gekochtes (`false`) einschraenken.
+     * sind, gehoeren nicht dazu.
      */
-    @Query(
-        """
-        SELECT
-            r.id AS id,
-            r.title AS title,
-            r.photoUri AS photoUri,
-            r.prepTimeMinutes AS prepTimeMinutes,
-            r.lastCookedAt AS lastCookedAt,
-            r.cookCount AS cookCount,
-            (SELECT group_concat(rt.tag, '|') FROM recipe_tags rt WHERE rt.recipeId = r.id) AS tags
-        FROM recipes r
-        WHERE
-            r.inCollection = 1
-            AND (:query = ''
-            OR r.title LIKE '%' || :query || '%'
-            OR r.instructions LIKE '%' || :query || '%'
-            OR EXISTS (SELECT 1 FROM ingredients i WHERE i.recipeId = r.id AND i.name LIKE '%' || :query || '%'))
-            AND (:maxPrepTimeMinutes IS NULL
-            OR (r.prepTimeMinutes IS NOT NULL AND r.prepTimeMinutes <= :maxPrepTimeMinutes))
-            AND (:tagCount = 0
-            OR (SELECT COUNT(DISTINCT t.tag) FROM recipe_tags t
-            WHERE t.recipeId = r.id AND t.tag IN (:tags)) = :tagCount)
-            AND (:cooked IS NULL
-            OR (:cooked = 1 AND r.lastCookedAt IS NOT NULL)
-            OR (:cooked = 0 AND r.lastCookedAt IS NULL))
-        ORDER BY r.title COLLATE NOCASE ASC
-        """,
-    )
-    abstract fun pagedSummaries(
-        query: String,
-        tags: List<String>,
-        tagCount: Int,
-        maxPrepTimeMinutes: Int?,
-        cooked: Boolean?,
-    ): PagingSource<Int, RecipeSummaryProjection>
+    fun pagedSummaries(filter: RecipeFilter): PagingSource<Int, RecipeSummaryProjection> =
+        summaries(RecipeFilterQuery.summaries(filter))
+
+    @RawQuery(observedEntities = [RecipeEntity::class, IngredientEntity::class, RecipeTagEntity::class])
+    protected abstract fun summaries(query: SupportSQLiteQuery): PagingSource<Int, RecipeSummaryProjection>
 
     /**
      * Die IDs aller Rezepte, die zum Filter passen - in zufaelliger Reihenfolge, damit
      * jede Swipe-Session anders aussieht. Es werden bewusst nur IDs geladen; die Karten
      * holt der Swipe-Screen erst, wenn er sie braucht.
      */
-    @Query(
-        """
-        SELECT r.id
-        FROM recipes r
-        WHERE
-            r.inCollection = 1
-            AND (:query = ''
-            OR r.title LIKE '%' || :query || '%'
-            OR r.instructions LIKE '%' || :query || '%'
-            OR EXISTS (SELECT 1 FROM ingredients i WHERE i.recipeId = r.id AND i.name LIKE '%' || :query || '%'))
-            AND (:maxPrepTimeMinutes IS NULL
-            OR (r.prepTimeMinutes IS NOT NULL AND r.prepTimeMinutes <= :maxPrepTimeMinutes))
-            AND (:tagCount = 0
-            OR (SELECT COUNT(DISTINCT t.tag) FROM recipe_tags t
-            WHERE t.recipeId = r.id AND t.tag IN (:tags)) = :tagCount)
-            AND (:cooked IS NULL
-            OR (:cooked = 1 AND r.lastCookedAt IS NOT NULL)
-            OR (:cooked = 0 AND r.lastCookedAt IS NULL))
-        ORDER BY RANDOM()
-        """,
-    )
-    abstract suspend fun filteredRecipeIds(
-        query: String,
-        tags: List<String>,
-        tagCount: Int,
-        maxPrepTimeMinutes: Int?,
-        cooked: Boolean?,
-    ): List<Long>
+    suspend fun filteredRecipeIds(filter: RecipeFilter): List<Long> = ids(RecipeFilterQuery.shuffledIds(filter))
+
+    @RawQuery
+    protected abstract suspend fun ids(query: SupportSQLiteQuery): List<Long>
 
     @Query(
         """
@@ -108,7 +56,7 @@ abstract class RecipeDao {
             r.prepTimeMinutes AS prepTimeMinutes,
             r.lastCookedAt AS lastCookedAt,
             r.cookCount AS cookCount,
-            (SELECT group_concat(rt.tag, '|') FROM recipe_tags rt WHERE rt.recipeId = r.id) AS tags
+            (SELECT group_concat(rt.tag, char(31)) FROM recipe_tags rt WHERE rt.recipeId = r.id) AS tags
         FROM recipes r
         WHERE r.id IN (:ids)
         """,
@@ -131,7 +79,7 @@ abstract class RecipeDao {
         JOIN recipes r ON r.id = t.recipeId
         WHERE r.inCollection = 1
         GROUP BY t.tag
-        ORDER BY COUNT(*) DESC, t.tag COLLATE NOCASE ASC
+        ORDER BY COUNT(*) DESC, t.tag COLLATE LOCALIZED ASC
         """,
     )
     abstract fun observeAllTags(): Flow<List<String>>
@@ -188,18 +136,42 @@ abstract class RecipeDao {
     @Query("DELETE FROM recipes WHERE inCollection = 0 AND id NOT IN (SELECT recipeId FROM plan_entries)")
     abstract suspend fun deleteUnusedPlanRecipes()
 
+    @Query(
+        """
+        SELECT photoUri FROM recipes
+        WHERE inCollection = 0 AND photoUri IS NOT NULL AND id NOT IN (SELECT recipeId FROM plan_entries)
+        """,
+    )
+    abstract suspend fun unusedPlanPhotos(): List<String>
+
+    /** Wie [deleteUnusedPlanRecipes], und liefert die Fotos, die damit niemandem mehr gehoeren. */
+    @Transaction
+    open suspend fun takeOutUnusedPlanRecipes(): List<String> {
+        val photos = unusedPlanPhotos()
+        deleteUnusedPlanRecipes()
+        return photos
+    }
+
+    /** Das Foto jedes Rezepts, auch der Planrezepte - `null` fuer eines ohne. Leer heisst: Es gibt kein Rezept. */
+    @Query("SELECT photoUri FROM recipes")
+    abstract suspend fun photoUris(): List<String?>
+
     @Query("SELECT lastCookedAt, cookCount FROM recipes WHERE id = :id")
     abstract suspend fun cookMark(id: Long): CookMarkRow?
 
     @Query("UPDATE recipes SET lastCookedAt = :cookedAt, cookCount = :cookCount WHERE id = :id")
     abstract suspend fun setCookMark(id: Long, cookedAt: Long?, cookCount: Int)
 
-    /** Vermerkt, dass gekocht wurde, und zaehlt mit - `null` nimmt den letzten Vermerk zurueck. */
+    /**
+     * Vermerkt, dass gekocht wurde, und zaehlt mit - `null` nimmt den letzten Vermerk zurueck.
+     * Liefert den Stand davor, oder `null`, wenn es das Rezept nicht gibt.
+     */
     @Transaction
-    open suspend fun markCooked(id: Long, cookedAt: Long?) {
-        val before = cookMark(id) ?: return
-        val after = CookMark(before.lastCookedAt, before.cookCount).after(cookedAt)
+    open suspend fun markCooked(id: Long, cookedAt: Long?): CookMark? {
+        val before = cookMark(id)?.let { CookMark(it.lastCookedAt, it.cookCount) } ?: return null
+        val after = before.after(cookedAt)
         setCookMark(id, after.lastCookedAt, after.count)
+        return before
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

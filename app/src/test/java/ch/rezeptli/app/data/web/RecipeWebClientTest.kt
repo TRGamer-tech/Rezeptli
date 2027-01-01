@@ -44,7 +44,7 @@ class RecipeWebClientTest {
     private var vorgestellt = 0L
     private val uhr = MonotonicClock { System.nanoTime() / 1_000_000 + vorgestellt }
 
-    private val web = RecipeWebClient(http, RobotsParser(), Dispatchers.IO, uhr)
+    private val web = RecipeWebClient({ http }, RobotsParser(), Dispatchers.IO, uhr)
 
     @AfterEach
     fun aufraeumen() = servers.forEach { it.shutdown() }
@@ -133,7 +133,7 @@ class RecipeWebClientTest {
         @Test
         fun `eine Zeitgrenze haelt, und die Verbindung ist danach frei`() = runBlocking {
             val geduldig = RecipeWebClient(
-                http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build(),
+                { http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build() },
                 RobotsParser(),
                 Dispatchers.IO,
                 uhr,

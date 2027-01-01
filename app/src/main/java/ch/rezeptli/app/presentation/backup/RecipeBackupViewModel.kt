@@ -42,12 +42,16 @@ sealed interface BackupMessage {
         val recipes: Int,
         /** Stehen auch die Vorlieben in der Datei? */
         val preferences: Boolean = false,
+        /** So viele eigene Fotos fehlen in der Datei. */
+        val missingPhotos: Int = 0,
     ) : BackupMessage
 
     data class Imported(
         val imported: Int,
         val skipped: Int,
         val preferences: ImportedPreferences = ImportedPreferences.NONE,
+        /** So viele Rezepte gab es schon, aber ihr Foto fehlte - es kam aus der Datei zurueck. */
+        val restoredPhotos: Int = 0,
     ) : BackupMessage
 
     data object ExportFailed : BackupMessage
@@ -117,7 +121,12 @@ class RecipeBackupViewModel @Inject constructor(
         if (target == null || state.isWorking) return
         work {
             when (val result = exportRecipes(target, includePreferences = state.includePreferences)) {
-                is ExportResult.Done -> BackupMessage.Exported(result.recipes, result.preferences)
+                is ExportResult.Done -> BackupMessage.Exported(
+                    recipes = result.recipes,
+                    preferences = result.preferences,
+                    missingPhotos = result.missingPhotos,
+                )
+
                 // Kann nur geschehen, wenn das letzte Rezept waehrend des Dateidialogs geloescht wurde.
                 ExportResult.Nothing -> null
                 ExportResult.Failed -> BackupMessage.ExportFailed
@@ -137,6 +146,7 @@ class RecipeBackupViewModel @Inject constructor(
                         imported = result.imported,
                         skipped = result.skipped,
                         preferences = if (offered != null) ImportedPreferences.OFFERED else ImportedPreferences.NONE,
+                        restoredPhotos = result.restoredPhotos,
                     )
                 }
 

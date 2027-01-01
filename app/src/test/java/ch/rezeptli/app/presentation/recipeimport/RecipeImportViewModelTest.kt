@@ -3,6 +3,7 @@ package ch.rezeptli.app.presentation.recipeimport
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import ch.rezeptli.app.domain.model.IngredientUnit
+import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.parser.RecipeTextParser
@@ -35,6 +36,17 @@ class RecipeImportViewModelTest {
     private val repository = FakeRecipeRepository()
 
     private val link = "https://www.swissmilk.ch/de/rezepte-kochideen/rezepte/SM1/waehe/"
+    private val adresse = "https://beispiel.ch/roesti"
+    private val seite = WebRecipe(
+        title = "Rösti",
+        ingredientLines = listOf("800 g Kartoffeln", "2 EL Butter"),
+        instructionSteps = listOf("Raffeln.", "Braten."),
+        instructions = "Raffeln.\nBraten.",
+        totalMinutes = 30,
+        sourceUrl = adresse,
+        sourceName = "Beispiel",
+    )
+
     private val web = FakeWebRecipeRepository(
         recipeByUrl = mapOf(
             link to WebRecipe(
@@ -43,6 +55,7 @@ class RecipeImportViewModelTest {
                 sourceUrl = link,
                 sourceName = "Swissmilk",
             ),
+            adresse to seite,
         ),
     )
 
@@ -207,5 +220,84 @@ class RecipeImportViewModelTest {
         mainDispatcher.testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(RecipeImportUiState(), viewModel.uiState.value)
+    }
+
+    @Test
+    fun `ein korrigierter Import uebersteht, dass Android die App beendet`() = runTest {
+        val handle = SavedStateHandle(mapOf(Destinations.ARG_URL to adresse))
+        repository.saveRecipe(gespeichert)
+        createViewModel(handle).onTitleChange("Berner Rösti")
+
+        // Was danach kommt, ist ein neuer Prozess: Nur der aufgehobene Zustand ist noch da.
+        val danach = createViewModel(handle)
+
+        assertEquals(
+            "Berner Rösti",
+            danach.uiState.value.form
+                ?.title,
+        )
+        assertEquals(1, web.loadCalls.size, "Noch einmal geladen waere die Korrektur weg")
+        danach.events.test {
+            danach.onSave()
+            assertEquals(RecipeImportEvent.Saved(4L, correctedExisting = true), awaitItem())
+        }
+    }
+
+    // ----------------------------------------------------- ein Link, den es schon als Rezept gibt
+
+    /** Schon gespeichert - mit eigenem Foto, eigener Notiz und schon dreimal gekocht. */
+    private val gespeichert = Recipe(
+        id = 4L,
+        title = "Rösti",
+        instructions = "Raffeln.\nBraten.\nMeine Notiz: doppelt Butter.",
+        tags = listOf("Lieblingsessen"),
+        photoUri = "file:///fotos/roesti.jpg",
+        cookCount = 3,
+        createdAt = 5L,
+        sourceUrl = adresse,
+        sourceName = "Beispiel",
+    )
+
+    private fun mitLink() = createViewModel(SavedStateHandle(mapOf(Destinations.ARG_URL to adresse)))
+
+    @Test
+    fun `Korrekturen an einem schon gespeicherten Rezept gehen nicht verloren`() = runTest {
+        repository.saveRecipe(gespeichert)
+        val viewModel = mitLink()
+        advanceUntilIdle()
+
+        viewModel.onTitleChange("Berner Rösti")
+        viewModel.onPrepTimeChange("45")
+        viewModel.onTagInputChange("Znacht")
+        viewModel.onTagAdd()
+        viewModel.events.test {
+            viewModel.onSave()
+            // Und es wird gesagt: Sonst wundert sich, wer ein neues Rezept erwartet.
+            assertEquals(RecipeImportEvent.Saved(4L, correctedExisting = true), awaitItem())
+        }
+
+        val rezept = repository.all().single()
+        assertEquals("Berner Rösti", rezept.title)
+        assertEquals(45, rezept.prepTimeMinutes)
+        // Was im Formular niemand angefasst hat, bleibt, wie es gespeichert ist - nicht, wie die Seite es nennt.
+        assertEquals(gespeichert.instructions, rezept.instructions)
+        assertEquals(listOf("Lieblingsessen", "Znacht"), rezept.tags)
+        assertEquals("file:///fotos/roesti.jpg", rezept.photoUri)
+        assertEquals(3, rezept.cookCount)
+        assertEquals(5L, rezept.createdAt)
+    }
+
+    @Test
+    fun `ohne Korrekturen bleibt ein schon gespeichertes Rezept, wie es ist`() = runTest {
+        repository.saveRecipe(gespeichert)
+        val viewModel = mitLink()
+        advanceUntilIdle()
+
+        viewModel.events.test {
+            viewModel.onSave()
+            assertEquals(RecipeImportEvent.Saved(4L, correctedExisting = false), awaitItem())
+        }
+
+        assertEquals(listOf(gespeichert), repository.all())
     }
 }

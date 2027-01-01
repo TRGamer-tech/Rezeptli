@@ -1,7 +1,9 @@
 package ch.rezeptli.app.presentation.recipelist
 
 import app.cash.turbine.test
+import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.plan.MealLabel
 import ch.rezeptli.app.domain.plan.PlanEntry
@@ -110,6 +112,34 @@ class RecipeListViewModelTest {
     }
 
     @Test
+    fun `was schon einmal gekocht wurde, gilt nie als noch nie gekocht`() = runTest {
+        // Zweimal gekocht, den letzten Vermerk entfernt: Das Datum ist weg, gekocht wurde es trotzdem.
+        repository.saveRecipe(Recipe(id = 5L, title = "Gulasch", lastCookedAt = null, cookCount = 1))
+
+        assertEquals(listOf("Rösti", "Gulasch"), repository.visible(RecipeFilter(cooked = true)).map { it.title })
+        assertEquals(listOf("Älplermagronen"), repository.visible(RecipeFilter(cooked = false)).map { it.title })
+    }
+
+    @Test
+    fun `gesucht wird nach allen Woertern, egal in welcher Reihenfolge und wo sie stehen`() = runTest {
+        repository.saveRecipe(
+            Recipe(
+                id = 5L,
+                title = "Curry mit Poulet",
+                instructions = "Mit 100% Kokosmilch aufkochen.",
+                ingredients = listOf(Ingredient(name = "Zitronengras")),
+            ),
+        )
+
+        fun treffer(suche: String) = repository.visible(RecipeFilter(query = suche)).map { it.title }
+
+        assertEquals(listOf("Curry mit Poulet"), treffer("poulet curry"))
+        assertEquals(listOf("Curry mit Poulet"), treffer("zitronengras  kokosmilch"))
+        assertEquals(emptyList<String>(), treffer("curry rösti"))
+        assertEquals(listOf("Curry mit Poulet"), treffer("100%"))
+    }
+
+    @Test
     fun `nach links gewischt wird erst gefragt und dann entfernt`() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -168,7 +198,7 @@ class RecipeListViewModelTest {
 
         viewModel.events.test {
             viewModel.onCookedConfirm()
-            assertEquals(RecipeListEvent.MarkedCooked("Älplermagronen"), awaitItem())
+            assertEquals(RecipeListEvent.MarkedCooked(1L, "Älplermagronen"), awaitItem())
         }
         assertNotNull(repository.current(1L)?.lastCookedAt)
         // Steht das Rezept im Wochenplan, ist die Mahlzeit dort ebenfalls abgehakt.
@@ -187,6 +217,31 @@ class RecipeListViewModelTest {
         }
 
         assertNull(repository.current(2L)?.lastCookedAt)
+    }
+
+    @Test
+    fun `gleich nach dem Vermerken zurueckgenommen, steht das fruehere Datum wieder da`() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        // Einmal ueber "Rueckgaengig" in der Meldung, einmal ueber "Vermerk entfernen" im Dialog.
+        val wege = listOf<() -> Unit>(
+            { viewModel.onCookedUndo(2L, "Rösti") },
+            {
+                viewModel.onCookedRequest(roesti)
+                viewModel.onCookedClear()
+            },
+        )
+        wege.forEach { zuruecknehmen ->
+            viewModel.onCookedRequest(roesti)
+            viewModel.onCookedConfirm()
+            assertEquals(1, repository.current(2L)?.cookCount)
+
+            zuruecknehmen()
+
+            assertEquals(1_700_000_000_000L, repository.current(2L)?.lastCookedAt)
+            assertEquals(0, repository.current(2L)?.cookCount)
+        }
     }
 
     @Test

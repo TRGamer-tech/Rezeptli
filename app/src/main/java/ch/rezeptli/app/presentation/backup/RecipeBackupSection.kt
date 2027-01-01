@@ -172,15 +172,24 @@ private fun PreferencesQuestion(offered: ArchivedPreferences, onAccept: () -> Un
 
 @Composable
 private fun BackupMessage.text(): String = when (this) {
-    is BackupMessage.Exported -> when {
-        !preferences -> pluralStringResource(R.plurals.sichern_exportiert, recipes, recipes)
-        recipes == 0 -> stringResource(R.string.sichern_nur_vorlieben_exportiert)
-        else -> pluralStringResource(R.plurals.sichern_exportiert_mit_vorlieben, recipes, recipes)
+    is BackupMessage.Exported -> {
+        val inhalt = when {
+            !preferences -> pluralStringResource(R.plurals.sichern_exportiert, recipes, recipes)
+            recipes == 0 -> stringResource(R.string.sichern_nur_vorlieben_exportiert)
+            else -> pluralStringResource(R.plurals.sichern_exportiert_mit_vorlieben, recipes, recipes)
+        }
+        // Wer sich auf eine Sicherung verlaesst, muss wissen, was in ihr fehlt.
+        val fehlt = if (missingPhotos == 0) {
+            null
+        } else {
+            pluralStringResource(R.plurals.sichern_fotos_fehlen, missingPhotos, missingPhotos)
+        }
+        listOfNotNull(inhalt, fehlt).joinToString(" ")
     }
 
     is BackupMessage.Imported -> {
-        // Zwei Saetze, jeder nur, wenn er etwas zu sagen hat: was mit den Rezepten geschah und
-        // was mit den Vorlieben.
+        // Jeder Satz nur, wenn er etwas zu sagen hat: was mit den Rezepten geschah, mit ihren Fotos und
+        // mit den Vorlieben.
         val rezepte = when {
             imported == 0 && skipped == 0 -> null
 
@@ -198,7 +207,12 @@ private fun BackupMessage.text(): String = when (this) {
             ImportedPreferences.NONE ->
                 if (rezepte == null) stringResource(R.string.sichern_vorlieben_gleich) else null
         }
-        listOfNotNull(rezepte, vorlieben).joinToString(" ")
+        val fotos = if (restoredPhotos == 0) {
+            null
+        } else {
+            pluralStringResource(R.plurals.sichern_fotos_zurueck, restoredPhotos, restoredPhotos)
+        }
+        listOfNotNull(rezepte, fotos, vorlieben).joinToString(" ")
     }
 
     BackupMessage.ExportFailed -> stringResource(R.string.sichern_fehler_schreiben)
@@ -212,6 +226,7 @@ private fun BackupMessage.text(): String = when (this) {
             ArchiveError.NEWER_VERSION -> R.string.sichern_fehler_neuer
             ArchiveError.TOO_LARGE -> R.string.sichern_fehler_gross
             ArchiveError.EMPTY -> R.string.sichern_fehler_leer
+            ArchiveError.NO_SPACE -> R.string.sichern_fehler_platz
         },
     )
 }

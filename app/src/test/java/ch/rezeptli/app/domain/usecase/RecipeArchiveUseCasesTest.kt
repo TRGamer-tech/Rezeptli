@@ -29,7 +29,12 @@ import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -425,5 +430,144 @@ class RecipeArchiveUseCasesTest {
 
         assertEquals(ImportResult.Done(imported = 2, skipped = 2), neu.importieren(datei))
         assertEquals(listOf("Butterbrot", "Rösti"), neu.rezepte().map { it.title })
+    }
+
+    // ------------------------------------------------- was beim Einlesen nicht verloren gehen darf
+
+    /** Die eigene Fassung eines Rezepts aus dem Netz: mit Notiz, eigenem Foto und Kochvermerk. */
+    private val meineRoesti = roesti.copy(
+        instructions = "Raffeln und in viel Butter braten.",
+        photoUri = "file:///fotos/roesti.jpg",
+        lastCookedAt = 1_700_000_000_000L,
+        cookCount = 12,
+    )
+
+    private suspend fun sicherungMit(vararg rezepte: Recipe): FakeDocuments {
+        val fotos = rezepte.mapNotNull { it.photoUri }.associateWith { jpeg }
+        return Telefon(rezepte = rezepte.toList(), fotos = fotos).also { it.exportieren(datei) }.dokumente
+    }
+
+    @Test
+    fun `die eigene Fassung gewinnt gegen die, die nur fuer den Wochenplan geholt wurde`() = runTest {
+        // Auf einem neuen Telefon entsteht der erste Plan, bevor man zum Einlesen kommt.
+        val neu = Telefon(
+            rezepte = listOf(roesti.copy(id = 9L, inCollection = false, photoUri = "https://beispiel.ch/r.jpg")),
+            dokumente = sicherungMit(meineRoesti),
+        )
+
+        assertEquals(ImportResult.Done(imported = 1, skipped = 0), neu.importieren(datei))
+
+        val rezept = neu.rezepte().single()
+        // Der Plan verweist auf die Nummer - sie bleibt, der Inhalt ist der eigene.
+        assertEquals(9L, rezept.id)
+        assertEquals("Raffeln und in viel Butter braten.", rezept.instructions)
+        assertEquals(12, rezept.cookCount)
+        assertEquals(1_700_000_000_000L, rezept.lastCookedAt)
+        assertEquals(setOf(rezept.photoUri), neu.fotos.files.keys)
+    }
+
+    @Test
+    fun `wer waehrend des Einlesens zurueckgeht, bekommt seine Rezepte trotzdem`() = runTest {
+        val neu = Telefon(dokumente = sicherungMit(hackbraten, meineRoesti))
+        val bildschirm = launch(UnconfinedTestDispatcher(testScheduler), start = CoroutineStart.LAZY) {
+            neu.importieren(datei)
+        }
+        // "Zurueck" mitten im ersten Foto: Der Bildschirm ist weg, das Einlesen laeuft noch.
+        neu.fotos.onSave = { bildschirm.cancel() }
+
+        bildschirm.start()
+        bildschirm.join()
+
+        // Frueher lagen danach alle Fotos auf dem Telefon, aber kein einziges Rezept.
+        assertEquals(listOf("Omas Hackbraten", "Rösti"), neu.rezepte().map { it.title })
+        assertEquals(neu.rezepte().map { it.photoUri }.toSet(), neu.fotos.files.keys)
+    }
+
+    @Test
+    fun `fehlt das Foto eines vorhandenen Rezepts, kommt es aus der Datei zurueck`() = runTest {
+        // So sieht es nach Androids eigener Sicherung aus: Die Rezepte sind da, die Fotos nicht.
+        val neu = Telefon(
+            rezepte = listOf(meineRoesti.copy(title = "Berner Rösti", photoUri = "file:///fotos/weg.jpg")),
+            dokumente = sicherungMit(meineRoesti),
+        )
+
+        assertEquals(ImportResult.Done(imported = 0, skipped = 1, restoredPhotos = 1), neu.importieren(datei))
+
+        // Nur das Foto - was seither am Rezept geaendert wurde, bleibt.
+        val rezept = neu.rezepte().single()
+        assertEquals("Berner Rösti", rezept.title)
+        assertEquals(setOf(rezept.photoUri), neu.fotos.files.keys)
+    }
+
+    @Test
+    fun `ein Foto, das auf dem Telefon liegt, wird nicht ersetzt`() = runTest {
+        val neu = Telefon(
+            rezepte = listOf(meineRoesti.copy(photoUri = "file:///fotos/besser.jpg")),
+            fotos = mapOf("file:///fotos/besser.jpg" to jpeg),
+            dokumente = sicherungMit(meineRoesti),
+        )
+
+        assertEquals(ImportResult.Done(imported = 0, skipped = 1), neu.importieren(datei))
+
+        assertEquals("file:///fotos/besser.jpg", neu.rezepte().single().photoUri)
+        assertEquals(setOf("file:///fotos/besser.jpg"), neu.fotos.files.keys)
+    }
+
+    @Test
+    fun `zweimal zugleich angestossen, entsteht kein Rezept doppelt`() = runTest {
+        val neu = Telefon(dokumente = sicherungMit(hackbraten, meineRoesti))
+        val halt = CompletableDeferred<Unit>()
+        neu.sammlung.beforeSave = { halt.await() }
+
+        // Hinausgegangen, zurueckgekommen, noch einmal getippt - das erste Einlesen laeuft noch.
+        val beide = List(2) { async(UnconfinedTestDispatcher(testScheduler)) { neu.importieren(datei) } }
+        halt.complete(Unit)
+
+        assertEquals(
+            listOf(ImportResult.Done(imported = 2, skipped = 0), ImportResult.Done(imported = 0, skipped = 2)),
+            beide.awaitAll(),
+        )
+        assertEquals(2, neu.rezepte().size)
+        assertEquals(2, neu.fotos.files.size)
+    }
+
+    @Test
+    fun `scheitert das Speichern mittendrin, bleibt kein Foto ohne Rezept zurueck`() = runTest {
+        val neu = Telefon(dokumente = sicherungMit(hackbraten, meineRoesti))
+        neu.sammlung.beforeSave = { if (neu.sammlung.savedRecipes.size == 1) error("Datenbank voll") }
+
+        assertTrue(runCatching { neu.importieren(datei) }.isFailure)
+
+        assertEquals(1, neu.rezepte().size)
+        assertEquals(neu.rezepte().map { it.photoUri }.toSet(), neu.fotos.files.keys)
+    }
+
+    @Test
+    fun `ist das Telefon voll, kommt gar nichts an statt Rezepte ohne Fotos`() = runTest {
+        val neu = Telefon(dokumente = sicherungMit(hackbraten, meineRoesti))
+        neu.fotos.room = 1
+
+        assertEquals(ImportResult.Failed(ArchiveError.NO_SPACE), neu.importieren(datei))
+
+        assertTrue(neu.rezepte().isEmpty())
+        assertTrue(neu.fotos.files.isEmpty())
+    }
+
+    @Test
+    fun `wer waehrend des Exports zurueckgeht, bekommt trotzdem eine ganze Datei`() = runTest {
+        val alt = altesTelefon()
+        val bildschirm = launch(UnconfinedTestDispatcher(testScheduler), start = CoroutineStart.LAZY) {
+            alt.exportieren(datei)
+        }
+        alt.sammlung.beforeRead = { bildschirm.cancel() }
+
+        bildschirm.start()
+        bildschirm.join()
+
+        alt.sammlung.beforeRead = {}
+        assertEquals(
+            ImportResult.Done(imported = 2, skipped = 0),
+            Telefon(dokumente = alt.dokumente).importieren(datei),
+        )
     }
 }

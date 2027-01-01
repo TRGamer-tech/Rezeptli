@@ -5,14 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import ch.rezeptli.app.domain.plan.PlanMemory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.planMemoryDataStore: DataStore<Preferences> by preferencesDataStore(name = "plan")
+private val Context.planMemoryDataStore: DataStore<Preferences> by settingsFile("plan")
 
 /**
  * Merkt sich als kleine Einstellungsdatei, was in dieser Woche verworfen, was zuletzt

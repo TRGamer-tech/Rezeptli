@@ -69,9 +69,9 @@ class FilterAuditTest {
                     .readTimeout(20, TimeUnit.SECONDS)
                     .build()
                 val uhr = MonotonicClock { System.nanoTime() / 1_000_000 }
-                val entries = PrebuiltIndexClient(client, Dispatchers.IO, uhr).deckSample()
+                val entries = PrebuiltIndexClient({ client }, Dispatchers.IO, uhr).deckSample()
                 assertTrue(entries != null, "Das Verzeichnis war nicht zu erreichen")
-                val web: PageFetcher = RecipeWebClient(client, RobotsParser(), Dispatchers.IO, uhr)
+                val web: PageFetcher = RecipeWebClient({ client }, RobotsParser(), Dispatchers.IO, uhr)
                 val deutsch = RecipeSourceCatalog.SEARCHABLE.filter { it.country.region == LanguageRegion.DEUTSCH }
                 run(entries.orEmpty(), deutsch, pagesPerSource = pagesPerSource()) { url, source ->
                     runCatching { web.fetch(url, source).text }.getOrNull()

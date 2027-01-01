@@ -62,7 +62,7 @@ class PrebuiltIndexClientTest {
 
     @Test
     fun `innerhalb weniger Stunden wird die Datei nur einmal geladen`() = runTest {
-        val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
+        val index = PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr)
 
         index.deckSample()
         jetzt += 2 * stunde
@@ -74,7 +74,7 @@ class PrebuiltIndexClientTest {
 
     @Test
     fun `am naechsten Tag kommt die neue Auswahl - nicht die vom ersten Start`() = runTest {
-        val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
+        val index = PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr)
         index.deckSample()
 
         titel = "Gulasch"
@@ -85,7 +85,7 @@ class PrebuiltIndexClientTest {
 
     @Test
     fun `ohne Netz bleibt die alte Auswahl - und es wird nicht bei jedem Aufruf neu versucht`() = runTest {
-        val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
+        val index = PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr)
         index.deckSample()
 
         titel = null
@@ -101,7 +101,7 @@ class PrebuiltIndexClientTest {
     @Test
     fun `ohne Netz und ohne alte Auswahl gibt es keinen Stapel`() = runTest {
         titel = null
-        val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
+        val index = PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr)
 
         assertEquals(null, index.deckSample())
     }
@@ -109,18 +109,18 @@ class PrebuiltIndexClientTest {
     @Test
     fun `ein kurzer Aussetzer bekommt eine zweite Chance, ein totes Netz nicht`() = runTest {
         titel = null
-        PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
+        PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
         assertEquals(2, abrufe, "Schnell gescheitert: noch einmal versuchen")
 
         abrufe = 0
         dauer = 30_000
-        PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
+        PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
         assertEquals(1, abrufe, "Nach einer halben Minute Schweigen wartet niemand noch einmal so lange")
     }
 
     @Test
     fun `liest das Verzeichnis einer Quelle - ohne Netz gibt es keins`() = runTest {
-        val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
+        val index = PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr)
 
         assertEquals(listOf(SitemapEntry("https://a.example/1", "Rösti")), index.entriesFor("a"))
 
