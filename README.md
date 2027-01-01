@@ -123,39 +123,48 @@ zu ihrer hochdeutschen Normalform.
 
 ## Datenschutz
 
-Es gibt kein Nutzerkonto, kein Analytics-SDK und keinen Absturzbericht-Dienst. Deine
-Rezepte, deine Einkaufsliste, deine Swipe-Entscheidungen und deine Angaben aus dem
-Onboarding bleiben auf dem Gerät. Eine Exportdatei entsteht nur, wenn du sie anlegst, und
-liegt dort, wo du sie hinlegst – die App lädt sie nirgends hoch.
+Es gibt kein Nutzerkonto und keinen Absturzbericht-Dienst, und wir sammeln keine
+Nutzungsdaten. Deine Rezepte, deine Einkaufsliste, deine Swipe-Entscheidungen und deine
+Angaben aus dem Onboarding bleiben auf dem Gerät. Eine Exportdatei entsteht nur, wenn du
+sie anlegst, und liegt dort, wo du sie hinlegst – die App lädt sie nirgends hoch.
 
-Drei Dinge verlassen es trotzdem – jedes nur dann, wenn du es auslöst:
+Vier Dinge brauchen trotzdem das Netz:
 
-**Wenn du im Web suchst oder ein Rezept von einer Adresse lädst**, ruft die App die
-betreffende Seite ab. Sie meldet sich unter eigenem Namen (`Rezeptli/1.0` mit Link auf
-dieses Repository), liest die robots.txt der Seite und hält sich an deren Regeln samt
-`Crawl-delay`. Deine Suchbegriffe gehen an niemanden: Gesucht wird in einem Verzeichnis,
-das die App vorher geladen hat, auf dem Gerät.
+**Rezepte aus dem Web.** Wenn du suchst, neue Rezepte wischst, einen Wochenplan bauen
+lässt oder ein Rezept von einer Adresse lädst, ruft die App die betreffenden Seiten ab.
+Sie meldet sich dort unter eigenem Namen (`Rezeptli/1.0` mit Link auf dieses Repository),
+liest die robots.txt der Seite und hält sich an deren Regeln samt `Crawl-delay`. Bilder
+solcher Rezepte liegen bei den Seiten und werden von dort geladen, wenn du sie ansiehst.
+Deine Suchbegriffe gehen an niemanden: Gesucht wird in einem Verzeichnis, das die App
+vorher geladen hat, auf dem Gerät.
 
-**Beim Laden dieses Verzeichnisses** holt die App eine Datei von GitHub Pages. Sie
-enthält Rezepttitel und Adressen der unterstützten Quellen und ist für alle dieselbe –
-daraus lässt sich nicht ablesen, wonach du suchst.
+**Dieses Verzeichnis** ist eine Datei auf GitHub Pages. Sie enthält Rezepttitel und
+Adressen der unterstützten Quellen und ist für alle dieselbe – daraus lässt sich nicht
+ablesen, wonach du suchst.
 
-**Wenn du zu zweit entscheidest**, gehen an unseren Pairing-Dienst: die Titel der Rezepte
-der Runde (zuerst die aller eurer gespeicherten Rezepte, die für beide passen), eure
-Entscheidungen dazu, und was ihr für die Runde ausschliesst – Ernährungsform,
-Unverträglichkeiten, Abneigungen. Das zweite Telefon muss davon erfahren, damit "kein
-Fisch" der einen Person auch für die andere gilt; gespeichert wird es für beide
-zusammengelegt, ohne Vermerk, von wem es stammt. Zutaten, Zubereitung und eigene Fotos
-bleiben hier – mit einer Ausnahme: Mögt ihr beide ein Rezept, das eine von euch selbst
-erfasst hat, gehen dessen Zutaten und Zubereitung (ohne Foto) über den Dienst an die
-andere Person, weil sie es sonst nicht übernehmen könnte. Der Dienst kennt keine Namen und
-keine Konten, die Kennung deines Geräts ist eine Zufallszahl, und nach zwölf Stunden wird
-die Runde samt allem, was dazugehört, gelöscht. Einzelheiten und der Quelltext stehen in
+**Wenn du zu zweit entscheidest**, gehen an unseren Pairing-Dienst: die Rezepte der Runde
+mit Titel, Quelladresse, Bildlink und Kochzeit (zuerst alle eure gespeicherten, die für
+beide passen), eure Entscheidungen dazu, was ihr sucht, und was ihr für die Runde
+ausschliesst – Ernährungsform, Unverträglichkeiten, Abneigungen. Das zweite Telefon muss
+davon erfahren, damit "kein Fisch" der einen Person auch für die andere gilt; gespeichert
+wird es für beide zusammengelegt, ohne Vermerk, von wem es stammt. Zutaten, Zubereitung
+und eigene Fotos bleiben hier – mit einer Ausnahme: Mögt ihr beide ein Rezept, das eine
+von euch selbst erfasst hat, gehen dessen Zutaten und Zubereitung (ohne Foto) über den
+Dienst an die andere Person, weil sie es sonst nicht übernehmen könnte. Der Dienst kennt
+keine Namen und keine Konten, die Kennung deines Geräts ist eine Zufallszahl, und
+spätestens nach zwölf Stunden wird die Runde samt allem, was dazugehört, gelöscht – wer
+sie eröffnet hat, kann das auch sofort tun. Einzelheiten und der Quelltext stehen in
 [`pairing/`](pairing/README.md).
 
-Ohne diese drei Funktionen läuft die App vollständig ohne Netz.
+**Wenn ein Rezept aus Frankreich oder Italien kommt** und dein Telefon auf Deutsch steht,
+übersetzt es ML Kit von Google – auf dem Gerät, der Text wird nicht verschickt. Das
+Sprachmodell lädt es beim ersten Mal über WLAN von Google, und es meldet dorthin Angaben
+zum Gerät, eine Kennung der Installation und Messwerte zum Ablauf. Was genau, steht auf
+der [Datenschutzseite](site/Datenschutz.html).
 
-**Berechtigungen:** Internet für die drei Dinge oben. Mitteilungen, Vibration und ein
+Alles andere läuft ohne Netz.
+
+**Berechtigungen:** Internet für die vier Dinge oben. Mitteilungen, Vibration und ein
 Dienst im Vordergrund für den Timer im Kochmodus – nur während ein Timer läuft, damit er
 auch bei gesperrtem Telefon klingelt. Um die Mitteilungen bittet die App, wenn du den
 ersten Timer startest; ohne sie klingelt der Timer trotzdem, nur zeigt Android dann keine

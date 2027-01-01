@@ -163,3 +163,27 @@ Aus dem Gebrauch der Fassung mit Frist kamen drei weitere Punkte:
   Prüfungen als gleitendes Fenster (zwölf zugleich, höchstens zwei je Quelle – die Abstände,
   die robots.txt verlangt, bleiben eingehalten) und hören auf, sobald genug Karten bestanden
   haben. Die Zahl der Karten ist dieselbe wie zuvor.
+
+## Nachtrag: Nichts verlieren, und wirklich löschen
+
+Eine Prüfung beider Seiten zusammen – App und Dienst – fand Stellen, an denen der
+Bildschirm mehr versprach, als geschah:
+
+- **Die Runde bleibt gemerkt, bis die Treffer untergebracht oder verlassen sind.** Vergessen
+  wurde sie, sobald sie zu Ende war. Beendete Android die App danach, waren die Treffer weg, obwohl sie beim
+  Dienst noch lagen – und ein selbst erfasstes Rezept liess sich nicht mehr nachreichen.
+- **Was im Funkloch geschieht, geht nicht verloren.** Gewischtes liegt auf dem Gerät, bis es
+  beim Dienst ist. Eine Einstellung, die am Netz scheitert, wird wiederholt, und gestartet
+  wird mit dem, was auf dem Bildschirm steht.
+- **Angaben lassen sich in der Lobby nachtragen.** Fällt dort auf, dass die Nüsse fehlen:
+  unterbrechen, ergänzen, fortsetzen. Ist es zu spät, sagt die App es. Mitgeschickt wird
+  nur, was jemand geändert hat – sonst käme beim Fortsetzen zurück, was für diese Runde
+  ausdrücklich abgewählt war.
+- **Nachgefragt wird zügig nur, solange jemand hinschaut.** Im Hintergrund alle fünfzehn
+  Sekunden (die eigenen Karten sollen auch dann in den Stapel, wenn man gerade den Code
+  verschickt), nach zehn Minuten gar nicht mehr.
+- **Zwölf Stunden sind zwölf Stunden.** Elf Stunden Laufzeit und stündliches Löschen statt
+  zwölf und täglich. Wer eröffnet hat, kann in jedem Abschnitt sofort löschen; die
+  eingeladene Person nicht – sonst nähme sie der anderen die Treffer weg.
+- **Der Dienst zählt mit, statt nach jeder Stimme alles neu zu zählen**, und hat Grenzen
+  für die Grösse und Häufigkeit von Anfragen. Zahlen und Gründe: `pairing/README.md`.

@@ -262,7 +262,7 @@
     <!-- Mehrspieler -->
     <string name="mehrspieler_titel">Zu zweit entscheiden</string>
     <string name="mehrspieler_einleitung">Ihr wischt beide durch denselben Stapel – zuerst eure gespeicherten Rezepte, danach auf Wunsch neue. Sobald ihr genug gemeinsam gefunden habt, ist die Runde vorbei.</string>
-    <string name="mehrspieler_datenschutz">Dafür gehen die Titel der Rezepte und eure Angaben zu Ernährung, Unverträglichkeiten und Abneigungen an unseren Pairing-Dienst – ohne Namen. Zutaten und Zubereitung bleiben auf deinem Gerät; nur wenn ihr beide ein Rezept mögt, das du selbst erfasst hast, gehen sie an die andere Person, damit sie es übernehmen kann. Nach zwölf Stunden wird die Runde gelöscht.</string>
+    <string name="mehrspieler_datenschutz">Dafür gehen an unseren Pairing-Dienst, ohne Namen: Titel, Quelladresse, Bildlink und Kochzeit der Rezepte, eure Entscheidungen, was ihr sucht, und eure Angaben zu Ernährung, Unverträglichkeiten und Abneigungen. Zutaten und Zubereitung bleiben auf deinem Gerät; nur wenn ihr beide ein Rezept mögt, das du selbst erfasst hast, gehen sie an die andere Person, damit sie es übernehmen kann. Spätestens nach zwölf Stunden wird die Runde gelöscht – wer sie eröffnet hat, kann das auch sofort tun.</string>
     <string name="mehrspieler_einladen">Runde eröffnen</string>
     <string name="mehrspieler_oder">oder</string>
     <string name="mehrspieler_code_eingeben">Code eingeben</string>

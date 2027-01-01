@@ -2,9 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Wird ausschliesslich fuer die Rezeptsuche und den Import von Rezeptseiten
-      gebraucht. Ohne diese Funktionen laeuft die App vollstaendig offline; es gibt
-      weder Analyse-Bibliotheken noch ein Nutzerkonto.
+      Fuer alles, was aus dem Netz kommt: Rezepte suchen, laden und wischen, den Wochenplan
+      zusammenstellen, Bilder der Rezeptseiten, die gemeinsame Runde und das Sprachmodell
+      zum Uebersetzen. Ohne diese Funktionen laeuft die App offline, und ein Nutzerkonto gibt
+      es nicht. Uebersetzt wird auf dem Geraet mit ML Kit - das meldet Google allerdings
+      Angaben zum Geraet und zum Ablauf. Was genau, steht in site/Datenschutz.html.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
