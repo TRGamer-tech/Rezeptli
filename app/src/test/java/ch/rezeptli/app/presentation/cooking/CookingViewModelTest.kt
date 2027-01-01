@@ -6,6 +6,7 @@ import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.steps.RecipeStep
 import ch.rezeptli.app.domain.steps.StepIngredientMatcher
 import ch.rezeptli.app.domain.timer.CookingTimer
+import ch.rezeptli.app.domain.timer.MonotonicClock
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.ObserveRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanMemory
@@ -51,14 +52,18 @@ class CookingViewModelTest {
     private val recipes = FakeRecipeRepository(listOf(risotto))
     private lateinit var timer: CookingTimer
 
-    private fun TestScope.createViewModel(): CookingViewModel {
-        timer = CookingTimer(backgroundScope) { testScheduler.currentTime }
+    private fun TestScope.createViewModel(
+        savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id)),
+    ): CookingViewModel {
+        val uhr = MonotonicClock { testScheduler.currentTime }
+        timer = CookingTimer(backgroundScope, uhr)
         return CookingViewModel(
-            savedStateHandle = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id)),
+            savedStateHandle = savedStateHandle,
             observeRecipe = ObserveRecipeUseCase(recipes),
             markCooked = MarkRecipeCookedUseCase(recipes, FakePlanRepository(), FakePlanMemory()),
             ingredientMatcher = StepIngredientMatcher(),
             cookingTimer = timer,
+            clock = uhr,
         ).also { runCurrent() }
     }
 
@@ -223,7 +228,7 @@ class CookingViewModelTest {
         val viewModel = createViewModel()
         viewModel.onNextStep()
         viewModel.onStartTimer()
-        runCurrent()
+        warte(60_000)
 
         viewModel.events.test {
             viewModel.onFinish()
@@ -266,6 +271,44 @@ class CookingViewModelTest {
         }
         // Mit dem Kochmodus endet auch das Klingeln.
         assertNull(timer.state.value)
+    }
+
+    @Test
+    fun `raeumt Android die App im Hintergrund weg, geht es beim selben Schritt weiter`() = runTest {
+        // Ueberleben tut nur, was im SavedStateHandle steht.
+        val ueberlebt = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id))
+        val vorher = createViewModel(ueberlebt)
+        vorher.onNextStep()
+        vorher.onNextStep()
+        vorher.onNextStep()
+        vorher.onPreviousStep()
+
+        assertEquals(2, createViewModel(ueberlebt).state.stepIndex)
+    }
+
+    @Test
+    fun `wer schnell weitertippt, hat das Rezept nicht gekocht`() = runTest {
+        val viewModel = createViewModel()
+
+        viewModel.events.test {
+            // "Fertig gekocht" steht, wo eben noch "Weiter" stand - der vierte Tipp trifft es.
+            repeat(3) {
+                viewModel.onNextStep()
+                warte(200)
+            }
+            assertTrue(viewModel.state.isLastStep)
+            viewModel.onFinish()
+            runCurrent()
+            expectNoEvents()
+            assertTrue(recipes.cookedIds.isEmpty())
+
+            // Wer den letzten Schritt gelesen hat, kommt wie gewohnt hinaus.
+            warte(1_000)
+            viewModel.onFinish()
+            runCurrent()
+            assertEquals(CookingEvent.Finished, awaitItem())
+        }
+        assertEquals(listOf(risotto.id), recipes.cookedIds)
     }
 
     @Test

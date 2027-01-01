@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.steps.RecipeStep
 import ch.rezeptli.app.domain.steps.StepIngredientMatcher
 import ch.rezeptli.app.domain.timer.CookingTimer
+import ch.rezeptli.app.domain.timer.MonotonicClock
 import ch.rezeptli.app.domain.timer.TimerState
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.ObserveRecipeUseCase
@@ -98,22 +99,29 @@ sealed interface CookingEvent {
  * weiter und klingelt, auch wenn das Telefon gesperrt wird oder kurz eine andere App offen
  * ist. Mit dem Kochmodus endet er aber - ein Timer, den man nirgends mehr sieht, waere eine
  * Falle. Deshalb fragt der Kochmodus nach, bevor er einen laufenden Timer verwirft.
+ *
+ * Der Schritt liegt im [SavedStateHandle]: Wer beim Kochen kurz etwas anderes nachschlaegt und
+ * zurueckkommt, soll nicht wieder beim ersten stehen, nur weil Android die App weggeraeumt hat.
  */
 @HiltViewModel
 class CookingViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     observeRecipe: ObserveRecipeUseCase,
     private val markCooked: MarkRecipeCookedUseCase,
     private val ingredientMatcher: StepIngredientMatcher,
     private val cookingTimer: CookingTimer,
+    private val clock: MonotonicClock,
 ) : ViewModel() {
     private val recipeId: Long = savedStateHandle[Destinations.ARG_RECIPE_ID] ?: 0L
 
-    private val _uiState = MutableStateFlow(CookingUiState())
+    private val _uiState = MutableStateFlow(CookingUiState(stepIndex = savedStateHandle[KEY_STEP] ?: 0))
     val uiState: StateFlow<CookingUiState> = _uiState.asStateFlow()
 
     private val _events = Channel<CookingEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    /** Wann zuletzt weitergeblaettert wurde - siehe [onFinish]. */
+    private var turnedAt: Long? = null
 
     init {
         observeRecipe(recipeId)
@@ -142,19 +150,25 @@ class CookingViewModel @Inject constructor(
 
     fun onNextStep() {
         if (!_uiState.value.hasNext) return
-        _uiState.update { it.copy(stepIndex = it.stepIndex + 1) }
+        turnedAt = clock.millis()
+        showStep(_uiState.value.stepIndex + 1)
     }
 
     fun onPreviousStep() {
         if (!_uiState.value.hasPrevious) return
-        _uiState.update { it.copy(stepIndex = it.stepIndex - 1) }
+        showStep(_uiState.value.stepIndex - 1)
     }
 
     /** Blaettert zu dem Schritt, zu dem der laufende Timer gehoert. */
     fun onShowTimerStep() {
         val state = _uiState.value
         val index = state.steps.indexOfFirst { it.position == state.timer?.stepPosition }
-        if (index >= 0) _uiState.update { it.copy(stepIndex = index) }
+        if (index >= 0) showStep(index)
+    }
+
+    private fun showStep(index: Int) {
+        savedStateHandle[KEY_STEP] = index
+        _uiState.update { it.copy(stepIndex = index) }
     }
 
     /** Eine Minute mehr oder weniger, bevor der Timer gestartet ist ([delta] = +1 oder -1). */
@@ -192,8 +206,18 @@ class CookingViewModel @Inject constructor(
     /** Schliessen ueber das Kreuz oder die Zurueck-Taste. */
     fun onCloseRequest() = leave(CookingExit.CLOSE)
 
-    /** Beendet den Kochmodus und vermerkt, dass das Rezept heute gekocht wurde. */
-    fun onFinish() = leave(CookingExit.FINISH)
+    /**
+     * Beendet den Kochmodus und vermerkt, dass das Rezept heute gekocht wurde.
+     *
+     * "Fertig gekocht" steht dort, wo eben noch "Weiter" stand. Wer schnell durch die Schritte
+     * tippt, traf es mit dem naechsten Tipp: Der Kochmodus war zu und das Rezept als gekocht
+     * vermerkt. Direkt nach dem Blaettern zaehlt der Knopf darum noch nicht.
+     */
+    fun onFinish() {
+        val sinceTurn = turnedAt?.let { clock.millis() - it }
+        if (sinceTurn != null && sinceTurn < TURN_PAUSE_MS) return
+        leave(CookingExit.FINISH)
+    }
 
     /** Die Rueckfrage ist beantwortet: Der Timer wird verworfen, der Kochmodus endet. */
     fun onExitConfirm() {
@@ -226,5 +250,12 @@ class CookingViewModel @Inject constructor(
     override fun onCleared() {
         cookingTimer.stop(recipeId)
         super.onCleared()
+    }
+
+    private companion object {
+        const val KEY_STEP = "schritt"
+
+        /** So lange nach dem Blaettern gilt ein Tipp noch dem Knopf, der eben dort stand. */
+        const val TURN_PAUSE_MS = 600L
     }
 }
