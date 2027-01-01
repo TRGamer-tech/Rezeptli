@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -270,12 +272,13 @@ internal fun BuildDialog(
     )
 }
 
-/** Noch kein Plan: der Topf brodelt und wartet auf die erste Woche. */
+/** Noch kein Plan: der Topf brodelt und wartet auf die erste Woche. Quer gehalten rollt die Seite. */
 @Composable
 private fun EmptyPlan(onBuildPlan: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -474,6 +477,7 @@ private fun ShoppingCard(uiState: PlanUiState, onClick: () -> Unit, modifier: Mo
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MealCard(
     meal: PlanEntry,
@@ -583,13 +587,22 @@ private fun MealCard(
                     )
                 }
             }
+            // Mit grosser Schrift ist eine Zeile zu kurz fuer alles. Dann brechen Etikett und Zeit um;
+            // der Preis bekommt seinen Platz zuerst. Vorher blieb fuer ihn nichts uebrig.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                LabelChip(meal.label)
-                meal.prepTimeMinutes?.let { PrepTimeLabel(it) }
-                Spacer(Modifier.weight(1f))
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    LabelChip(meal.label, modifier = Modifier.align(Alignment.CenterVertically))
+                    meal.prepTimeMinutes?.let {
+                        PrepTimeLabel(it, modifier = Modifier.align(Alignment.CenterVertically))
+                    }
+                }
                 Text(
                     text = formatMoney(meal.cost, currency),
                     style = RezeptliTheme.amountStyle,

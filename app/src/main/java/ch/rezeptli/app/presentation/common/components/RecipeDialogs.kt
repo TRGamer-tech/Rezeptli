@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -95,13 +96,13 @@ fun CookedDialog(
         confirmButton = {
             BouncyTextButton(onClick = onConfirm) { Text(stringResource(R.string.rezept_gekocht_bestaetigen)) }
         },
+        // Ohne Zeile darum: Der Dialog bricht die Knoepfe selbst um. In einer Zeile blieb mit grosser
+        // Schrift fuer "Abbrechen" neben "Vermerk entfernen" nichts uebrig.
         dismissButton = {
-            Row {
-                if (lastCookedAt != null) {
-                    BouncyTextButton(onClick = onClear) { Text(stringResource(R.string.rezept_gekocht_entfernen)) }
-                }
-                BouncyTextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            if (lastCookedAt != null) {
+                BouncyTextButton(onClick = onClear) { Text(stringResource(R.string.rezept_gekocht_entfernen)) }
             }
+            BouncyTextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -132,7 +133,11 @@ fun PortionDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.portionen_titel)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Mit grosser Schrift ist das hoeher als der Dialog: Dann rollt der Inhalt, die Knoepfe bleiben.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 AmountStepper(
                     value = persons,
                     caption = pluralStringResource(R.plurals.portionen_personen, persons),
@@ -183,7 +188,12 @@ fun PortionDialog(
     )
 }
 
-/** Minus, Zahl mit Beschriftung, Plus - gross genug fuer den Daumen, klein genug fuer einen Dialog. */
+/**
+ * Minus, Zahl mit Beschriftung, Plus - gross genug fuer den Daumen, klein genug fuer einen Dialog.
+ *
+ * Die Knoepfe bekommen ihren Platz zuerst, die Beschriftung nimmt den Rest und bricht um. Andersherum
+ * blieb mit grosser Schrift fuer das Plus nichts uebrig.
+ */
 @Composable
 fun AmountStepper(
     value: Int,
@@ -193,7 +203,7 @@ fun AmountStepper(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BouncyFilledTonalIconButton(
@@ -205,7 +215,7 @@ fun AmountStepper(
         }
         Column(
             modifier = Modifier
-                .widthIn(min = 120.dp)
+                .weight(1f)
                 .semantics(mergeDescendants = true) { contentDescription = "$value $caption" },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
