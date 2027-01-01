@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ch.rezeptli.app.R
@@ -74,11 +75,12 @@ fun RecipeInfoSheet(
                 }
                 info.minutes?.let { PrepTimeLabel(it) }
                 info.servings?.takeIf { it.isNotBlank() }?.let { portionen ->
+                    val anzahl = portionen.trim().toIntOrNull()
                     Text(
                         // Quellen schreiben mal "4", mal "4 Portionen", mal "1 Blech" - nur die
                         // nackte Zahl braucht ein Wort dazu.
-                        text = if (portionen.all(Char::isDigit)) {
-                            stringResource(R.string.karte_portionen, portionen)
+                        text = if (anzahl != null) {
+                            pluralStringResource(R.plurals.karte_portionen, anzahl, anzahl)
                         } else {
                             portionen
                         },

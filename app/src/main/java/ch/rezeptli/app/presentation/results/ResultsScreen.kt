@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -170,7 +171,11 @@ fun ResultsScreen(
             ) {
                 item(key = "header") {
                     Text(
-                        text = stringResource(R.string.results_count, uiState.matches.size),
+                        text = pluralStringResource(
+                            R.plurals.results_count,
+                            uiState.matches.size,
+                            uiState.matches.size,
+                        ),
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier
                             .padding(bottom = 4.dp)

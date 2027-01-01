@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -396,7 +397,7 @@ fun MealSlotPicker(
             }
         }
         Text(
-            text = stringResource(R.string.setup_tage_anzahl, profile.mealsPerWeek),
+            text = pluralStringResource(R.plurals.setup_tage_anzahl, profile.mealsPerWeek, profile.mealsPerWeek),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

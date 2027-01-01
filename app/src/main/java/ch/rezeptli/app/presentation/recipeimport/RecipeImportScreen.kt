@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -264,7 +265,7 @@ private fun PreviewStep(
                 )
                 Text(
                     text = if (ingredientCount > 0) {
-                        stringResource(R.string.import_ingredients_found, ingredientCount)
+                        pluralStringResource(R.plurals.import_ingredients_found, ingredientCount, ingredientCount)
                     } else {
                         stringResource(R.string.import_no_ingredients_found)
                     },

@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -60,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
-import ch.rezeptli.app.domain.model.AmountFormatter
 import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.timer.CookingTimer
 import ch.rezeptli.app.domain.timer.TimerState
@@ -77,7 +75,7 @@ import ch.rezeptli.app.presentation.common.components.MotionIcon
 import ch.rezeptli.app.presentation.common.components.RezeptliLoader
 import ch.rezeptli.app.presentation.common.components.RezeptliProgressBar
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
-import ch.rezeptli.app.presentation.common.label
+import ch.rezeptli.app.presentation.common.displayText
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
 import ch.rezeptli.app.presentation.common.theme.cardSurface
@@ -255,8 +253,6 @@ private fun CookingContent(
     timerActions: TimerActions,
     onFinish: () -> Unit,
 ) {
-    val swipeThreshold = LocalConfiguration.current.screenWidthDp / SWIPE_FRACTION
-
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -282,12 +278,14 @@ private fun CookingContent(
                 .pointerInput(uiState.stepIndex) {
                     var dragged = 0f
                     detectHorizontalDragGestures(
+                        onDragStart = { dragged = 0f },
                         onDragEnd = {
-                            // Nach links weiter, nach rechts zurueck - wie beim Blaettern.
-                            if (abs(dragged) > swipeThreshold) {
+                            // Nach links weiter, nach rechts zurueck - wie beim Blaettern. Gemessen in
+                            // Pixeln an der Karte selbst: Mit der Breite in dp verglichen genuegte auf
+                            // heutigen Telefonen ein Drittel der Strecke, und beim Lesen blaetterte es.
+                            if (abs(dragged) > size.width / SWIPE_FRACTION) {
                                 if (dragged < 0) onNextStep() else onPreviousStep()
                             }
-                            dragged = 0f
                         },
                     ) { _, amount -> dragged += amount }
                 },
@@ -402,7 +400,7 @@ private fun StepCard(
                 )
                 ingredients.forEach { ingredient ->
                     Text(
-                        text = ingredient.displayLine(),
+                        text = ingredient.displayText(),
                         style = RezeptliTheme.amountStyle,
                     )
                 }
@@ -599,16 +597,14 @@ private fun TimerStrip(
 
 /** Die Restzeit in Worten - fuer alle, die den Bildschirm vorgelesen bekommen. */
 @Composable
-private fun TimerState.spoken(): String =
-    stringResource(R.string.kochmodus_timer_rest, remainingSeconds / 60, remainingSeconds % 60)
-
-@Composable
-private fun Ingredient.displayLine(): String {
-    val amount = AmountFormatter.format(amount)
-    val unitLabel = unit.label()
-    return listOf(amount, unitLabel, name)
-        .filter { it.isNotBlank() }
-        .joinToString(" ")
+private fun TimerState.spoken(): String {
+    val minuten = remainingSeconds / 60
+    val sekunden = remainingSeconds % 60
+    return stringResource(
+        R.string.kochmodus_timer_rest,
+        pluralStringResource(R.plurals.kochmodus_timer_minuten, minuten, minuten),
+        pluralStringResource(R.plurals.kochmodus_timer_sekunden, sekunden, sekunden),
+    )
 }
 
 /**
@@ -620,7 +616,7 @@ private fun Ingredient.displayLine(): String {
 private fun RingingIcon() {
     val motion = RezeptliTheme.motion
     val winkel = if (motion.reduced) {
-        0f
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "klingeln")
         val wert by transition.animateFloat(
@@ -661,6 +657,7 @@ private fun Int.asClock(): String {
     }
 }
 
+/** Ab einem Viertel der Karte zaehlt eine Bewegung zur Seite als Blaettern. */
 private const val SWIPE_FRACTION = 4
 private const val SECONDS_PER_HOUR = 3600
 private const val RING_CYCLE_MS = 1200
