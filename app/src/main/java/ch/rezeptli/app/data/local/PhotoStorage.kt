@@ -53,6 +53,14 @@ class PhotoStorage @Inject constructor(
         delete(photoUri)
     }
 
+    /**
+     * Haelt ein Foto, das noch zu keinem Rezept gehoert, fuer einen weiteren Tag fest - so lange laesst der
+     * Hausputz der App es liegen. `false`, wenn es die Datei nicht mehr gibt.
+     */
+    suspend fun keep(photoUri: String): Boolean = withContext(ioDispatcher) {
+        ownFile(photoUri)?.also { it.setLastModified(System.currentTimeMillis()) } != null
+    }
+
     /** Die Datei hinter [photoUri] - aber nur, wenn sie wirklich im Fotoordner der App liegt. */
     private fun ownFile(photoUri: String): File? =
         runCatching { Uri.parse(photoUri).path?.let(::File) }
