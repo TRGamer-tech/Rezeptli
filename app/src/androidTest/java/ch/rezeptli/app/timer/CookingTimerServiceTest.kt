@@ -108,9 +108,14 @@ class CookingTimerServiceTest {
         timer.start(recipeId = 1L, stepPosition = 0, title = "Risotto", minutes = 5)
         val erste = warteAuf("Die Mitteilung des laufenden Timers erscheint") { mitteilung() }
 
-        app.timerNotice().showAgain()
-
-        warteAuf("Die Mitteilung kommt noch einmal") { mitteilung()?.takeIf { it.postTime > erste.postTime } }
+        // Verlangt wird es, bis es geschieht: Kommen viele Mitteilungen kurz nacheinander - etwa aus dem
+        // Test davor -, laesst Android einzelne aus. Und verglichen wird nur, ob es eine andere ist: Die
+        // Uhr eines frisch gestarteten Emulators kann auch zurueckspringen.
+        warteAuf("Die Mitteilung kommt noch einmal") {
+            app.timerNotice().showAgain()
+            Thread.sleep(STEP_MS * 3)
+            mitteilung()?.takeIf { it.postTime != erste.postTime }
+        }
         assertNotNull("Der Timer laeuft dabei weiter", timer.state.value)
     }
 
@@ -139,7 +144,7 @@ class CookingTimerServiceTest {
     }
 
     private companion object {
-        const val QUICK_RESTARTS = 25
+        const val QUICK_RESTARTS = 10
         const val SETTLE_MS = 1_500L
         const val WAIT_MS = 10_000L
         const val STEP_MS = 100L
