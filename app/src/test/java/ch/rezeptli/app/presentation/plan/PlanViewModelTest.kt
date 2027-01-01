@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.plan
 
+import android.database.sqlite.SQLiteFullException
 import app.cash.turbine.test
 import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
 import ch.rezeptli.app.domain.deck.DeckTitles
@@ -33,6 +34,9 @@ import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.plus
@@ -72,7 +76,11 @@ class PlanViewModelTest {
 
     private val profile = FakeUserProfileRepository(UserProfile())
 
-    private fun viewModel(rezepte: List<Recipe>, plan: List<PlanEntry> = emptyList()): PlanViewModel {
+    private fun viewModel(
+        rezepte: List<Recipe>,
+        plan: List<PlanEntry> = emptyList(),
+        replaceMeal: ReplaceMealUseCase? = null,
+    ): PlanViewModel {
         val recipes = FakeRecipeRepository(rezepte)
         val planRepository = FakePlanRepository(plan)
         val shopping = FakeShoppingListRepository()
@@ -96,7 +104,7 @@ class PlanViewModelTest {
             profileRepository = profile,
             observePlan = ObservePlanUseCase(planRepository),
             observeShoppingList = ObserveShoppingListUseCase(shopping),
-            replaceMeal = ReplaceMealUseCase(
+            replaceMeal = replaceMeal ?: ReplaceMealUseCase(
                 profile,
                 planRepository,
                 recipes,
@@ -188,6 +196,24 @@ class PlanViewModelTest {
         val frage = viewModel.uiState.value.buildQuestion!!
         assertEquals(false, frage.replacesPlan)
         assertEquals(1, frage.offer?.saved)
+    }
+
+    @Test
+    fun `laesst sich eine getauschte Mahlzeit nicht speichern, steht das da - und der naechste Tipp geht`() = runTest {
+        val tauschen = mockk<ReplaceMealUseCase>()
+        coEvery { tauschen(any(), any(), any()) } throws SQLiteFullException("database or disk is full") andThen true
+        val viewModel = viewModel(listOf(rezept(1)), plan = listOf(montag), replaceMeal = tauschen)
+        beobachte(viewModel)
+
+        viewModel.events.test {
+            viewModel.onReplace(montag.day, montag.slot)
+            assertEquals(PlanEvent.NotSaved, awaitItem())
+            assertNull(viewModel.uiState.value.replacing)
+
+            viewModel.onReplace(montag.day, montag.slot)
+            expectNoEvents()
+        }
+        coVerify(exactly = 2) { tauschen(any(), any(), any()) }
     }
 
     @Test

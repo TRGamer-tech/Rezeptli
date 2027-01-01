@@ -44,6 +44,9 @@ enum class PlanFailure {
 
     /** Es gab Rezepte, aber keines passte zu Ernaehrung, Unvertraeglichkeiten und Geraeten. */
     NOTHING_FITS,
+
+    /** Der Plan war gewaehlt, aber das Telefon konnte ihn nicht speichern - es ist voll. */
+    NOT_SAVED,
 }
 
 sealed interface PlanOutcome {

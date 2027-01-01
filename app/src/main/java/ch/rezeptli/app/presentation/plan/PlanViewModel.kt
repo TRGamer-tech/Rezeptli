@@ -18,6 +18,7 @@ import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
+import ch.rezeptli.app.presentation.common.isDeviceFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,6 +79,9 @@ data class PlanUiState(
 
 sealed interface PlanEvent {
     data object NoAlternative : PlanEvent
+
+    /** Es gab eine Alternative, aber das Telefon konnte sie nicht speichern. */
+    data object NotSaved : PlanEvent
 
     /** Die Auswahl ist gespeichert - jetzt wird gebaut. */
     data object Build : PlanEvent
@@ -141,9 +145,14 @@ class PlanViewModel @Inject constructor(
         if (replacing.value != null) return
         replacing.value = PlanPlace(day, slot)
         viewModelScope.launch {
-            val replaced = replaceMeal(day, slot)
-            replacing.value = null
-            if (!replaced) _events.send(PlanEvent.NoAlternative)
+            try {
+                if (!replaceMeal(day, slot)) _events.send(PlanEvent.NoAlternative)
+            } catch (e: Exception) {
+                if (!e.isDeviceFailure()) throw e
+                _events.send(PlanEvent.NotSaved)
+            } finally {
+                replacing.value = null
+            }
         }
     }
 

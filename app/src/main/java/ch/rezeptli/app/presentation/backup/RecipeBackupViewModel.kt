@@ -10,6 +10,7 @@ import ch.rezeptli.app.domain.usecase.ExportResult
 import ch.rezeptli.app.domain.usecase.ImportRecipesUseCase
 import ch.rezeptli.app.domain.usecase.ImportResult
 import ch.rezeptli.app.domain.usecase.ObserveRecipeCountUseCase
+import ch.rezeptli.app.presentation.common.isDeviceFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +56,10 @@ sealed interface BackupMessage {
         val reason: ArchiveError,
     ) : BackupMessage
 
-    val isError: Boolean get() = this is ExportFailed || this is ImportFailed
+    /** Mit der Datei war alles in Ordnung, aber das Telefon konnte nicht speichern, was darin steht. */
+    data object NotSaved : BackupMessage
+
+    val isError: Boolean get() = this is ExportFailed || this is ImportFailed || this is NotSaved
 }
 
 data class RecipeBackupUiState(
@@ -168,7 +172,14 @@ class RecipeBackupViewModel @Inject constructor(
     private fun work(block: suspend () -> BackupMessage?) {
         _uiState.update { it.copy(isWorking = true, message = null, offeredPreferences = null) }
         viewModelScope.launch {
-            val message = block()
+            val message = try {
+                block()
+            } catch (e: Exception) {
+                // Eine Sammlung mit vielen Fotos braucht Platz. Was schon eingelesen ist, bleibt -
+                // und dieselbe Datei noch einmal zu lesen holt nur den Rest.
+                if (!e.isDeviceFailure()) throw e
+                BackupMessage.NotSaved
+            }
             _uiState.update { it.copy(isWorking = false, message = message) }
         }
     }

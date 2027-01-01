@@ -185,6 +185,7 @@ private fun Failure(
     val (title, text) = when (failure) {
         PlanFailure.NO_RECIPES -> R.string.bauen_fehler_keine_rezepte_titel to R.string.bauen_fehler_keine_rezepte_text
         PlanFailure.NOTHING_FITS -> R.string.bauen_fehler_passt_nichts_titel to R.string.bauen_fehler_passt_nichts_text
+        PlanFailure.NOT_SAVED -> R.string.bauen_fehler_nicht_gespeichert_titel to R.string.nicht_gespeichert
     }
     Text(
         text = stringResource(title),

@@ -6,6 +6,7 @@ import ch.rezeptli.app.domain.plan.GeneratePlanUseCase
 import ch.rezeptli.app.domain.plan.PlanFailure
 import ch.rezeptli.app.domain.plan.PlanOutcome
 import ch.rezeptli.app.domain.plan.PlanStage
+import ch.rezeptli.app.presentation.common.isDeviceFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,10 +52,17 @@ class PlanBuildViewModel @Inject constructor(
     private fun build() {
         _uiState.value = PlanBuildUiState()
         viewModelScope.launch {
-            val outcome = generatePlan { stage -> _uiState.update { it.copy(stage = stage) } }
-            when (outcome) {
-                is PlanOutcome.Built -> _events.send(PlanBuildEvent.Built)
-                is PlanOutcome.Failed -> _uiState.update { it.copy(failure = outcome.reason) }
+            val failure = try {
+                val outcome = generatePlan { stage -> _uiState.update { it.copy(stage = stage) } }
+                (outcome as? PlanOutcome.Failed)?.reason
+            } catch (e: Exception) {
+                if (!e.isDeviceFailure()) throw e
+                PlanFailure.NOT_SAVED
+            }
+            if (failure == null) {
+                _events.send(PlanBuildEvent.Built)
+            } else {
+                _uiState.update { it.copy(failure = failure) }
             }
         }
     }

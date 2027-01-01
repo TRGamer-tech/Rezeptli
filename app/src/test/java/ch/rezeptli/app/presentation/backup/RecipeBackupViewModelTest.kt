@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.backup
 
+import android.database.sqlite.SQLiteFullException
 import ch.rezeptli.app.domain.archive.ArchiveError
 import ch.rezeptli.app.domain.archive.RecipeArchiveReader
 import ch.rezeptli.app.domain.archive.RecipeArchiveWriter
@@ -51,8 +52,10 @@ class RecipeBackupViewModelTest {
         vararg rezepte: Recipe,
         profil: FakeUserProfileRepository = FakeUserProfileRepository(UserProfile(onboardingCompleted = true)),
         aussehen: FakeAppearanceRepository = FakeAppearanceRepository(),
+        istVoll: Boolean = false,
     ): RecipeBackupViewModel {
         val sammlung = FakeRecipeRepository(rezepte.toList())
+        if (istVoll) sammlung.saveError = SQLiteFullException("database or disk is full")
         val plan = FakePlanRepository()
         return RecipeBackupViewModel(
             observeRecipeCount = ObserveRecipeCountUseCase(sammlung),
@@ -120,6 +123,23 @@ class RecipeBackupViewModelTest {
         assertEquals(BackupMessage.Exported(recipes = 2, preferences = true), viewModel.uiState.value.message)
         assertFalse(viewModel.uiState.value.isWorking)
         assertTrue(dokumente.files.getValue(datei).isNotEmpty())
+    }
+
+    @Test
+    fun `reicht der Platz fuer die eingelesenen Rezepte nicht, steht das da`() = runTest {
+        createViewModel(roesti).onExportTo(datei)
+        advanceUntilIdle()
+        val viewModel = createViewModel(istVoll = true)
+
+        viewModel.onImportFrom(datei)
+        advanceUntilIdle()
+
+        assertEquals(BackupMessage.NotSaved, viewModel.uiState.value.message)
+        assertTrue(
+            viewModel.uiState.value.message!!
+                .isError,
+        )
+        assertFalse(viewModel.uiState.value.isWorking, "Ein zweiter Anlauf muss moeglich bleiben")
     }
 
     @Test
