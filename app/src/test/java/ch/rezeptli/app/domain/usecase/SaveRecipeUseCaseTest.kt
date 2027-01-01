@@ -106,4 +106,30 @@ class SaveRecipeUseCaseTest {
         // Ohne Adresse gibt es nichts, woran sich "dasselbe" festmachen liesse.
         assertEquals(2, repository.all().size)
     }
+
+    @Test
+    fun `geaenderte Zutaten und Schritte kommen ins vorhandene Rezept, so wie sie im Formular stehen`() = runTest {
+        val seite = Recipe(
+            title = "Rösti",
+            instructions = "Raffeln. Braten.",
+            ingredients = listOf(Ingredient(name = "Kartoffeln", amount = 800.0)),
+            tags = listOf("Beilage", "Beispiel"),
+            sourceUrl = "https://beispiel.ch/roesti",
+        )
+        val id = (saveRecipe(seite) as SaveRecipeResult.Saved).recipeId
+        val korrigiert = seite.copy(
+            instructions = "Raffeln.\n\nIn Butter braten.",
+            ingredients = listOf(Ingredient(name = "Kartoffeln", amount = 1000.0), Ingredient(name = "Butter")),
+            tags = listOf("Beispiel"),
+        )
+
+        val ergebnis = saveRecipe(korrigiert, original = seite)
+
+        assertEquals(SaveRecipeResult.Saved(id, correctedExisting = true), ergebnis)
+        val rezept = repository.all().single()
+        assertEquals("Raffeln.\n\nIn Butter braten.", rezept.instructions)
+        assertEquals(listOf("Raffeln.", "In Butter braten."), rezept.steps.map { it.text })
+        assertEquals(listOf(1000.0, null), rezept.ingredients.map { it.amount })
+        assertEquals(listOf("Beispiel"), rezept.tags)
+    }
 }

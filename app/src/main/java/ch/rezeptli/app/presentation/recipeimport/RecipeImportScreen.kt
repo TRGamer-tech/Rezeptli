@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.recipeimport
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -55,9 +57,17 @@ fun RecipeImportRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
-            is RecipeImportEvent.Saved -> onSaved(event.recipeId)
+            is RecipeImportEvent.Saved -> {
+                // Der Bildschirm geht gleich zu - eine Meldung an seinem unteren Rand ginge mit ihm.
+                if (event.correctedExisting) {
+                    Toast.makeText(context, R.string.import_vorhandenes_geaendert, Toast.LENGTH_LONG).show()
+                }
+                onSaved(event.recipeId)
+            }
         }
     }
 

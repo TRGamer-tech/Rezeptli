@@ -178,6 +178,7 @@
     <string name="websearch_retry">Nochmal versuchen</string>
     <string name="websearch_open">Im Web suchen</string>
     <string name="import_url_hint">Rezepttext einfügen – oder einen Link zu einem Rezept</string>
+    <string name="import_vorhandenes_geaendert">Dieses Rezept hattest du schon. Deine Änderungen sind übernommen.</string>
     <string name="import_loading_web">Rezept wird geladen…</string>
     <string name="import_analyse_url">Rezept laden</string>
     <string name="error_no_connection">Keine Verbindung. Prüf dein Internet und versuch es nochmal.</string>

@@ -23,19 +23,23 @@ import kotlinx.serialization.json.put
  * Abgelegt wird Text und kein Objekt. Nach einem Update koennen Klassen anders heissen - ein Objekt aus
  * der alten Fassung liesse die neue beim Oeffnen abstuerzen, Text faellt schlimmstenfalls weg.
  */
-class SavedRecipeForm(private val handle: SavedStateHandle) {
+class SavedRecipeForm(
+    private val handle: SavedStateHandle,
+    /** Wer zwei Formulare zugleich aufhebt, braucht zwei Namen. */
+    private val key: String = KEY,
+) {
     fun store(form: RecipeFormState) {
         val text = encode(form)
         // Android uebergibt allen Zustand in einem Paket von begrenzter Groesse und beendet die App, wenn es
         // zu gross wird. So lang ist kein Rezept - aber vielleicht, was jemand versehentlich einfuegt.
-        if (text.length <= MAX_LENGTH) handle[KEY] = text else clear()
+        if (text.length <= MAX_LENGTH) handle[key] = text else clear()
     }
 
     /** Das aufgehobene Formular - `null`, wenn keines da ist oder es sich nicht lesen laesst. */
-    fun restore(): RecipeFormState? = handle.get<String>(KEY)?.let { text -> runCatching { decode(text) }.getOrNull() }
+    fun restore(): RecipeFormState? = handle.get<String>(key)?.let { text -> runCatching { decode(text) }.getOrNull() }
 
     fun clear() {
-        handle.remove<String>(KEY)
+        handle.remove<String>(key)
     }
 
     companion object {
