@@ -72,7 +72,7 @@ internal object CourseRules {
 
     private fun isDrinkTitle(head: List<String>): Boolean {
         if (head.any(::isFoodAnchor)) return false
-        if (head.any { word -> DRINK_ENDINGS.any { word.endsWith(it) } && word !in NOT_A_DRINK }) return true
+        if (head.any { word -> DRINK_ENDINGS.isIn(word) && word !in NOT_A_DRINK }) return true
         if (head.any { it in DRINK_WORDS }) return true
         val last = head.lastOrNull().orEmpty()
         // "Mandelmilch", "Bananenmilch": ein kurzer Titel, der auf Milch endet, ist zum Trinken.
@@ -83,14 +83,14 @@ internal object CourseRules {
     }
 
     private fun isDessertTitle(head: List<String>): Boolean {
-        val savoryWord = head.any { word -> SAVORY_PARTS.any { word.contains(it) } }
-        if (head.any { word -> DESSERT_ENDINGS.any { word.endsWith(it) } } && !savoryWord) return true
+        val savoryWord = head.any(SAVORY_PARTS::isIn)
+        if (head.any(DESSERT_ENDINGS::isIn) && !savoryWord) return true
         if (head.any { it in DESSERT_WORDS }) return true
         if (head.any(::isIceCream)) return true
         if ("panna" in head && "cotta" in head) return true
         // Waehe, Strudel und Tarte gibt es herzhaft wie suess - die Frucht entscheidet.
-        val fruity = head.any { word -> FRUITS.any { word.contains(it) } }
-        return fruity && head.any { word -> EITHER_WAY.any { word.endsWith(it) } }
+        val fruity = head.any(FRUITS::isIn)
+        return fruity && head.any(EITHER_WAY::isIn)
     }
 
     /**
@@ -108,12 +108,12 @@ internal object CourseRules {
 
     private fun isSideTitle(head: List<String>): Boolean {
         if (head.isEmpty()) return false
-        if (head.any { it in MEAL_ANCHORS || MEAL_ANCHORS.any { anchor -> it.endsWith(anchor) } }) return false
+        if (head.any(MEAL_ANCHORS::isIn)) return false
         val last = head.last()
-        return SIDE_ENDINGS.any { last.endsWith(it) && last !in NOT_A_SIDE } || head.first() in SIDE_WORDS
+        return (SIDE_ENDINGS.isIn(last) && last !in NOT_A_SIDE) || head.first() in SIDE_WORDS
     }
 
-    private fun isFoodAnchor(word: String): Boolean = FOOD_ANCHORS.any { word.endsWith(it) }
+    private fun isFoodAnchor(word: String): Boolean = FOOD_ANCHORS.isIn(word)
 
     private const val SWEET_THRESHOLD = 2
     private const val EIS = "eis"
@@ -138,7 +138,7 @@ internal object CourseRules {
     )
 
     /** Endet ein Wort darauf, ist es ein Getraenk: "Erdbeersmoothie", "Apfelsaft", "Kraeutertee". */
-    private val DRINK_ENDINGS = listOf(
+    private val DRINK_ENDINGS = KeywordTable.endings(
         "smoothie",
         "smoothies",
         "shake",
@@ -219,7 +219,7 @@ internal object CourseRules {
     )
 
     /** Steht eines davon im Titel, ist es etwas zu essen - "Espresso-Brownies" sind kein Kaffee. */
-    private val FOOD_ANCHORS = listOf(
+    private val FOOD_ANCHORS = KeywordTable.endings(
         "kuchen",
         "torte",
         "torten",
@@ -323,7 +323,7 @@ internal object CourseRules {
         "haeppchen",
     )
 
-    private val DESSERT_ENDINGS = listOf(
+    private val DESSERT_ENDINGS = KeywordTable.endings(
         "kuchen",
         "torte",
         "torten",
@@ -410,7 +410,7 @@ internal object CourseRules {
     private val DESSERT_WORDS = setOf("suesses", "nachtisch", "nachspeise", "suessspeise", "eiscreme")
 
     /** Herzhaftes im Wort hebt "Kuchen" und "Creme" auf: Zwiebelkuchen, Lachsmousse, Avocadocreme. */
-    private val SAVORY_PARTS = listOf(
+    private val SAVORY_PARTS = KeywordTable.anywhere(
         "zwiebel",
         "lauch",
         "speck",
@@ -477,9 +477,9 @@ internal object CourseRules {
     private val ICE_STEMS = listOf("beer", "wasser", "ingwer", "holunder", "likoer")
 
     private val EITHER_WAY =
-        listOf("waehe", "strudel", "tarte", "tartelettes", "galette", "roulade", "schnitten", "wickel")
+        KeywordTable.endings("waehe", "strudel", "tarte", "tartelettes", "galette", "roulade", "schnitten", "wickel")
 
-    private val FRUITS = listOf(
+    private val FRUITS = KeywordTable.anywhere(
         "apfel",
         "aepfel",
         "birne",
@@ -520,7 +520,7 @@ internal object CourseRules {
     )
 
     /** Endet der Titel darauf, ist es Beiwerk: "Tomatensauce", "Kraeuterbutter", "Bauernbrot". */
-    private val SIDE_ENDINGS = listOf(
+    private val SIDE_ENDINGS = KeywordTable.endings(
         "sauce",
         "saucen",
         "sosse",
@@ -607,7 +607,7 @@ internal object CourseRules {
     private val NOT_A_SIDE = setOf("kraftbruehe")
 
     /** Steht eines davon vorn, ist "…sauce" am Ende nur die Beigabe: "Pasta Tomatensauce". */
-    private val MEAL_ANCHORS = setOf(
+    private val MEAL_ANCHORS = KeywordTable.endings(
         "pasta",
         "spaghetti",
         "nudeln",

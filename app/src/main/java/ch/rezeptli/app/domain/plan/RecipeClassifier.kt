@@ -6,7 +6,6 @@ import ch.rezeptli.app.domain.profile.Appliance
 import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.Intolerance
 import ch.rezeptli.app.domain.profile.Mood
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /**
@@ -33,6 +32,7 @@ class RecipeClassifier @Inject constructor() {
         val ingredientWords = names.flatMapTo(mutableSetOf()) { it.words }
         val titleWords = title.words
         val all = ingredientWords + titleWords
+        val ingredientHits = WordHits(lexicon, ingredientWords)
         val everything = all + notes.flatMap { it.words }
         val tagWords = recipe.tags.flatMap(::words).toSet()
         // Die Zubereitung wird nur einmal geglaettet - sie ist der laengste Text am Rezept.
@@ -80,21 +80,17 @@ class RecipeClassifier @Inject constructor() {
         }
 
         // Suess und herzhaft zaehlen nur an den Zutaten - der Titel entscheidet in CourseRules.
-        val sweet = ingredientWords.count { word -> SWEET.any { word.contains(it) } }
-        val savory = ingredientWords.count { word ->
-            isMeatWord(word) ||
-                FISH.matches(word) ||
-                SAVORY.any { word.contains(it) } ||
-                VEGETABLES.any { word.contains(it) }
-        }
+        val sweet = ingredientHits.count(SWEET)
+        val savory = ingredientHits.count(SAVORY)
+        val allHits = WordHits(lexicon, all)
 
         return RecipeTraits(
             diet = diet,
             allergens = allergens,
-            moods = moodsOf(recipe, all, titleWords.toSet(), diet, text),
+            moods = moodsOf(recipe, allHits, WordHits(lexicon, titleWords.toSet()), diet, text),
             requiredAppliances = appliancesOf(text),
-            lowCarb = all.none { word -> CARBS.any { word.contains(it) } },
-            dislikes = dislikesOf(content, animals + fromTheSea, ingredientWords, labels, mentions),
+            lowCarb = !allHits.any(CARBS),
+            dislikes = dislikesOf(content, animals + fromTheSea, ingredientHits, labels, mentions),
             course = CourseRules.of(titleWords, tagWords, sweet, savory),
             cuisines = CuisineRules.of(titleWords, tagWords),
             words = everything,
@@ -172,7 +168,7 @@ class RecipeClassifier @Inject constructor() {
     private fun dislikesOf(
         content: Content,
         animals: Set<Dislike>,
-        ingredientWords: Set<String>,
+        ingredientWords: WordHits,
         labels: Set<String>,
         mentions: Set<Mention>,
     ): Set<Dislike> = buildSet {
@@ -186,7 +182,8 @@ class RecipeClassifier @Inject constructor() {
         if (content.has(CABBAGE) || Mention.CABBAGE in mentions) add(Dislike.KOHL)
         // "Scharf" als Wort zaehlt nur am Namen ("Senf scharf") und am Etikett - in einer Notiz
         // heisst es meist "scharf angebraten".
-        if (content.has(HOT_FOOD) || (ingredientWords + labels).any(HOT_LABELS::matches)) add(Dislike.SCHARF)
+        val isLabelledHot = ingredientWords.any(HOT_LABELS) || labels.any(HOT_LABELS::matches)
+        if (content.has(HOT_FOOD) || isLabelledHot) add(Dislike.SCHARF)
         if (content.has(STRONG_CHEESE)) add(Dislike.KRAEFTIGER_KAESE)
 
         val substitute = content.has(SUBSTITUTES) || content.plantBased.any(::namesMeat)
@@ -218,11 +215,16 @@ class RecipeClassifier @Inject constructor() {
      */
     private fun mentionsIn(steps: String): Set<Mention> {
         if (steps.isBlank()) return emptySet()
-        var bits = 0
+        var hits = 0L
         // [steps] ist schon geglaettet: Kleinbuchstaben, Woerter durch je ein Leerzeichen getrennt.
-        steps.split(' ').forEach { word -> if (word.length >= MIN_WORD) bits = bits or mentionBits(word) }
-        if (bits == 0) return emptySet()
-        return Mention.entries.filterTo(mutableSetOf()) { bits and (1 shl it.ordinal) != 0 }
+        steps.split(' ').forEach { word ->
+            if (word.length >= MIN_WORD) {
+                val found = lexicon.hitsAt(word)
+                if (!NOT_FOOD_IN_TEXT.isAmong(found)) hits = hits or found
+            }
+        }
+        if (hits == 0L) return emptySet()
+        return mentionSets.mapNotNullTo(mutableSetOf()) { (mention, list) -> mention.takeIf { list.isAmong(hits) } }
     }
 
     /**
@@ -262,51 +264,37 @@ class RecipeClassifier @Inject constructor() {
     }
 
     /** Nennt der Name ein Fleischprodukt? Zusammen mit "vegan" ist es dann ein Fleischersatz. */
-    private fun namesMeat(phrase: Phrase): Boolean =
-        POULTRY.isIn(phrase) ||
-            BEEF.isIn(phrase) ||
-            PORK.isIn(phrase) ||
-            LAMB.isIn(phrase) ||
-            MINCED.isIn(phrase) ||
-            MEAT_DISHES.isIn(phrase)
-
-    private fun isMeatWord(word: String): Boolean =
-        POULTRY.matches(word) ||
-            BEEF.matches(word) ||
-            PORK.matches(word) ||
-            LAMB.matches(word) ||
-            MINCED.matches(word) ||
-            OTHER_MEAT.matches(word)
+    private fun namesMeat(phrase: Phrase): Boolean = MEAT_NAMES.isIn(phrase)
 
     private fun moodsOf(
         recipe: Recipe,
-        all: Set<String>,
-        title: Set<String>,
+        all: WordHits,
+        title: WordHits,
         diet: DietClass,
         text: String,
     ): Set<Mood> = buildSet {
         val minutes = recipe.prepTimeMinutes
         if (minutes != null && minutes <= QUICK_MINUTES) add(Mood.SCHNELL)
 
-        val heavy = all.any { word -> HEAVY.any { word.contains(it) } } || FRIED.any { text.contains(it) }
-        val vegetables = all.count { word -> VEGETABLES.any { word.contains(it) } }
+        val heavy = all.any(HEAVY) || FRIED.isIn(text)
+        val vegetables = all.count(VEGETABLES)
         if (!heavy && vegetables >= 2) add(Mood.LEICHT)
 
-        if (title.any { word -> FAMILY.any { word.contains(it) } }) add(Mood.FAMILIE)
-        if (title.any { word -> COMFORT.any { word.contains(it) } }) add(Mood.COMFORT)
-        if (title.any { word -> TAKEAWAY.any { word.contains(it) } }) add(Mood.FAKEAWAY)
+        if (title.any(FAMILY)) add(Mood.FAMILIE)
+        if (title.any(COMFORT)) add(Mood.COMFORT)
+        if (title.any(TAKEAWAY)) add(Mood.FAKEAWAY)
 
-        val gutHits = all.count { word -> GUT.any { word.contains(it) } }
+        val gutHits = all.count(GUT)
         if (gutHits >= 2) add(Mood.DARMFREUNDLICH)
 
-        val proteinHits = all.count { word -> PROTEIN.any { word.contains(it) } }
+        val proteinHits = all.count(PROTEIN)
         if (proteinHits >= 1 && (diet == DietClass.FLEISCH || diet == DietClass.FISCH || proteinHits >= 2)) {
             add(Mood.PROTEIN)
         }
     }
 
     private fun appliancesOf(text: String): Set<Appliance> = buildSet {
-        if (OVEN.any { text.contains(it) }) add(Appliance.BACKOFEN)
+        if (OVEN.isIn(text)) add(Appliance.BACKOFEN)
         if (text.contains("mikrowelle")) add(Appliance.MIKROWELLE)
         if (text.contains("heissluftfritteuse") || text.contains("airfryer") || text.contains("air fryer")) {
             add(Appliance.HEISSLUFT)
@@ -315,9 +303,9 @@ class RecipeClassifier @Inject constructor() {
             add(Appliance.SLOWCOOKER)
         }
         if (text.contains("reiskocher")) add(Appliance.REISKOCHER)
-        if (STEAMER.any { text.contains(it) }) add(Appliance.DAMPFGARER)
+        if (STEAMER.isIn(text)) add(Appliance.DAMPFGARER)
         // Alles, was keines der Geraete verlangt, geht auf dem Herd.
-        if (isEmpty() || STOVE.any { text.contains(it) }) add(Appliance.HERD)
+        if (isEmpty() || STOVE.isIn(text)) add(Appliance.HERD)
     }
 
     /**
@@ -331,21 +319,15 @@ class RecipeClassifier @Inject constructor() {
         IngredientNameNormalizer.normalize(text).split(' ').filter { it.length >= 2 }
 
     private companion object {
+        /** Muss vor den Wortlisten stehen: Sie tragen sich hier ein. */
+        private val lexicon = Lexicon()
+
         const val QUICK_MINUTES = 30
 
         val MEAT_ANIMALS = setOf(Dislike.POULET, Dislike.RIND, Dislike.SCHWEIN, Dislike.LAMM)
 
         /** Kuerzere Woerter der Zubereitung sagen nichts ("in", "g", "l"). */
         const val MIN_WORD = 3
-
-        /** So viele Woerter merkt sich [mentionBits] hoechstens. */
-        const val MAX_REMEMBERED_WORDS = 20_000
-
-        /**
-         * Was ein Wort der Zubereitung bedeutet - gemerkt, weil dieselben Woerter in jedem Rezept
-         * wiederkehren. Ohne das kostete eine grosse Sammlung beim Einstufen Sekunden.
-         */
-        private val remembered = ConcurrentHashMap<String, Int>()
 
         private val mentionSets: List<Pair<Mention, WordSet>> by lazy {
             listOf(
@@ -368,28 +350,13 @@ class RecipeClassifier @Inject constructor() {
             )
         }
 
-        /** Die Bedeutungen eines Worts der Zubereitung, als Bits nach [Mention]. */
-        fun mentionBits(word: String): Int {
-            remembered[word]?.let { return it }
-            val bits = if (NOT_FOOD_IN_TEXT.matches(word)) {
-                0
-            } else {
-                mentionSets.fold(0) { found, (mention, set) ->
-                    if (set.matches(word)) found or (1 shl mention.ordinal) else found
-                }
-            }
-            if (remembered.size >= MAX_REMEMBERED_WORDS) remembered.clear()
-            remembered[word] = bits
-            return bits
-        }
-
         /**
          * Woerter der Zubereitung, in denen ein Lebensmittel steckt und die doch keines sind:
          * Vergleiche ("walnussgross", "lachsfarben"), Geraete ("Knoblauchpresse", "Fischheber"),
          * Ersatz und Aroma - und ein paar Tunwoerter und Redensarten ("das Fleisch braet",
          * "herausfischen", "zergeht auf der Zunge").
          */
-        val NOT_FOOD_IN_TEXT = WordSet(
+        val NOT_FOOD_IN_TEXT = lexicon.wordSet(
             "*gross, *grosse, *grossen, *grosser, *grosses, *artig, *artige, *artigen, *ähnlich, *ähnliche, " +
                 "*ähnlichen, *farben, *farbene, *farbenen, *farbig, *farbige, *hacker, *presse, *messer, " +
                 "*klopfer, *schere, *heber, *zange, *gabel, *besteck, *brett, *hobel, *ersatz, *alternative, " +
@@ -406,17 +373,17 @@ class RecipeClassifier @Inject constructor() {
         // ------------------------------------------------------------------------------
 
         /** So weist sich ein Rezept in Titel oder Schlagworten als fleischlos aus. */
-        val MEATLESS_LABELS = WordSet(
+        val MEATLESS_LABELS = lexicon.wordSet(
             "vegan*, veggie*, =vegi, vegi*, vegetarisch*, vegetarian, pflanzlich*, fleischlos*, plantbased",
         )
 
         /** Als pflanzlicher Ersatz ausgeschrieben - dann zaehlt das Tier im Namen nicht. */
-        val PLANT_MARKER = WordSet(
+        val PLANT_MARKER = lexicon.wordSet(
             "vegan*, veggie*, =vegi, vegi*, vegetarisch*, pflanzlich*, planted*, plantbased, fleischlos*, " +
                 "*ersatz, soja*, tofu*, seitan*",
         )
 
-        val POULTRY = WordSet(
+        val POULTRY = lexicon.wordSet(
             "poulet, huhn, hühn, hähnchen, hänchen, hendl, pute, truthahn, trute, geflügel, chicken, =ente, " +
                 "=enten, enten*, knusperente, pekingente, wildente, flugente, mastente, bauernente, barbarie, " +
                 "=gans, gänse*, *gans, wachtel, fasan, stubenküken, mistkratzer, coquelet, poularde, =kapaun, " +
@@ -426,7 +393,7 @@ class RecipeClassifier @Inject constructor() {
                 "hühnereigelb, =entenei, =enteneier, =gänseei, =gänseeier, =straussenei, computer",
         )
 
-        val BEEF = WordSet(
+        val BEEF = lexicon.wordSet(
             "=rind, rinds*, rinder*, rindfleisch, *rind, kalb*, *kalb, beef, entrecôte, siedfleisch, hohrücken, " +
                 "ochsen, =ochse, bündnerfleisch, tafelspitz, =huft, huft*, *huft, rumpsteak, ribeye, =boeuf, " +
                 "bresaola, pastrami, mostbröckli, bindenfleisch, vitello, wagyu, =angus, tbone, sauerbraten, " +
@@ -436,9 +403,9 @@ class RecipeClassifier @Inject constructor() {
         )
 
         /** Gilt nur als Zutat - im Titel ist ein "Tatar" oft aus Gemuese oder Fisch. */
-        val BEEF_AS_INGREDIENT = WordSet("=tatar, =tartar, rindstatar")
+        val BEEF_AS_INGREDIENT = lexicon.wordSet("=tatar, =tartar, rindstatar")
 
-        val PORK = WordSet(
+        val PORK = lexicon.wordSet(
             "schwein, speck, schinken, bacon, pancetta, salami, chorizo, cervelat, landjäger, prosciutto, " +
                 "mortadella, lyoner, fleischkäse, leberkäse, kassler, kasseler, =haxe, =haxen, =haxn, =stelze, " +
                 "=stelzen, spareribs, =ribs, rippli, rippchen, wienerli, würst, wurst, guanciale, =coppa, =lardo, " +
@@ -450,12 +417,12 @@ class RecipeClassifier @Inject constructor() {
             except = "palatschinke, speckstein, poulet, geflügel, huhn, hühn, hähnchen, pute, trute, truthahn, chicken",
         )
 
-        val LAMB = WordSet(
+        val LAMB = lexicon.wordSet(
             "=lamm, lamm*, *lamm, gigot, hammel, =schaf, schaffleisch, zicklein, gitzi, =lamb, =mutton",
             except = "=flamm, osterlamm",
         )
 
-        val OFFAL = WordSet(
+        val OFFAL = lexicon.wordSet(
             "=leber, leber*, *leber, =niere, =nieren, =nierli, =nierchen, kalbsniere, kalbsnierli, schweinsniere, " +
                 "lammniere, rindsniere, kutteln, =kuttel, kaldaunen, =pansen, milken, =bries, *bries, rindszunge, " +
                 "kalbszunge, schweinszunge, ochsenzunge, lammzunge, =zunge, zungenwurst, kalbsherz, rinderherz, " +
@@ -467,15 +434,17 @@ class RecipeClassifier @Inject constructor() {
         )
 
         /** Hackfleisch in seinen Schreibweisen - ohne das blosse "gehackt". */
-        val MINCED = WordSet("hack*, faschiert*, =haschee", except = "=hacken, =hacke, =hackt, hackbrett")
+        val MINCED = lexicon.wordSet("hack*, faschiert*, =haschee", except = "=hacken, =hacke, =hackt, hackbrett")
         const val MINCED_NOUN = "gehacktes"
         val AFTER_A_NOUN = setOf("mit", "vom", "von", "und", "gemischt", "an", "auf", "im", "in", "zum", "zu", "oder")
 
         /** Gerichte und Produkte, die nach Fleisch heissen - fuer "vegane Bratwurst" und Verwandte. */
-        val MEAT_DISHES = WordSet("schnitzel, steak, burger, nuggets, geschnetzeltes, gyros, kebab, döner, frikadelle")
+        val MEAT_DISHES = lexicon.wordSet(
+            "schnitzel, steak, burger, nuggets, geschnetzeltes, gyros, kebab, döner, frikadelle",
+        )
 
         /** Fleisch, das zu keiner der Abneigungen gehoert - es zaehlt fuer "vegetarisch". */
-        val OTHER_MEAT = WordSet(
+        val OTHER_MEAT = lexicon.wordSet(
             "fleisch*, *fleisch, =wild, hirsch*, =reh, rehrücken, rehschnitzel, rehragout, rehfilet, rehkeule, " +
                 "rehpfeffer, rehnuss, rehmedaillon, rehgulasch, rehbraten, kaninchen, =hase, hasenpfeffer, " +
                 "hasenrücken, hasenkeule, hasenfilet, hasenragout, =gams, gams*, pferde*, kebab, =kebap, döner, " +
@@ -496,7 +465,13 @@ class RecipeClassifier @Inject constructor() {
                 "sojagulasch, zucchinigulasch, pilzgeschnetzeltes, sojageschnetzeltes, tofugeschnetzeltes",
         )
 
-        val FISH = WordSet(
+        /** Alles, was ein Tier an Land nennt. */
+        val MEAT = POULTRY + BEEF + PORK + LAMB + MINCED + OTHER_MEAT
+
+        /** Und was nur so heisst wie Fleisch - daran erkennt man die "vegane Bratwurst". */
+        val MEAT_NAMES = POULTRY + BEEF + PORK + LAMB + MINCED + MEAT_DISHES
+
+        val FISH = lexicon.wordSet(
             "fisch, lachs, =thon, thon*, =tuna, forelle, kabeljau, dorsch, sardelle, sardine, anchovi, pangasius, " +
                 "makrele, hering, matjes, zander, egli*, =felchen, felchen*, saibling, dorade, =dorada, goldbrasse, " +
                 "meerbrasse, =brasse, =brassen, =barsch, barschfilet, wolfsbarsch, rotbarsch, seebarsch, " +
@@ -509,7 +484,7 @@ class RecipeClassifier @Inject constructor() {
                 "sushireis, sushiessig, sushimatte, sushiingwer, sushinori, spezifisch, pazifisch",
         )
 
-        val SEAFOOD = WordSet(
+        val SEAFOOD = lexicon.wordSet(
             "garnele, crevette, scampi, =scampo, muschel, tintenfisch, calamar, =kalmar, kalmare, krabbe, hummer, " +
                 "krebs, meeresfrücht, meeresfrucht, =auster, austern*, shrimp, prawn, langustine, languste, gamba, " +
                 "oktopus, octopus, pulpo, =sepia, sepia*, vongole, =cozze, fruttidimare, =krake, kraken*, seeigel, " +
@@ -517,7 +492,7 @@ class RecipeClassifier @Inject constructor() {
             except = "austernpilz, austernseitling, =muscheli, muschelnudel, muschelteigwaren, muschelpasta",
         )
 
-        val MUSHROOMS = WordSet(
+        val MUSHROOMS = lexicon.wordSet(
             "pilz, champignon, schwammerl, eierschwamm, eierschwämm, stockschwämm, =schwämme, =schwämmli, " +
                 "egerling, seitling, shiitake, shitake, morchel, portobello, pfifferling, funghi, =fungi, porcini, " +
                 "mushroom, enoki, shimeji, maitake, röhrling, reizker, parasol, judasohr, muerr, totentrompete, " +
@@ -525,28 +500,30 @@ class RecipeClassifier @Inject constructor() {
                 "kaiserling, igelstachelbart, =cepes, girolle, =nameko",
             except = "edelpilz",
         )
-        val TRUFFLES = WordSet("trüffel, tartufo, tartufi")
-        val CONFECTIONERY = WordSet("schoko, kuvertüre, kakao, praline, nougat, marzipan")
+        val TRUFFLES = lexicon.wordSet("trüffel, tartufo, tartufi")
+        val CONFECTIONERY = lexicon.wordSet("schoko, kuvertüre, kakao, praline, nougat, marzipan")
 
-        val ONIONS = WordSet(
+        val ONIONS = lexicon.wordSet(
             "zwiebel, schalotte, =bölle, böllen*, =zibele, cipolla, cipolle, cipollotti, =onion, =onions, " +
                 "echalote, schluppe",
             except = "cipollata",
         )
 
         /** Baerlauch zaehlt mit: Er schmeckt nach Knoblauch und heisst nicht umsonst wilder Knoblauch. */
-        val GARLIC = WordSet("knoblauch, knobli, aioli, =aglio, garlic, bärlauch, knofel, =knofi")
-        val CORIANDER = WordSet("koriander, cilantro, coriander")
+        val GARLIC = lexicon.wordSet("knoblauch, knobli, aioli, =aglio, garlic, bärlauch, knofel, =knofi")
+        val CORIANDER = lexicon.wordSet("koriander, cilantro, coriander")
 
         /** Olivenoel ist keine Olive. */
-        val OLIVES = WordSet("olive, tapenade", except = "öl, oil")
-        val AUBERGINE = WordSet("aubergine, melanzan, eierfrucht, eggplant, babaganoush, babaghanoush, moussaka")
+        val OLIVES = lexicon.wordSet("olive, tapenade", except = "öl, oil")
+        val AUBERGINE = lexicon.wordSet(
+            "aubergine, melanzan, eierfrucht, eggplant, babaganoush, babaghanoush, moussaka",
+        )
 
         /**
          * Kohl im Sinn von "Kohl & Rosenkohl": Kopfkohl, Blattkohl, Sauerkraut. Blumenkohl,
          * Brokkoli und Kohlrabi sind eigene Gemuese und zaehlen nicht dazu.
          */
-        val CABBAGE = WordSet(
+        val CABBAGE = lexicon.wordSet(
             "=kohl, kabis, chabis, rosenkohl, weisskohl, rotkohl, grünkohl, spitzkohl, chinakohl, schwarzkohl, " +
                 "federkohl, palmkohl, wirsing, wirz, sauerkraut, rotkraut, weisskraut, blaukraut, spitzkraut, " +
                 "=kraut, krautsalat, krautwickel, krautfleckerl, krautstrudel, krautkopf, krautroulade, " +
@@ -554,17 +531,17 @@ class RecipeClassifier @Inject constructor() {
                 "kohlblätter, kohlwickel, kohlkopf, coleslaw, kimchi, pakchoi, bokchoy, cavolonero",
         )
 
-        val HOT_FOOD = WordSet(
+        val HOT_FOOD = lexicon.wordSet(
             "chili, chilli, peperoncin, jalapeno, cayenne, sambal, harissa, sriracha, tabasco, habanero, " +
                 "gochujang, gochugaru, wasabi, pfefferschote, chipotle, piripiri, =piri, currypaste, vindaloo, " +
                 "arrabbiata, arrabiata, =diavolo, =diavola, birdseye, kimchi, nduja",
         )
-        val HOT_LABELS = WordSet(
+        val HOT_LABELS = lexicon.wordSet(
             "=scharf, =scharfe, =scharfer, =scharfes, =scharfen, =scharfem, extrascharf, feurig*, =spicy, " +
                 "=piccante, =picante",
         )
 
-        val STRONG_CHEESE = WordSet(
+        val STRONG_CHEESE = lexicon.wordSet(
             "ziegen*, gorgonzola, roquefort, blauschimmel, edelpilz, bluecheese, stilton, limburger, harzer, " +
                 "=munster, munsterkäse, taleggio, romadur, handkäse, chevre, schafskäse, schafkäse, cambozola, " +
                 "bavariablu, danablu, cabrales, fourme, epoisses, weisslacker, quargel, =schimmelkäse, " +
@@ -573,13 +550,13 @@ class RecipeClassifier @Inject constructor() {
         )
 
         /** Tofu und Fleischersatz - nicht aber Sojasauce oder Sojamilch. */
-        val SUBSTITUTES = WordSet(
+        val SUBSTITUTES = lexicon.wordSet(
             "tofu, seitan, tempeh, fleischersatz, sojageschnetzeltes, sojaschnetzel, sojagranulat, sojahack, " +
                 "sojamedaillon, sojawürfel, quorn, =planted, veggieburger, vegiburger, =tvp, erbsenprotein, " +
                 "hackersatz",
         )
 
-        val DAIRY = WordSet(
+        val DAIRY = lexicon.wordSet(
             "milch, rahm, sahne, butter, käse, quark, joghurt, jogurt, yoghurt, yogurt, mozzarella, parmesan, " +
                 "parmigiano, =grana, gruyère, greyerzer, sbrinz, mascarpone, ricotta, cremefraiche, =fraiche, " +
                 "cremedouble, emmentaler, =feta, feta*, *feta, halloumi, schmand, kefir, raclette, gorgonzola, " +
@@ -591,7 +568,7 @@ class RecipeClassifier @Inject constructor() {
         )
 
         /** Die Honigmelone heisst nur so. */
-        val HONEY = WordSet("honig", except = "honigmelone, honigpomelo, honigtomate")
+        val HONEY = lexicon.wordSet("honig", except = "honigmelone, honigpomelo, honigtomate")
 
         val EGG = setOf(
             "ei",
@@ -617,7 +594,7 @@ class RecipeClassifier @Inject constructor() {
         /** Beginnt mit "Eier", ist aber keines: Eierschwaemme sind Pilze, die Eierfrucht eine Aubergine. */
         val EGG_LOOKALIKES = listOf("eierschw", "eierfrucht")
 
-        val GLUTEN = WordSet(
+        val GLUTEN = lexicon.wordSet(
             "mehl, weizen, nudel, pasta, spaghetti, penne, hörnli, brot, semmel, couscous, bulgur, gerste, roggen, " +
                 "dinkel, tortilla, =teig, teig*, *teig, gnocchi, lasagne, toast, brötchen, =bier, bier*, *bier, " +
                 "knödel, spätzle, tagliatelle, fusilli, maccheroni, makkaroni, ravioli, tortelloni, tortellini, " +
@@ -632,7 +609,7 @@ class RecipeClassifier @Inject constructor() {
         )
 
         /** Die Kalbsnuss ist ein Stueck Fleisch, die Butternuss ein Kuerbis. */
-        val NUTS = WordSet(
+        val NUTS = lexicon.wordSet(
             "nuss, nüsse, mandel, cashew, pistazie, pecan, pekan, marzipan, nutella, pinienkern, macadamia, " +
                 "nougat, krokant, gianduja",
             except =
@@ -641,9 +618,11 @@ class RecipeClassifier @Inject constructor() {
         )
 
         /** "Tamari" als ganzes Wort - die Tamarinde ist etwas anderes. */
-        val SOY = WordSet("soja, tofu, edamame, tempeh, =miso, miso*, =tamari, tamarisauce, =shoyu, =natto, teriyaki")
+        val SOY = lexicon.wordSet(
+            "soja, tofu, edamame, tempeh, =miso, miso*, =tamari, tamarisauce, =shoyu, =natto, teriyaki",
+        )
 
-        val CARBS = listOf(
+        val CARBS = lexicon.wordParts(
             "nudel",
             "pasta",
             "spaghetti",
@@ -664,9 +643,19 @@ class RecipeClassifier @Inject constructor() {
             "toast",
             "haerdoepfel",
         )
-        val HEAVY = listOf("sahne", "rahm", "butter", "speck", "bacon", "mascarpone", "paniermehl", "frittier", "oel")
-        val FRIED = listOf("frittier", "paniert", "ausbacken", "in oel schwimmend")
-        val VEGETABLES = listOf(
+        val HEAVY = lexicon.wordParts(
+            "sahne",
+            "rahm",
+            "butter",
+            "speck",
+            "bacon",
+            "mascarpone",
+            "paniermehl",
+            "frittier",
+            "oel",
+        )
+        val FRIED = KeywordTable.anywhere("frittier", "paniert", "ausbacken", "in oel schwimmend")
+        val VEGETABLES = lexicon.wordParts(
             "tomate",
             "zucchini",
             "zucchetti",
@@ -694,7 +683,7 @@ class RecipeClassifier @Inject constructor() {
             "spargel",
             "randen",
         )
-        val FAMILY = listOf(
+        val FAMILY = lexicon.wordParts(
             "pasta",
             "spaghetti",
             "hoernli",
@@ -716,7 +705,7 @@ class RecipeClassifier @Inject constructor() {
             "omelette",
             "macaroni",
         )
-        val COMFORT = listOf(
+        val COMFORT = lexicon.wordParts(
             "eintopf",
             "suppe",
             "auflauf",
@@ -733,7 +722,7 @@ class RecipeClassifier @Inject constructor() {
             "cremig",
             "fondue",
         )
-        val TAKEAWAY = listOf(
+        val TAKEAWAY = lexicon.wordParts(
             "burger",
             "pizza",
             "curry",
@@ -761,7 +750,7 @@ class RecipeClassifier @Inject constructor() {
             "pommes",
             "wings",
         )
-        val GUT = listOf(
+        val GUT = lexicon.wordParts(
             "linsen",
             "kichererbse",
             "bohnen",
@@ -786,7 +775,7 @@ class RecipeClassifier @Inject constructor() {
             "pastinake",
             "ingwer",
         )
-        val PROTEIN = listOf(
+        val PROTEIN = lexicon.wordParts(
             "huhn",
             "haehnchen",
             "poulet",
@@ -811,7 +800,7 @@ class RecipeClassifier @Inject constructor() {
             "forelle",
             "schwein",
         )
-        val SWEET = listOf(
+        val SWEET = lexicon.wordParts(
             "zucker",
             "honig",
             "ahornsirup",
@@ -834,7 +823,9 @@ class RecipeClassifier @Inject constructor() {
             "biskuit",
             "loeffelbiskuit",
         )
-        val SAVORY = listOf(
+
+        /** Herzhaft ist alles mit Fleisch, Fisch oder Gemuese - und was nach Kochen statt nach Backen klingt. */
+        val SAVORY = MEAT + FISH + VEGETABLES + lexicon.wordParts(
             "zwiebel",
             "knoblauch",
             "bouillon",
@@ -869,7 +860,7 @@ class RecipeClassifier @Inject constructor() {
             "salbei",
             "dill",
         )
-        val STEAMER = listOf(
+        val STEAMER = KeywordTable.anywhere(
             "dampfgarer",
             "steamer",
             "dampfgarofen",
@@ -881,7 +872,7 @@ class RecipeClassifier @Inject constructor() {
             "im dampf garen",
             "im dampfgarer",
         )
-        val OVEN = listOf(
+        val OVEN = KeywordTable.anywhere(
             "backofen",
             "ofen",
             "backblech",
@@ -894,6 +885,15 @@ class RecipeClassifier @Inject constructor() {
             "umluft",
             "vorheizen",
         )
-        val STOVE = listOf("pfanne", "topf", "anbraten", "koecheln", "herd", "kochen", "sieden", "aufkochen")
+        val STOVE = KeywordTable.anywhere(
+            "pfanne",
+            "topf",
+            "anbraten",
+            "koecheln",
+            "herd",
+            "kochen",
+            "sieden",
+            "aufkochen",
+        )
     }
 }

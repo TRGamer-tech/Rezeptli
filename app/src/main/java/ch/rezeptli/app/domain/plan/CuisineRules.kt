@@ -14,17 +14,23 @@ import ch.rezeptli.app.domain.profile.Cuisine
  */
 internal object CuisineRules {
     fun of(title: List<String>, tags: Set<String>): Set<Cuisine> {
-        val words = title.toSet()
-        val phrase = title.joinToString(" ")
+        // Je Regel ein Bit: So wird jedes Wort einmal nachgeschlagen statt einmal fuer jede Kueche.
+        var hits = 0
+        tags.forEach { hits = hits or (BY_TAG[it] ?: 0) }
+        title.forEach { word ->
+            hits = hits or (BY_WORD[word] ?: 0)
+            BY_ENDING.forEachIn(word) { hits = hits or it.rules }
+        }
+        BY_PHRASE.forEachIn(title.joinToString(" ")) { hits = hits or it.rules }
+        if (hits == 0) return emptySet()
+
         return buildSet {
-            RULES.forEach { rule ->
-                val hit = tags.any { it in rule.tags } ||
-                    words.any { word -> word in rule.words || rule.endings.any { word.endsWith(it) } } ||
-                    rule.phrases.any { phrase.contains(it) }
-                if (hit) add(rule.cuisine)
-            }
+            RULES.forEachIndexed { index, rule -> if (hits and (1 shl index) != 0) add(rule.cuisine) }
         }
     }
+
+    /** Ein Hinweis auf eine Kueche, der nicht das ganze Wort sein muss - und die Regeln, zu denen er gehoert. */
+    private class Hint(text: String, mode: Mode, val rules: Int) : Keyword(text, mode)
 
     private class Rule(
         val cuisine: Cuisine,
@@ -597,4 +603,18 @@ internal object CuisineRules {
             phrases = listOf("con carne", "sin carne", "tex mex", "pico de gallo", "huevos rancheros"),
         ),
     )
+
+    private val BY_TAG: Map<String, Int> = rulesBy { it.tags }
+    private val BY_WORD: Map<String, Int> = rulesBy { it.words }
+    private val BY_ENDING = hintsBy(Keyword.Mode.END) { it.endings }
+    private val BY_PHRASE = hintsBy(Keyword.Mode.ANYWHERE) { it.phrases }
+
+    private fun rulesBy(hintsOf: (Rule) -> Collection<String>): Map<String, Int> = buildMap {
+        RULES.forEachIndexed { index, rule ->
+            hintsOf(rule).forEach { hint -> put(hint, (get(hint) ?: 0) or (1 shl index)) }
+        }
+    }
+
+    private fun hintsBy(mode: Keyword.Mode, hintsOf: (Rule) -> Collection<String>): KeywordTable<Hint> =
+        KeywordTable(rulesBy(hintsOf).map { (text, rules) -> Hint(text, mode, rules) })
 }
