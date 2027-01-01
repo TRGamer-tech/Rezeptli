@@ -22,8 +22,10 @@ Gewählt wird genau einer. Einzeln schaltbare Herkünfte wären mächtiger, aber
 das Entscheiden abkürzen und nicht selbst zur Entscheidung werden.
 
 Sie steht im Profil und damit an drei Orten, die dasselbe ändern: in der Rückfrage vor dem
-Neubauen, in den Vorlieben – und sie gilt auch beim Tauschen einer Mahlzeit. Wer noch nichts
-gespeichert hat, wird nicht gefragt.
+Neubauen, in den Vorlieben – und sie gilt auch beim Tauschen einer Mahlzeit. Die Rückfrage kommt
+überall, wo sich die Woche neu bauen lässt: auf der Plan-Seite und in den Vorlieben, wo anfangs
+ein Tipp genügte, um den bestehenden Plan zu ersetzen. Wer noch nichts gespeichert hat, wird nicht
+gefragt.
 
 ### Die Auswahl geht vor, aufgefüllt wird mit Ansage
 

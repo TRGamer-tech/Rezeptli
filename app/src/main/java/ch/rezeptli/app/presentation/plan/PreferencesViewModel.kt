@@ -3,6 +3,8 @@ package ch.rezeptli.app.presentation.plan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ch.rezeptli.app.domain.plan.AdjustPlanUseCase
+import ch.rezeptli.app.domain.plan.GetPlanOfferUseCase
+import ch.rezeptli.app.domain.plan.ObservePlanUseCase
 import ch.rezeptli.app.domain.profile.Appliance
 import ch.rezeptli.app.domain.profile.Country
 import ch.rezeptli.app.domain.profile.Cuisine
@@ -20,12 +22,13 @@ import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.settings.AppearanceRepository
 import ch.rezeptli.app.domain.settings.ThemeChoice
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -36,7 +39,14 @@ data class PreferencesUiState(
     val reduceMotion: Boolean = false,
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
     val showResetDialog: Boolean = false,
+    /** Die Frage, woraus die Woche entstehen soll - `null`, solange sie nicht gestellt ist. */
+    val buildQuestion: BuildQuestion? = null,
 )
+
+sealed interface PreferencesEvent {
+    /** Die Frage ist beantwortet, oder es gab nichts zu fragen - jetzt wird gebaut. */
+    data object Build : PreferencesEvent
+}
 
 /**
  * Die Vorlieben: alles, was die App ueber einen weiss, auf einer Seite.
@@ -56,21 +66,34 @@ class PreferencesViewModel @Inject constructor(
     private val profileRepository: UserProfileRepository,
     private val appearanceRepository: AppearanceRepository,
     private val adjustPlan: AdjustPlanUseCase,
+    observePlan: ObservePlanUseCase,
+    getPlanOffer: GetPlanOfferUseCase,
 ) : ViewModel() {
     private val dialogVisible = MutableStateFlow(false)
+    private val buildPrompt = BuildPrompt(profileRepository, observePlan, getPlanOffer)
 
     val uiState: StateFlow<PreferencesUiState> = combine(
         profileRepository.profile,
         appearanceRepository.reduceMotion,
         appearanceRepository.theme,
-        dialogVisible.asStateFlow(),
-    ) { profile, reduceMotion, theme, showDialog ->
-        PreferencesUiState(profile = profile, reduceMotion = reduceMotion, theme = theme, showResetDialog = showDialog)
+        dialogVisible,
+        buildPrompt.question,
+    ) { profile, reduceMotion, theme, showDialog, buildQuestion ->
+        PreferencesUiState(
+            profile = profile,
+            reduceMotion = reduceMotion,
+            theme = theme,
+            showResetDialog = showDialog,
+            buildQuestion = buildQuestion,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
         initialValue = PreferencesUiState(),
     )
+
+    private val _events = Channel<PreferencesEvent>(Channel.BUFFERED)
+    val events = _events.receiveAsFlow()
 
     fun onNameChange(name: String) = edit { ProfileEdits.name(it, name) }
 
@@ -114,6 +137,18 @@ class PreferencesViewModel @Inject constructor(
 
     fun onThemeSelect(theme: ThemeChoice) {
         viewModelScope.launch { appearanceRepository.setTheme(theme) }
+    }
+
+    fun onBuildRequest() {
+        viewModelScope.launch { if (buildPrompt.ask()) _events.send(PreferencesEvent.Build) }
+    }
+
+    fun onChoiceSelect(choice: RecipeChoice) = buildPrompt.select(choice)
+
+    fun onBuildDismiss() = buildPrompt.dismiss()
+
+    fun onBuildConfirm() {
+        viewModelScope.launch { if (buildPrompt.confirm()) _events.send(PreferencesEvent.Build) }
     }
 
     fun onResetRequest() {

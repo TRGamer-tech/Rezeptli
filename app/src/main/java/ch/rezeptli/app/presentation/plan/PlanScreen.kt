@@ -222,7 +222,7 @@ fun PlanScreen(
  * Tipp mehr hoechstens, und keiner, wenn die letzte Auswahl noch stimmt.
  */
 @Composable
-private fun BuildDialog(
+internal fun BuildDialog(
     question: BuildQuestion,
     onSelect: (RecipeChoice) -> Unit,
     onConfirm: () -> Unit,
