@@ -34,6 +34,7 @@ import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.RememberServingsUseCase
 import ch.rezeptli.app.fake.FakePlanMemory
 import ch.rezeptli.app.fake.FakePlanRepository
+import ch.rezeptli.app.fake.FakePlanStock
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
@@ -141,9 +142,10 @@ class PlanUseCasesTest {
     private fun profil(block: (UserProfile) -> UserProfile = { it }) =
         FakeUserProfileRepository(block(UserProfile(country = Country.SCHWEIZ, householdSize = 2, weeklyBudget = 400)))
 
+    /** Mit gedachter Zeit laedt die Quelle nur, wenn [dispatcher] an derselben Uhr haengt wie der Test. */
     private fun source(
         profile: FakeUserProfileRepository,
-        dispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
+        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ) = PlanCandidateSource(
         buildDeck = BuildSwipeDeckUseCase(
             webRepository = web,
@@ -156,13 +158,14 @@ class PlanUseCasesTest {
         recipeRepository = recipes,
         classifier = classifier,
         dispatcher = dispatcher,
+        store = FakePlanStock(),
     )
 
     private class Planer(val bauen: GeneratePlanUseCase, val ersetzen: ReplaceMealUseCase)
 
     private fun planer(
         profile: FakeUserProfileRepository = profil(),
-        dispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
+        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): Planer {
         val quelle = source(profile, dispatcher)
         return Planer(

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -104,10 +105,13 @@ class PlanViewModel @Inject constructor(
     /** Der Platz, dessen Mahlzeit gerade getauscht wird. */
     private val replacing = MutableStateFlow<PlanPlace?>(null)
 
-    /** Neu bestimmt, sobald sich der Plan oder die Vorlieben aendern. */
+    /**
+     * Neu bestimmt, sobald sich der Plan oder die Vorlieben aendern. Die Woche wartet nicht darauf:
+     * Beim Start steht sie sofort da, der Hinweis kommt dazu.
+     */
     private val unfitting = combine(profileRepository.profile, observePlan()) { profile, meals ->
         findUnfittingMeals(meals, profile)
-    }
+    }.onStart { emit(emptySet()) }
 
     private val shopping = combine(observeShoppingList(), observePlanCost()) { items, cost -> items to cost }
 

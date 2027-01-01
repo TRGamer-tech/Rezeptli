@@ -32,6 +32,7 @@ import ch.rezeptli.app.domain.translate.NoTranslation
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanRepository
+import ch.rezeptli.app.fake.FakePlanStock
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
@@ -127,6 +128,7 @@ class PreferencesViewModelTest {
                 recipeRepository = recipes,
                 classifier = classifier,
                 dispatcher = mainDispatcher.testDispatcher,
+                store = FakePlanStock(),
             ),
             generator,
         ),

@@ -1,11 +1,8 @@
 package ch.rezeptli.app.domain.plan
 
 import ch.rezeptli.app.di.IoDispatcher
-import ch.rezeptli.app.domain.deck.UrlKey
 import ch.rezeptli.app.domain.model.Recipe
-import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.ShoppingItem
-import ch.rezeptli.app.domain.profile.LanguageRegion
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.UserProfile
@@ -13,23 +10,15 @@ import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.shopping.withProgressOf
-import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
-import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
-import ch.rezeptli.app.domain.usecase.WebImportOutcome
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.ceil
 
 /** Die drei Schritte, die beim Bauen des Plans nacheinander angezeigt werden - und wirklich passieren. */
 enum class PlanStage {
@@ -53,108 +42,6 @@ sealed interface PlanOutcome {
     data class Built(val draft: PlanDraft) : PlanOutcome
 
     data class Failed(val reason: PlanFailure) : PlanOutcome
-}
-
-/**
- * Beschafft die Rezepte, aus denen ein Plan gewaehlt wird.
- *
- * Quellen sind die eigene Sammlung und ein frischer Zug aus dem taeglich gebauten
- * Verzeichnis. Die Verzeichniseintraege kennen nur Titel und Bild, also werden die
- * Rezeptseiten geladen - mit wenigen gleichzeitigen Abrufen und einer Zeitgrenze pro
- * Seite, damit eine langsame Quelle den Plan nicht aufhaelt.
- *
- * Was schon geladen wurde, bleibt als Vorrat liegen: Wer eine Mahlzeit ersetzt, soll
- * sofort einen anderen Vorschlag bekommen und nicht erst auf vierzig Seiten warten.
- *
- * Welche der beiden Quellen gefragt wird, sagt [UserProfile.recipeChoice]. Soll der Plan aus
- * der eigenen Sammlung entstehen und reicht sie, wird gar nichts geladen - dann steht die
- * Woche sofort, auch ohne Netz.
- */
-@Singleton
-class PlanCandidateSource @Inject constructor(
-    private val buildDeck: BuildSwipeDeckUseCase,
-    private val loadWebRecipe: LoadWebRecipeUseCase,
-    private val recipeRepository: RecipeRepository,
-    private val classifier: RecipeClassifier,
-    @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) {
-    /** Frisch geladene Rezepte der letzten Zuege - die eigene Sammlung wird jedes Mal neu gelesen. */
-    private var fresh: List<PlanCandidate> = emptyList()
-
-    /**
-     * Mit [refresh] wird zusaetzlich neu gezogen; sonst kommt der Vorrat der letzten Zuege.
-     *
-     * Gezogen wird fuer [profile]: Was sich schon am Titel als unpassend erkennen laesst
-     * (Getraenke, Desserts, "Lachs" ohne Fisch), wird gar nicht erst geladen.
-     *
-     * [enough] entscheidet, ob die eigene Sammlung genuegt. Gefragt wird das nur, wenn der Plan
-     * aus ihr entstehen soll.
-     */
-    suspend fun candidates(
-        refresh: Boolean,
-        profile: UserProfile,
-        enough: (List<PlanCandidate>) -> Boolean = { false },
-    ): List<PlanCandidate> {
-        val choice = profile.recipeChoice
-        val own = when {
-            choice == RecipeChoice.NEU -> emptyList()
-            choice.isOwn -> saved()
-            else -> read(savedIds().shuffled().take(OWN_LIMIT))
-        }
-        if (choice.isOwn && enough(own)) return own
-
-        val savedUrls = recipeRepository.savedSourceUrls()
-        if (refresh || fresh.isEmpty()) {
-            val known = fresh.mapNotNullTo(savedUrls.toMutableSet()) { it.recipe.sourceUrl }
-            fresh = (fresh + loadFresh(exclude = known, profile = profile)).takeLast(MAX_STOCK)
-        }
-        // Was inzwischen in der Sammlung liegt, ist nicht mehr neu - auch wenn es noch im Vorrat ist.
-        val savedKeys = savedUrls.mapTo(HashSet()) { UrlKey.of(it) }
-        return (own + fresh.filterNot { it.key in savedKeys }).distinctBy { it.key }
-    }
-
-    /** Die ganze eigene Sammlung, eingeschaetzt. */
-    suspend fun saved(): List<PlanCandidate> = read(savedIds())
-
-    private suspend fun savedIds(): List<Long> = recipeRepository.getFilteredRecipeIds(RecipeFilter())
-
-    /** Ein paar hundert Rezepte einzuschaetzen dauert einen Moment - nicht auf dem Hauptfaden. */
-    private suspend fun read(ids: List<Long>): List<PlanCandidate> = withContext(dispatcher) {
-        recipeRepository.getRecipes(ids).map { PlanCandidate(it, classifier.classify(it)) }
-    }
-
-    private suspend fun loadFresh(exclude: Set<String>, profile: UserProfile): List<PlanCandidate> {
-        val size = (profile.mealsPerWeek * CARDS_PER_MEAL).coerceIn(MIN_DECK, MAX_DECK)
-        val rules = CardRules.of(profile).copy(mainsOnly = true)
-        val entries = buildDeck(size = size, exclude = exclude, onlyRegion = LanguageRegion.DEUTSCH, rules = rules)
-        if (entries.isEmpty()) return emptyList()
-
-        val gate = Semaphore(PARALLEL)
-        return coroutineScope {
-            entries
-                .map { entry ->
-                    async {
-                        gate.withPermit {
-                            withTimeoutOrNull(PAGE_TIMEOUT_MS) { loadWebRecipe(entry.url) }
-                        }
-                    }
-                }.awaitAll()
-        }.mapNotNull { outcome ->
-            (outcome as? WebImportOutcome.Loaded)?.recipe
-        }.map { PlanCandidate(it, classifier.classify(it)) }
-    }
-
-    private companion object {
-        const val OWN_LIMIT = 40
-
-        /** Pro Mahlzeit ein paar Seiten: Ein Teil laesst sich nicht laden, ein Teil passt nicht. */
-        const val CARDS_PER_MEAL = 4
-        const val MIN_DECK = 40
-        const val MAX_DECK = 64
-        const val MAX_STOCK = 160
-        const val PARALLEL = 6
-        const val PAGE_TIMEOUT_MS = 12_000L
-    }
 }
 
 /**
@@ -256,9 +143,7 @@ class GeneratePlanUseCase @Inject constructor(
     ): PlanOutcome {
         onStage(PlanStage.FINDING)
         val profile = profileRepository.profile.first()
-        val candidates = source.candidates(refresh = true, profile = profile) { own ->
-            generator.countUsable(own, profile) >= profile.mealsPerWeek
-        }
+        val candidates = source.candidates(profile, freshNeed(profile, now))
         if (candidates.isEmpty()) return PlanOutcome.Failed(PlanFailure.NO_RECIPES)
         return persister.exclusively { build(candidates, now, onStage) }
     }
@@ -267,22 +152,11 @@ class GeneratePlanUseCase @Inject constructor(
         onStage(PlanStage.CHOOSING)
         // Waehrend des Ladens kann sich das Profil geaendert haben - es gilt, was jetzt dasteht.
         val profile = profileRepository.profile.first()
-        // Abwechslung: Was kuerzlich gekocht wurde, kommt nicht gleich wieder - und wer den
-        // Plan neu baut, soll nicht dieselben Gerichte in anderer Reihenfolge bekommen.
-        val lastPlan = planRepository.currentPlan().mapNotNullTo(mutableSetOf()) { entry ->
-            recipeRepository.getRecipe(entry.recipeId)?.let(PlanCandidate::keyOf)
-        }
-        // Und nicht nur der Plan von eben: Mit ihm allein sprang der Neubau zwischen zwei
-        // Wochen hin und her - die zweite brachte Neues, die dritte wieder die erste.
-        val window = if (profile.recipeChoice.isOwn) OWN_SHOWN_WINDOW_MS else SHOWN_WINDOW_MS
-        val shownBefore = lastPlan +
-            memory.planned().filterValues { it >= now - window }.keys +
-            memory.rejected()
         val draft = generator.generate(
             candidates = candidates,
             profile = profile,
             cooked = RecentlyCooked(memory.cooked(), now),
-            lastPlan = shownBefore,
+            lastPlan = shownBefore(profile, now),
         )
         if (draft.isIncomplete) return PlanOutcome.Failed(PlanFailure.NOTHING_FITS)
 
@@ -294,7 +168,44 @@ class GeneratePlanUseCase @Inject constructor(
         return PlanOutcome.Built(draft)
     }
 
+    /**
+     * Reichlich Auswahl, aber nicht mehr: Liegt fuer jede Mahlzeit noch genug Unverbrauchtes im
+     * Vorrat, steht der neue Plan sofort. Soll er aus der eigenen Sammlung entstehen, braucht es
+     * Neues nur fuer die Mahlzeiten, die sie nicht fuellt.
+     */
+    private suspend fun freshNeed(profile: UserProfile, now: Long): FreshNeed {
+        val shown = shownBefore(profile, now)
+        val cooked = RecentlyCooked(memory.cooked(), now)
+        val meals = profile.mealsPerWeek
+        return FreshNeed(
+            wanted = { own ->
+                val open = if (profile.recipeChoice.isOwn) meals - generator.countUsable(own, profile) else meals
+                ceil(open.coerceAtLeast(0) * FRESH_PER_MEAL).toInt()
+            },
+            isUnused = { generator.isUsable(it, profile, without = shown, cooked = cooked) },
+            suffices = { generator.countUsable(it, profile) >= meals },
+        )
+    }
+
+    /**
+     * Die Gerichte, die es eben erst gab - fuer die Abwechslung: Wer den Plan neu baut, soll nicht
+     * dieselben in anderer Reihenfolge bekommen.
+     *
+     * Nicht nur der Plan von eben zaehlt: Mit ihm allein sprang der Neubau zwischen zwei Wochen hin
+     * und her - die zweite brachte Neues, die dritte wieder die erste.
+     */
+    private suspend fun shownBefore(profile: UserProfile, now: Long): Set<String> {
+        val lastPlan = recipeRepository.getRecipes(planRepository.currentPlan().map { it.recipeId })
+        val window = if (profile.recipeChoice.isOwn) OWN_SHOWN_WINDOW_MS else SHOWN_WINDOW_MS
+        return lastPlan.mapTo(mutableSetOf(), PlanCandidate::keyOf) +
+            memory.planned().filterValues { it >= now - window }.keys +
+            memory.rejected()
+    }
+
     private companion object {
+        /** So viele unverbrauchte neue Gerichte sollen je Mahlzeit zur Wahl stehen. */
+        const val FRESH_PER_MEAL = 2.5
+
         /** So lange kommt ein vorgeschlagenes Gericht erst wieder, wenn Neues nicht reicht. */
         const val SHOWN_WINDOW_MS = 21L * 24 * 60 * 60 * 1_000
 
@@ -362,17 +273,21 @@ class GetPlanOfferUseCase @Inject constructor(
 class FindUnfittingMealsUseCase @Inject constructor(
     private val recipeRepository: RecipeRepository,
     private val classifier: RecipeClassifier,
+    @IoDispatcher private val dispatcher: CoroutineDispatcher,
 ) {
     suspend operator fun invoke(meals: List<PlanEntry>, profile: UserProfile): Set<PlanPlace> {
         val rules = CardRules.of(profile)
         if (!rules.filter.isActive && rules.kitchen.isEmpty()) return emptySet()
 
-        return meals
-            .filterNot { it.isCooked }
-            .mapNotNull { meal ->
-                val recipe = recipeRepository.getRecipe(meal.recipeId) ?: return@mapNotNull null
-                meal.place.takeUnless { rules.allows(classifier.classify(recipe)) }
-            }.toSet()
+        // Ein Dutzend Rezepte einzuschaetzen, darf den Start der App nicht aufhalten.
+        return withContext(dispatcher) {
+            val open = meals.filterNot { it.isCooked }
+            val unfitting = recipeRepository
+                .getRecipes(open.map { it.recipeId })
+                .filterNot { rules.allows(classifier.classify(it)) }
+                .mapTo(mutableSetOf()) { it.id }
+            open.filter { it.recipeId in unfitting }.mapTo(mutableSetOf()) { it.place }
+        }
     }
 }
 
@@ -380,9 +295,8 @@ class FindUnfittingMealsUseCase @Inject constructor(
  * Tauscht eine Mahlzeit gegen ein anderes passendes Rezept.
  *
  * Das verworfene Rezept merkt sich der Plan: Es kommt in dieser Woche nicht wieder. Geht
- * der Vorrat an unverbrauchten Vorschlaegen zur Neige, wird frisch aus dem Verzeichnis
- * nachgezogen - so findet das Ersetzen wirklich Neues, statt zwischen denselben paar
- * Rezepten zu kreisen.
+ * der Vorrat an unverbrauchten Vorschlaegen zur Neige, wird aus dem Verzeichnis nachgeladen, was
+ * fehlt - so findet das Ersetzen wirklich Neues, statt zwischen denselben paar Rezepten zu kreisen.
  */
 class ReplaceMealUseCase @Inject constructor(
     private val profileRepository: UserProfileRepository,
@@ -438,18 +352,23 @@ class ReplaceMealUseCase @Inject constructor(
 
     private suspend fun poolFor(situation: Situation): List<PlanCandidate> {
         val profile = situation.profile
-        // Kommt der Plan aus der eigenen Sammlung, genuegt ein freies Gericht daraus - auch eines
-        // von neulich. Erst wenn die Sammlung ausgeschoepft ist, wird geladen.
-        val ownLeft = { own: List<PlanCandidate> ->
-            generator.countUsable(own, profile, situation.unavailable) > 0
-        }
-        val pool = source.candidates(refresh = false, profile = profile, enough = ownLeft)
-        val fromOwn = profile.recipeChoice.isOwn && ownLeft(pool.filter { it.recipe.isSaved })
-        val choices = generator.countUsable(pool, profile, situation.unavailable, situation.cooked)
-        if (fromOwn || choices >= MIN_CHOICES) return pool
-
-        // Kaum noch Unverbrauchtes - frisch nachziehen, bevor wieder dasselbe kommt.
-        return source.candidates(refresh = true, profile = profile, enough = ownLeft)
+        val unavailable = situation.unavailable
+        val cooked = situation.cooked
+        return source.candidates(
+            profile,
+            FreshNeed(
+                wanted = { own ->
+                    // Kommt der Plan aus der eigenen Sammlung, genuegt ein freies Gericht daraus - auch eines
+                    // von neulich. Erst wenn die Sammlung ausgeschoepft ist, wird geladen.
+                    val ownIsEnough =
+                        profile.recipeChoice.isOwn && generator.countUsable(own, profile, unavailable) > 0
+                    val missing = CHOICES - generator.countUsable(own, profile, unavailable, cooked)
+                    if (ownIsEnough) 0 else missing.coerceAtLeast(0)
+                },
+                isUnused = { generator.isUsable(it, profile, unavailable, cooked) },
+                suffices = { generator.countUsable(it, profile, unavailable) > 0 },
+            ),
+        )
     }
 
     private suspend fun replace(situation: Situation, pool: List<PlanCandidate>, now: Long): Boolean {
@@ -481,8 +400,8 @@ class ReplaceMealUseCase @Inject constructor(
     }
 
     private companion object {
-        /** Unter so vielen freien Vorschlaegen wird nachgezogen. */
-        const val MIN_CHOICES = 3
+        /** So viele unverbrauchte Gerichte sollen zur Wahl stehen - gelost wird unter den besten vier. */
+        const val CHOICES = 4
     }
 }
 

@@ -31,6 +31,7 @@ import ch.rezeptli.app.domain.usecase.ObservePlanCostUseCase
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
 import ch.rezeptli.app.fake.FakePlanMemory
 import ch.rezeptli.app.fake.FakePlanRepository
+import ch.rezeptli.app.fake.FakePlanStock
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
@@ -102,6 +103,7 @@ class PlanViewModelTest {
             recipeRepository = recipes,
             classifier = classifier,
             dispatcher = mainDispatcher.testDispatcher,
+            store = FakePlanStock(),
         )
         return PlanViewModel(
             profileRepository = profile,
@@ -118,7 +120,7 @@ class PlanViewModelTest {
                 PlanPersister(recipes, planRepository, Dispatchers.Unconfined),
                 FakePlanMemory(),
             ),
-            findUnfittingMeals = FindUnfittingMealsUseCase(recipes, classifier),
+            findUnfittingMeals = FindUnfittingMealsUseCase(recipes, classifier, Dispatchers.Unconfined),
             getPlanOffer = GetPlanOfferUseCase(profile, source, generator),
         )
     }
