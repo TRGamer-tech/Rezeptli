@@ -14,13 +14,18 @@ Gemessen mit `tools/start-messen.sh`, beide Builds im selben Lauf auf demselben 
 
 | | Debug-Build | `verteilung` |
 |---|---:|---:|
-| Kaltstart, frisch installiert | 2986 ms | 861 ms |
-| Kaltstart, nachdem Android die App übersetzt hat | 1043 ms | 835 ms |
-| Arbeitsspeicher | 63 MB | 38 MB |
+| Kaltstart, frisch installiert | 2093 ms | 1082 ms |
+| Kaltstart, nachdem Android die App übersetzt hat | 1325 ms | 1066 ms |
+| Arbeitsspeicher | 64 MB | 38 MB |
 | Grösse der APK | 81 MB | 17 MB |
 
 Ein Emulator ist kein Telefon. Die Zahlen taugen zum Vergleich der beiden Builds, nicht als
 Versprechen, wie schnell die App auf einem bestimmten Gerät startet.
+
+**Berichtigung:** Zuerst standen hier 2986 gegen 861 ms. Damals lief der Debug-Build als Erster,
+und ein frisch gestarteter Emulator ist anfangs langsamer – dieselbe Datei brauchte dort 1167
+und später 791 ms. Seither misst das Skript beide Builds zweimal abwechselnd, und es zählt der
+zweite Durchgang.
 
 ## Entscheidung
 
@@ -61,8 +66,12 @@ Gerätetests und Rauchtest grün sind. Vorher genügte der Build.
 ## Geprüft und verworfen
 
 **Ein eigenes Startprofil** (Baseline Profile) sagt Android, welchen Code es vorab übersetzen
-soll. Frisch installiert startet die App im Messlauf in 861 ms, fertig übersetzt in 835 ms.
-Mehr als diese 26 ms wäre damit nicht zu holen.
+soll. Frisch installiert startet die App im Messlauf in 1082 ms, fertig übersetzt in 1066 ms.
+Mehr als diese 16 ms wäre damit nicht zu holen.
+
+**Den HTTP-Client später einrichten.** Er entsteht erst beim ersten Abruf und nicht mehr bei
+jedem Start. Das ist aufgeräumter, aber messbar schneller wurde der Start davon nicht (797 gegen
+791 ms).
 
 ## Folgen
 
