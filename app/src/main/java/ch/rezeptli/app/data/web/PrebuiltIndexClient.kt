@@ -3,6 +3,7 @@ package ch.rezeptli.app.data.web
 import ch.rezeptli.app.BuildConfig
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.timer.MonotonicClock
+import dagger.Lazy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,21 +26,19 @@ import javax.inject.Singleton
  */
 @Singleton
 class PrebuiltIndexClient @Inject constructor(
-    client: OkHttpClient,
+    client: Lazy<OkHttpClient>,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val clock: MonotonicClock,
 ) : PrebuiltIndex {
     /** Auf die Stapeldatei wartet jemand vor einem leeren Bildschirm. Sie ist klein. */
-    private val sampleHttp = client
-        .newBuilder()
-        .callTimeout(SAMPLE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .build()
+    private val sampleHttp by lazy { client.get().withLimit(SAMPLE_TIMEOUT_SECONDS) }
 
     /** Ein ganzes Verzeichnis hat bis zu drei Megabyte - mit schwachem Netz dauert das. */
-    private val indexHttp = client
-        .newBuilder()
-        .callTimeout(INDEX_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .build()
+    private val indexHttp by lazy { client.get().withLimit(INDEX_TIMEOUT_SECONDS) }
+
+    /** Erst beim ersten Abruf gebraucht - warum, steht bei [RecipeWebClient]. */
+    private fun OkHttpClient.withLimit(seconds: Long): OkHttpClient =
+        newBuilder().callTimeout(seconds, TimeUnit.SECONDS).build()
 
     override suspend fun entriesFor(sourceId: String): List<SitemapEntry>? =
         lade(indexHttp, "$sourceId.tsv.gz") { spalten ->

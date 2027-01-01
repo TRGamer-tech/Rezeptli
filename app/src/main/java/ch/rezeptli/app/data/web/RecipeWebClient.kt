@@ -2,6 +2,7 @@ package ch.rezeptli.app.data.web
 
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.timer.MonotonicClock
+import dagger.Lazy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -33,7 +34,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class RecipeWebClient @Inject constructor(
-    client: OkHttpClient,
+    client: Lazy<OkHttpClient>,
     private val robotsParser: RobotsParser,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val clock: MonotonicClock,
@@ -41,18 +42,35 @@ class RecipeWebClient @Inject constructor(
     /**
      * Fuer robots.txt. Die Zeitgrenze gilt dem ganzen Abruf: connectTimeout zaehlt je Adresse eines
      * Hosts und readTimeout je Haeppchen - bei einem Netz, das nur schluckt, ergab das Minuten.
+     *
+     * Alle drei entstehen erst beim ersten Abruf. Der Plan haengt an diesem Client, und der Plan
+     * ist die Startseite: Sonst richtete jeder Start zuerst die Verschluesselung ein, auf dem
+     * Hauptfaden, auch wenn niemand etwas laden will.
      */
-    private val robotsHttp = client
-        .newBuilder()
-        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .build()
+    private val robotsHttp by lazy {
+        client
+            .get()
+            .newBuilder()
+            .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
 
     /** Fuer Seiten. Weiterleitungen geht [fetch] selbst nach, denn jede fuehrt zu neuen Regeln. */
-    private val pageHttp = robotsHttp
-        .newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+    private val pageHttp by lazy {
+        robotsHttp
+            .newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
+    /** Fuer Sitemaps. Manche haben zehn Megabyte, und auf sie wartet niemand vor dem Bildschirm. */
+    private val directoryHttp by lazy {
+        pageHttp
+            .newBuilder()
+            .callTimeout(DIRECTORY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
 
     /** Was die App ueber einen Host weiss, seit sie laeuft. */
     private class Host(val origin: String) {
@@ -227,7 +245,8 @@ class RecipeWebClient @Inject constructor(
     // ------------------------------------------------------------------ Seite
 
     private suspend fun load(target: HttpUrl, host: Host): Answer = try {
-        pageHttp.newCall(requestFor(target)).await { response -> answerOf(response, target, host) }
+        val http = if (target.encodedPath.isDirectory()) directoryHttp else pageHttp
+        http.newCall(requestFor(target)).await { response -> answerOf(response, target, host) }
     } catch (exception: WebFetchException) {
         throw exception
     } catch (exception: IOException) {
@@ -331,6 +350,7 @@ class RecipeWebClient @Inject constructor(
 
         /** Laenger wartet niemand auf eine Rezeptseite. */
         const val CALL_TIMEOUT_SECONDS = 25L
+        const val DIRECTORY_TIMEOUT_SECONDS = 120L
         const val MAX_REDIRECTS = 5
 
         /** Eine Rezeptseite hat ein paar hundert Kilobyte. */
