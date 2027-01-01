@@ -30,11 +30,16 @@ interface PairingRepository {
     /**
      * Tritt einer Runde bei - oder kehrt in eine zurueck. Beim ersten Beitritt legt der
      * Dienst [restrictions] mit denen der anderen Person zusammen; danach gelten sie fuer beide.
+     *
+     * Wer zurueckkehrt, aendert damit nichts - ausser [addRestrictions] sagt, dass [restrictions]
+     * seither geaendert wurde. Dann kommt dazu, was fehlt, solange die Runde noch in der Lobby ist.
+     * Ob es gelungen ist, steht im Stand, der zurueckkommt.
      */
     suspend fun joinRound(
         code: String,
         restrictions: DietaryFilter,
         knownRound: Int = NO_ROUND,
+        addRestrictions: Boolean = false,
     ): PairingResult<RoundState>
 
     /** Legt fest, was gesucht wird. Nur wer eroeffnet hat, und nur vor dem Start. */

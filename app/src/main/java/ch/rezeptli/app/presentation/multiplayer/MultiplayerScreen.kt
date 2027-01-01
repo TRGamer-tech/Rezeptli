@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.multiplayer.PairingError
@@ -175,6 +176,17 @@ fun MultiplayerRoute(
     // Mitten in einer Runde fuehrt "Zurueck" nicht einfach hinaus - ein versehentlicher
     // Wisch vom Rand haette sonst die ganze Runde gekostet.
     BackHandler(enabled = laeuft) { verlassenFragen = true }
+    // Bei den Treffern ist "Zurueck" dasselbe wie "Fertig": Erst damit ist die Runde vergessen.
+    BackHandler(enabled = uiState.step == MultiplayerStep.TREFFER) {
+        viewModel.onLeave()
+        onBack()
+    }
+
+    // Zuegig nachgefragt wird nur, solange jemand hinschaut.
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVisibilityChange(visible = true)
+        onStopOrDispose { viewModel.onVisibilityChange(visible = false) }
+    }
 
     if (verlassenFragen) {
         LeaveDialog(
@@ -1637,6 +1649,7 @@ private fun PairingError.messageRes(): Int = when (this) {
     PairingError.EXPIRED -> R.string.mehrspieler_fehler_abgelaufen
     PairingError.FULL -> R.string.mehrspieler_fehler_voll
     PairingError.OUTDATED -> R.string.mehrspieler_fehler_veraltet
+    PairingError.TOO_LATE -> R.string.zuzweit_fehler_zu_spaet
     PairingError.UNKNOWN -> R.string.mehrspieler_fehler_unbekannt
 }
 

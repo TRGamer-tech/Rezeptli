@@ -7,7 +7,12 @@ import ch.rezeptli.app.domain.multiplayer.ActiveRoundRepository
 class FakeActiveRoundRepository(var round: ActiveRound? = null) : ActiveRoundRepository {
     override suspend fun load(): ActiveRound? = round
 
+    /** Wie oft geschrieben wurde - jedes Mal ist das eine Datei auf dem Geraet. */
+    var saves = 0
+        private set
+
     override suspend fun save(round: ActiveRound) {
+        saves += 1
         this.round = round
     }
 

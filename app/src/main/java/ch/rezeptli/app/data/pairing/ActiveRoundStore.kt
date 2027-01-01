@@ -18,7 +18,8 @@ import javax.inject.Singleton
 private val Context.roundDataStore: DataStore<Preferences> by settingsFile("runde")
 
 /**
- * Legt die laufende Runde als kleine Einstellungsdatei ab: Code, Rolle, Ablauf.
+ * Legt die laufende Runde als kleine Einstellungsdatei ab: Code, Rolle, Ablauf - und was im
+ * Funkloch gewischt wurde und den Dienst noch nicht erreicht hat.
  *
  * Aeltere Fassungen der App haben hier auch die eigenen Stimmen abgelegt. Das Feld wird
  * nicht mehr gelesen - die Stimmen liegen beim Dienst - und verschwindet mit dem naechsten
@@ -35,6 +36,7 @@ class ActiveRoundStore @Inject constructor(
             code = code,
             isHost = daten[HOST] ?: false,
             expiresAt = daten[EXPIRES] ?: 0L,
+            unsentVotes = UnsentVotes.decode(daten[UNSENT]),
         )
     }
 
@@ -43,6 +45,7 @@ class ActiveRoundStore @Inject constructor(
             it[CODE] = round.code
             it[HOST] = round.isHost
             it[EXPIRES] = round.expiresAt
+            it[UNSENT] = UnsentVotes.encode(round.unsentVotes)
         }
     }
 
@@ -54,5 +57,6 @@ class ActiveRoundStore @Inject constructor(
         val CODE = stringPreferencesKey("code")
         val HOST = booleanPreferencesKey("gastgeber")
         val EXPIRES = longPreferencesKey("verfaellt_am")
+        val UNSENT = stringPreferencesKey("offene_stimmen")
     }
 }

@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.multiplayer
 
+import androidx.lifecycle.viewModelScope
 import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
 import ch.rezeptli.app.domain.deck.DeckEntry
 import ch.rezeptli.app.domain.deck.DeckTitles
@@ -64,6 +65,7 @@ import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -364,6 +366,40 @@ class MultiplayerViewModelTest {
     }
 
     @Test
+    fun `eine Einstellung, die am Netz scheitert, kommt nach - sonst suchen beide verschieden viel`() = runTest {
+        mitViewModel { viewModel ->
+            lobbyAlsGastgeber(viewModel)
+            pairing.failNextSettings = 1
+
+            viewModel.onTargetChange(7)
+
+            assertEquals(7, viewModel.state.target)
+            assertEquals(3, pairing.target, "noch weiss der Dienst nichts davon")
+
+            nachfragen()
+
+            assertEquals(7, pairing.target)
+            assertEquals(7, viewModel.state.target)
+        }
+    }
+
+    @Test
+    fun `wer gleich nach dem Einstellen startet, startet mit dem, was auf dem Bildschirm steht`() = runTest {
+        mitViewModel { viewModel ->
+            lobbyAlsGastgeber(viewModel)
+            pairing.failNextSettings = 2
+            viewModel.onTargetChange(5)
+            viewModel.onCourseChange(CourseChoice.BEIDES)
+
+            viewModel.onStart()
+
+            assertEquals(MultiplayerStep.SAMMELN, viewModel.state.step)
+            assertEquals(5, pairing.target)
+            assertEquals(CourseChoice.BEIDES, pairing.course)
+        }
+    }
+
+    @Test
     fun `starten laesst sich erst, wenn die zweite Person da ist`() = runTest {
         mitViewModel { viewModel ->
             viewModel.onHost()
@@ -601,7 +637,50 @@ class MultiplayerViewModelTest {
             assertEquals(MultiplayerStep.TREFFER, viewModel.state.step)
             assertEquals(RoundEnd.ZIEL, viewModel.state.end)
             assertEquals(listOf("Risotto"), viewModel.state.matches.map { it.title })
+            // Gemerkt bleibt die Runde, bis jemand die Treffer verlaesst.
+            assertEquals(CODE, activeRounds.round?.code)
+            viewModel.onLeave()
             assertNull(activeRounds.round)
+        }
+    }
+
+    @Test
+    fun `wird die App nach dem Ende geschlossen, sind die Treffer beim naechsten Mal noch da`() = runTest {
+        val erstes = createViewModel()
+        bisZumStapel(erstes, ziel = 1)
+        val risottoKarte = erstes.kennung("Risotto")
+        erstes.onSwiped(risottoKarte, liked = true)
+        pairing.partnerVotes(risottoKarte, liked = true)
+        nachfragen()
+        assertEquals(MultiplayerStep.TREFFER, erstes.state.step)
+        erstes.viewModelScope.cancel()
+
+        mitViewModel(createViewModel()) { viewModel ->
+            assertEquals(CODE, viewModel.state.resumableCode)
+
+            viewModel.onResume()
+
+            assertEquals(MultiplayerStep.TREFFER, viewModel.state.step)
+            assertEquals(listOf("Risotto"), viewModel.state.matches.map { it.title })
+        }
+    }
+
+    @Test
+    fun `eine fertige Runde wird nicht weiter abgefragt - auch nicht nach dem Fortsetzen`() = runTest {
+        val erstes = createViewModel()
+        bisZumStapel(erstes)
+        erstes.onLeave()
+        pairing.partnerEnds()
+
+        mitViewModel(createViewModel()) { viewModel ->
+            viewModel.onResume()
+            assertEquals(MultiplayerStep.TREFFER, viewModel.state.step)
+            val bisher = pairing.stateRequests
+
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            assertEquals(bisher, pairing.stateRequests, "an einer fertigen Runde aendert sich nichts mehr")
         }
     }
 
@@ -972,6 +1051,194 @@ class MultiplayerViewModelTest {
     }
 
     @Test
+    fun `im Funkloch gewischt und unterbrochen - beim Fortsetzen kommt alles an`() = runTest {
+        val erstes = createViewModel()
+        bisZumStapel(erstes)
+        val (erste, zweite) = erstes.state.remainingCards
+        pairing.failWith = PairingError.NO_CONNECTION
+        erstes.onSwiped(erste.id, liked = true)
+        erstes.onSwiped(zweite.id, liked = false)
+
+        // Der Bildschirm verspricht: "Deine Entscheidungen werden nachgereicht."
+        erstes.onLeave()
+        pairing.failWith = null
+
+        mitViewModel(createViewModel()) { viewModel ->
+            viewModel.onResume()
+            assertEquals(setOf(erste.id, zweite.id), viewModel.state.decided)
+            nachfragen()
+
+            assertEquals(listOf(SharedVote(erste.id, true), SharedVote(zweite.id, false)), pairing.receivedVotes)
+            assertEquals(
+                emptyList<SharedVote>(),
+                activeRounds.round?.unsentVotes,
+                "was ankam, wird nicht weiter gemerkt",
+            )
+        }
+    }
+
+    @Test
+    fun `mit Netz wird beim Wischen nichts auf das Geraet geschrieben`() = runTest {
+        mitViewModel { viewModel ->
+            bisZumStapel(viewModel)
+            val bisher = activeRounds.saves
+
+            viewModel.state.remainingCards
+                .take(4)
+                .forEach { viewModel.onSwiped(it.id, liked = true) }
+
+            assertEquals(4, pairing.receivedVotes.size)
+            assertEquals(bisher, activeRounds.saves)
+        }
+    }
+
+    @Test
+    fun `im Funkloch gewischt und dann beendet Android die App - auch das kommt an`() = runTest {
+        val erstes = createViewModel()
+        bisZumStapel(erstes)
+        val karten = erstes.state.remainingCards.take(3)
+        pairing.failWith = PairingError.NO_CONNECTION
+        karten.forEach { erstes.onSwiped(it.id, liked = true) }
+        erstes.onUndo()
+        erstes.viewModelScope.cancel()
+        pairing.failWith = null
+
+        mitViewModel(createViewModel()) { viewModel ->
+            viewModel.onResume()
+            nachfragen()
+
+            // Die zurueckgenommene liegt wieder oben, die beiden anderen sind beim Dienst.
+            assertEquals(karten.take(2).map { it.id }.toSet(), viewModel.state.decided)
+            assertEquals(4, viewModel.state.remainingCards.size)
+            assertEquals(listOf(true, true, true, null), pairing.receivedVotes.map { it.liked })
+        }
+    }
+
+    @Test
+    fun `in der Lobby faellt auf, dass die Nuesse fehlen - nach dem Fortsetzen gelten sie fuer beide`() = runTest {
+        mitViewModel { viewModel ->
+            beitreten(viewModel, DietaryFilter(dislikes = setOf(Dislike.FISCH)))
+            viewModel.onLeave()
+
+            viewModel.onOwnIntoleranceToggle(Intolerance.NUESSE)
+            viewModel.onResume()
+
+            assertEquals(MultiplayerStep.LOBBY, viewModel.state.step)
+            assertEquals(
+                DietaryFilter(intolerances = setOf(Intolerance.NUESSE), dislikes = setOf(Dislike.FISCH)),
+                viewModel.state.restrictions,
+            )
+            assertNull(viewModel.state.error)
+        }
+    }
+
+    @Test
+    fun `dasselbe anders geschrieben ist nicht zu spaet - es gilt ja schon`() = runTest {
+        mitViewModel { viewModel ->
+            beitreten(viewModel, DietaryFilter(customDislikes = listOf("Rüebli", "Rueebli")))
+            viewModel.onLeave()
+            pairing.partnerStarts()
+
+            viewModel.onOwnCustomDislikeAdd("rueebli")
+            viewModel.onResume()
+
+            assertNull(viewModel.state.error)
+        }
+    }
+
+    @Test
+    fun `hat die Runde schon begonnen, sagt die App, dass die Nuesse zu spaet kommen`() = runTest {
+        mitViewModel { viewModel ->
+            beitreten(viewModel)
+            viewModel.onLeave()
+            pairing.partnerStarts()
+
+            viewModel.onOwnIntoleranceToggle(Intolerance.NUESSE)
+            viewModel.onResume()
+
+            assertEquals(MultiplayerStep.SAMMELN, viewModel.state.step)
+            assertEquals(PairingError.TOO_LATE, viewModel.state.error)
+        }
+    }
+
+    @Test
+    fun `wer nichts geaendert hat, traegt beim Fortsetzen auch nichts nach`() = runTest {
+        // Vegan steht in den Vorlieben, fuer diese Runde war es abgewaehlt. Nach einem Neustart
+        // der App stehen wieder die Vorlieben da - das darf die Runde nicht ploetzlich vegan machen.
+        val vegan = UserProfile(country = Country.SCHWEIZ, diets = setOf(Diet.VEGAN))
+        val erstes = createViewModel(vegan)
+        erstes.onOwnMainDiet(null)
+        erstes.onHost()
+        erstes.viewModelScope.cancel()
+
+        mitViewModel(createViewModel(vegan)) { viewModel ->
+            viewModel.onResume()
+
+            assertEquals(DietaryFilter(), viewModel.state.restrictions)
+            assertNull(viewModel.state.error)
+        }
+    }
+
+    @Test
+    fun `schaut niemand hin, wird selten gefragt - und nach zehn Minuten gar nicht mehr`() = runTest {
+        mitViewModel { viewModel ->
+            lobbyAlsGastgeber(viewModel)
+            val anfangs = pairing.stateRequests
+            advanceTimeBy(60_000L)
+            val jeMinute = pairing.stateRequests - anfangs
+            assertEquals(24, jeMinute, "vor Augen: alle zweieinhalb Sekunden")
+
+            viewModel.onVisibilityChange(visible = false)
+            advanceTimeBy(5_000L)
+            val versteckt = pairing.stateRequests
+            advanceTimeBy(60_000L)
+            assertEquals(4, pairing.stateRequests - versteckt, "im Hintergrund: alle fuenfzehn")
+
+            advanceTimeBy(12 * 60 * 60_000L)
+            assertTrue(pairing.stateRequests - versteckt <= 40, "eine vergessene Runde fragt nicht die ganze Nacht")
+
+            // Zurueck auf dem Bildschirm: sofort, nicht erst beim naechsten Takt.
+            val zuletzt = pairing.stateRequests
+            viewModel.onVisibilityChange(visible = true)
+            runCurrent()
+            assertEquals(zuletzt + 1, pairing.stateRequests)
+        }
+    }
+
+    @Test
+    fun `auch im Hintergrund kommen die eigenen Karten in den Stapel`() = runTest {
+        // Der Code geht gerade per Nachricht hinaus, da startet die andere Person schon.
+        mitViewModel { viewModel ->
+            beitreten(viewModel)
+            viewModel.onVisibilityChange(visible = false)
+            advanceTimeBy(5_000L)
+            pairing.partnerStarts()
+
+            advanceTimeBy(20_000L)
+
+            assertEquals(4, pairing.myContributions.getValue(0).size)
+        }
+    }
+
+    @Test
+    fun `antwortet der Dienst nicht, wird der Abstand groesser - und danach wieder klein`() = runTest {
+        mitViewModel { viewModel ->
+            lobbyAlsGastgeber(viewModel)
+            pairing.failWith = PairingError.NO_CONNECTION
+            val vorher = pairing.stateRequests
+            advanceTimeBy(60_000L)
+            assertTrue(pairing.stateRequests - vorher in 6..9, "es waren ${pairing.stateRequests - vorher}")
+
+            pairing.failWith = null
+            advanceTimeBy(10_100L)
+            assertFalse(viewModel.state.isOffline)
+            val wieder = pairing.stateRequests
+            advanceTimeBy(25_000L)
+            assertEquals(10, pairing.stateRequests - wieder)
+        }
+    }
+
+    @Test
     fun `gibt es die Runde nicht mehr, fuehrt das zurueck an den Anfang - mit einer Erklaerung`() = runTest {
         mitViewModel { viewModel ->
             bisZumStapel(viewModel)
@@ -983,6 +1250,20 @@ class MultiplayerViewModelTest {
             assertEquals(PairingError.UNKNOWN_CODE, viewModel.state.error)
             assertNull(viewModel.state.resumableCode)
             assertNull(activeRounds.round)
+        }
+    }
+
+    @Test
+    fun `aus einer eingefuegten Einladung wird der Code genommen`() = runTest {
+        mitViewModel { viewModel ->
+            viewModel.onCodeInputChange(
+                "Lass uns zusammen entscheiden, was wir kochen! Mein Rezeptli-Code: ABC234",
+            )
+            assertEquals("ABC234", viewModel.state.codeInput)
+
+            // Von Hand getippt bleibt alles, wie es war.
+            viewModel.onCodeInputChange("abc 2")
+            assertEquals("ABC 2", viewModel.state.codeInput)
         }
     }
 
@@ -1222,6 +1503,32 @@ class MultiplayerViewModelTest {
             // Geholt wurde beim zweiten Mal nur, was gefehlt hat.
             assertEquals(3, web.loadCalls.count { it == risottoUrl })
             assertEquals(1, sammlung.visible(RecipeFilter()).count { it.title == "Beats Eintopf" })
+        }
+    }
+
+    @Test
+    fun `sind alle Treffer untergebracht, ist die Runde erledigt - sonst bleibt sie gemerkt`() = runTest {
+        mitViewModel { viewModel ->
+            bisZumStapel(viewModel, ziel = 1)
+            val risottoKarte = viewModel.kennung("Risotto")
+            viewModel.onSwiped(risottoKarte, liked = true)
+            pairing.partnerVotes(risottoKarte, liked = true)
+            nachfragen()
+
+            web.unreachable = setOf(risottoUrl)
+            viewModel.onKeepMatches()
+            advanceTimeBy(RETRY_MS)
+            assertEquals(1, viewModel.state.import.notLoaded)
+            assertEquals(CODE, activeRounds.round?.code, "nach einem Neustart laesst es sich noch einmal versuchen")
+
+            web.unreachable = emptySet()
+            viewModel.onRetryImport()
+            runCurrent()
+
+            // Sonst stuende nach einem Neustart "Runde fortsetzen" da - und beim Verlassen die
+            // Behauptung, der Treffer sei noch nirgends gespeichert.
+            assertEquals(1, viewModel.state.import.kept.size)
+            assertNull(activeRounds.round)
         }
     }
 
@@ -1748,6 +2055,56 @@ class MultiplayerViewModelTest {
             // Was vorbereitet war, geht sofort raus - es wird nicht noch einmal gesucht.
             assertEquals(1, web.deckPoolCalls)
             assertTrue(pairing.myContributions.getValue(1).isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `im Funkloch laesst sich nichts vorbereiten - dann wird beim Weitermachen neu gesucht`() = runTest {
+        // Zu zweit im Zug, jemand isst keinen Fisch: Beide Telefone pruefen im Tunnel neue Karten.
+        mitViewModel(
+            createViewModel(UserProfile(country = Country.SCHWEIZ, dislikes = setOf(Dislike.FISCH))),
+        ) { viewModel ->
+            bisZumStapel(viewModel, ziel = 3)
+            web.unreachable = setOf(neuePasta.url, neueSuppe.url, neuerFisch.url)
+            viewModel.state.remainingCards.forEach { viewModel.onSwiped(it.id, liked = false) }
+            runCurrent()
+            pairing.partnerVotesAll { false }
+            web.unreachable = emptySet()
+            nachfragen()
+            assertEquals(MultiplayerStep.FRAGE, viewModel.state.step)
+
+            viewModel.onContinue()
+            advanceTimeBy(1_000L)
+
+            assertEquals(
+                setOf("Pasta Pesto", "Linsensuppe"),
+                pairing.myContributions
+                    .getValue(1)
+                    .map { it.title }
+                    .toSet(),
+                "leer abgegeben hiesse: Die Runde endet, obwohl es Rezepte gaebe",
+            )
+        }
+    }
+
+    @Test
+    fun `scheitert das Abgeben neuer Karten, gehen dieselben noch einmal hinaus - ohne neu zu suchen`() = runTest {
+        mitViewModel { viewModel ->
+            lobbyAlsGastgeber(viewModel)
+            viewModel.onSourceChange(RoundSource.NEU)
+            pairing.failNextContributions = 1
+
+            viewModel.onStart()
+            runCurrent()
+            assertEquals(1, web.deckPoolCalls)
+            nachfragen()
+
+            assertTrue(pairing.myContributions.getValue(0).isNotEmpty())
+            assertEquals(
+                1,
+                web.deckPoolCalls,
+                "der Dienst wartet nur eine Minute - Suchen kostet davon bis zur Haelfte",
+            )
         }
     }
 

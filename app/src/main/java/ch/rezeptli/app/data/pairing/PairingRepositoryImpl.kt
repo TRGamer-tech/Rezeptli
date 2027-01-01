@@ -60,11 +60,12 @@ class PairingRepositoryImpl @Inject constructor(
         code: String,
         restrictions: DietaryFilter,
         knownRound: Int,
+        addRestrictions: Boolean,
     ): PairingResult<RoundState> {
         val cleaned = code.normalizeCode()
         if (cleaned.isEmpty()) return PairingResult.Failure(PairingError.UNKNOWN_CODE)
 
-        val body = PairingApi.joinBody(participantId(), restrictions, knownRound)
+        val body = PairingApi.joinBody(participantId(), restrictions, knownRound, addRestrictions)
         return post("$BASE_URL/sitzung/$cleaned/beitreten", body, PairingApi::stateFrom)
     }
 
