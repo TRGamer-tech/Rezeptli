@@ -76,6 +76,10 @@ Bittet ein Server um eine Pause (429, oder 503 mit `Retry-After`), lässt ihn di
 Ruhe, höchstens eine Stunde. Einen Link, den jemand selbst öffnet, versucht sie trotzdem einmal –
 so wie es ein Browser täte.
 
+Dieselben Regeln liest der nächtliche Auftrag, der das Verzeichnis baut (`tools/index-bauen.py`).
+Was sie untersagen, kommt nicht hinein. Ist die robots.txt einer Quelle nicht zu erreichen, gilt
+die Quelle an diesem Tag als ausgefallen, und es bleibt bei ihrer letzten Datei.
+
 ### Import läuft durch dieselbe Kontrolle wie eingefügter Text
 
 Ein geladenes Rezept wird nicht direkt gespeichert. Die Zutatenzeilen gehen durch denselben
