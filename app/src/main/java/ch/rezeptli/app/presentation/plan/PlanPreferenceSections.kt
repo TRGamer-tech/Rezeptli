@@ -169,7 +169,9 @@ fun NameField(
     // Getippt und abgegeben, aber noch nicht zurueckgekommen.
     val onTheWay = remember { mutableListOf<String>() }
     LaunchedEffect(name) {
-        val echo = onTheWay.indexOf(name)
+        // Der Speicher laesst Leerzeichen am Rand weg. Wer "Anna " aus den Vorschlaegen der Tastatur
+        // uebernimmt, bekommt "Anna" zurueck - das Leerzeichen vor dem zweiten Namen soll bleiben.
+        val echo = onTheWay.indexOfFirst { it.trim() == name }
         if (echo < 0) text = name
         onTheWay.subList(0, echo + 1).clear()
     }
