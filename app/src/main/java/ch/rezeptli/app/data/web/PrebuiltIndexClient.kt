@@ -9,7 +9,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,45 +25,30 @@ import javax.inject.Singleton
  */
 @Singleton
 class PrebuiltIndexClient @Inject constructor(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val clock: MonotonicClock,
 ) : PrebuiltIndex {
-    override suspend fun entriesFor(sourceId: String): List<SitemapEntry>? = withContext(ioDispatcher) {
-        val request = Request
-            .Builder()
-            .url("$BASE_URL/$sourceId.tsv.gz")
-            .header("Accept-Encoding", "identity")
-            .build()
+    /** Auf die Stapeldatei wartet jemand vor einem leeren Bildschirm. Sie ist klein. */
+    private val sampleHttp = client
+        .newBuilder()
+        .callTimeout(SAMPLE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
 
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body ?: return@withContext null
+    /** Ein ganzes Verzeichnis hat bis zu drei Megabyte - mit schwachem Netz dauert das. */
+    private val indexHttp = client
+        .newBuilder()
+        .callTimeout(INDEX_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
 
-                GZIPInputStream(body.byteStream()).bufferedReader().useLines { lines ->
-                    lines
-                        .mapNotNull { line ->
-                            val spalten = line.split('\t')
-                            if (spalten.size < 2 || spalten[0].isBlank()) {
-                                null
-                            } else {
-                                SitemapEntry(
-                                    url = spalten[0],
-                                    title = spalten[1],
-                                    imageUrl = spalten.getOrNull(2)?.takeIf { it.isNotBlank() },
-                                )
-                            }
-                        }.toList()
-                        .takeIf { it.isNotEmpty() }
-                }
-            }
-        } catch (exception: IOException) {
-            // Kein Netz, kein Index, oder die Datei ist beschaedigt - alles drei
-            // bedeutet dasselbe: den anderen Weg nehmen.
-            null
+    override suspend fun entriesFor(sourceId: String): List<SitemapEntry>? =
+        lade(indexHttp, "$sourceId.tsv.gz") { spalten ->
+            SitemapEntry(
+                url = spalten[0],
+                title = spalten[1],
+                imageUrl = spalten.getOrNull(2)?.takeIf { it.isNotBlank() },
+            )
         }
-    }
 
     /** Die zuletzt geladene Stapeldatei und wann sie geladen wurde ([MonotonicClock]). */
     private class Stapel(val eintraege: List<SampleEntry>, val geladenUm: Long)
@@ -88,7 +75,12 @@ class PrebuiltIndexClient @Inject constructor(
         return stapelMutex.withLock {
             frischerStapel()?.let { return@withLock it }
 
-            val geladen = deckSampleVomNetz() ?: deckSampleVomNetz()
+            // Ein einzelner verlorener Abruf soll nicht gleich den langen Weg ueber alle Quellen
+            // ausloesen. Hat schon der erste bis zur Zeitgrenze geschwiegen, lohnt ein zweiter nicht:
+            // Davor sitzt jemand und wartet auf die erste Karte.
+            val beginn = clock.millis()
+            val geladen = deckSampleVomNetz()
+                ?: if (clock.millis() - beginn < SCHNELL_GESCHEITERT_MS) deckSampleVomNetz() else null
             val alt = stapelCache
             when {
                 geladen != null -> {
@@ -109,50 +101,50 @@ class PrebuiltIndexClient @Inject constructor(
     private fun frischerStapel(): List<SampleEntry>? =
         stapelCache?.takeIf { clock.millis() - it.geladenUm < MAX_ALTER_MS }?.eintraege
 
-    /**
-     * Ein einzelner Versuch, die Stapeldatei zu laden.
-     *
-     * [deckSample] ruft das bei einem Fehlschlag ein zweites Mal auf: Ein einzelner
-     * verlorener Abruf soll nicht gleich den langen Weg ueber alle Quellen ausloesen.
-     */
-    private suspend fun deckSampleVomNetz(): List<SampleEntry>? = withContext(ioDispatcher) {
-        lade("stapel.tsv.gz") { spalten ->
-            val quelle = spalten.getOrNull(3)?.takeIf { it.isNotBlank() } ?: return@lade null
-            SampleEntry(
-                url = spalten[0],
-                title = spalten[1],
-                imageUrl = spalten.getOrNull(2)?.takeIf { it.isNotBlank() },
-                sourceId = quelle,
-            )
-        }
+    /** Ein einzelner Versuch, die Stapeldatei zu laden. */
+    private suspend fun deckSampleVomNetz(): List<SampleEntry>? = lade(sampleHttp, "stapel.tsv.gz") { spalten ->
+        val quelle = spalten.getOrNull(3)?.takeIf { it.isNotBlank() } ?: return@lade null
+        SampleEntry(
+            url = spalten[0],
+            title = spalten[1],
+            imageUrl = spalten.getOrNull(2)?.takeIf { it.isNotBlank() },
+            sourceId = quelle,
+        )
     }
 
-    /** Holt eine Datei des Verzeichnisses und liest sie Zeile fuer Zeile. */
-    private fun <T> lade(datei: String, zeileLesen: (List<String>) -> T?): List<T>? {
+    /**
+     * Holt eine Datei des Verzeichnisses und liest sie Zeile fuer Zeile.
+     *
+     * Kein Netz, kein Index, oder die Datei ist beschaedigt - alles drei bedeutet dasselbe
+     * (`null`): den anderen Weg nehmen.
+     */
+    private suspend fun <T> lade(http: OkHttpClient, datei: String, zeileLesen: (List<String>) -> T?): List<T>? {
         val request = Request
             .Builder()
             .url("$BASE_URL/$datei")
             .header("Accept-Encoding", "identity")
             .build()
 
-        return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body ?: return null
-
-                GZIPInputStream(body.byteStream()).bufferedReader().useLines { lines ->
-                    lines
-                        .mapNotNull { line ->
-                            val spalten = line.split('\t')
-                            if (spalten.size < 2 || spalten[0].isBlank()) null else zeileLesen(spalten)
-                        }.toList()
-                        .takeIf { it.isNotEmpty() }
+        return withContext(ioDispatcher) {
+            try {
+                http.newCall(request).await { response ->
+                    if (response.isSuccessful) response.body?.let { gelesen(it, zeileLesen) } else null
                 }
+            } catch (exception: IOException) {
+                null
             }
-        } catch (exception: IOException) {
-            null
         }
     }
+
+    private fun <T> gelesen(body: ResponseBody, zeileLesen: (List<String>) -> T?): List<T>? =
+        LimitedInputStream(GZIPInputStream(body.byteStream()), MAX_BYTES).bufferedReader().useLines { lines ->
+            lines
+                .mapNotNull { line ->
+                    val spalten = line.split('\t')
+                    if (spalten.size < 2 || spalten[0].isBlank()) null else zeileLesen(spalten)
+                }.toList()
+                .takeIf { it.isNotEmpty() }
+        }
 
     private companion object {
         val BASE_URL = BuildConfig.INDEX_URL.trimEnd('/')
@@ -162,5 +154,14 @@ class PrebuiltIndexClient @Inject constructor(
 
         /** Ging das Neuladen schief, so lange bis zum naechsten Versuch. */
         const val NEUER_VERSUCH_MS = 15L * 60 * 1_000
+
+        const val SAMPLE_TIMEOUT_SECONDS = 30L
+        const val INDEX_TIMEOUT_SECONDS = 180L
+
+        /** Scheitert ein Abruf so schnell, war es ein Aussetzer und kein totes Netz. */
+        const val SCHNELL_GESCHEITERT_MS = 5_000L
+
+        /** Ausgepackt. Das groesste Verzeichnis hat heute 18 MB. */
+        const val MAX_BYTES = 80L * 1024 * 1024
     }
 }

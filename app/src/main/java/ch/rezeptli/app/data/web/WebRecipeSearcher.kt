@@ -78,7 +78,7 @@ class WebRecipeSearcher @Inject constructor(
     private suspend fun loadSitemap(url: String, source: RecipeSource, depth: Int): List<SitemapEntry> {
         if (depth > MAX_INDEX_DEPTH) return emptyList()
 
-        val xml = runCatching { fetcher.fetch(url, source) }.getOrElse { return emptyList() }
+        val xml = runCatching { fetcher.fetch(url, source).text }.getOrElse { return emptyList() }
 
         if (!sitemapParser.isIndex(xml)) {
             return sitemapParser.recipeEntries(xml, source)

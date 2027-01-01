@@ -30,11 +30,15 @@ class PrebuiltIndexClientTest {
     private var titel: String? = "Rösti"
     private var abrufe = 0
 
+    /** So lange laesst sich das Verzeichnis mit einer Antwort Zeit. */
+    private var dauer = 0L
+
     private val client = OkHttpClient
         .Builder()
         .addInterceptor(
             Interceptor { chain ->
                 abrufe += 1
+                jetzt += dauer
                 val aktuell = titel ?: throw IOException("Kein Netz")
                 val zeile = gepackt("https://a.example/1\t$aktuell\t\ta\n")
                 Response
@@ -100,5 +104,27 @@ class PrebuiltIndexClientTest {
         val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
 
         assertEquals(null, index.deckSample())
+    }
+
+    @Test
+    fun `ein kurzer Aussetzer bekommt eine zweite Chance, ein totes Netz nicht`() = runTest {
+        titel = null
+        PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
+        assertEquals(2, abrufe, "Schnell gescheitert: noch einmal versuchen")
+
+        abrufe = 0
+        dauer = 30_000
+        PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
+        assertEquals(1, abrufe, "Nach einer halben Minute Schweigen wartet niemand noch einmal so lange")
+    }
+
+    @Test
+    fun `liest das Verzeichnis einer Quelle - ohne Netz gibt es keins`() = runTest {
+        val index = PrebuiltIndexClient(client, UnconfinedTestDispatcher(testScheduler), uhr)
+
+        assertEquals(listOf(SitemapEntry("https://a.example/1", "Rösti")), index.entriesFor("a"))
+
+        titel = null
+        assertEquals(null, index.entriesFor("a"))
     }
 }

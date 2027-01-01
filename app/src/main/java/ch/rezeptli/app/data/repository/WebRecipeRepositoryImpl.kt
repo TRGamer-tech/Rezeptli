@@ -157,7 +157,7 @@ class WebRecipeRepositoryImpl @Inject constructor(
 
     override suspend fun cardImage(url: String): String? = withContext(ioDispatcher) {
         val source = RecipeSourceCatalog.forUrl(url)
-        val html = runCatching { fetcher.fetch(url, source) }.getOrNull() ?: return@withContext null
+        val html = runCatching { fetcher.fetch(url, source).text }.getOrNull() ?: return@withContext null
         extractor.imageOf(html, url)
     }
 
@@ -166,7 +166,7 @@ class WebRecipeRepositoryImpl @Inject constructor(
         val sourceName = source?.name ?: url.substringAfter("//").substringBefore('/')
 
         val html = try {
-            fetcher.fetch(url, source)
+            fetcher.fetch(url, source).text
         } catch (exception: WebFetchException) {
             return WebRecipeResult.Failed(exception.error.toDomain())
         }
@@ -186,6 +186,7 @@ class WebRecipeRepositoryImpl @Inject constructor(
         WebFetchError.Rejected -> WebImportError.REJECTED
         WebFetchError.Disallowed -> WebImportError.DISALLOWED
         WebFetchError.NotFound -> WebImportError.NOT_FOUND
+        WebFetchError.NotAPage -> WebImportError.NO_RECIPE_FOUND
         is WebFetchError.Unexpected -> WebImportError.UNKNOWN
     }
 }

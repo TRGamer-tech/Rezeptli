@@ -23,9 +23,9 @@ private class FakeFetcher(private val responses: Map<String, String>) : PageFetc
     var calls: Int = 0
         private set
 
-    override suspend fun fetch(url: String, source: RecipeSource?): String {
+    override suspend fun fetch(url: String, source: RecipeSource?, byHand: Boolean): WebPage {
         calls++
-        return responses[url] ?: error("Unerwarteter Abruf: $url")
+        return WebPage(url, responses[url] ?: error("Unerwarteter Abruf: $url"))
     }
 }
 
@@ -148,7 +148,7 @@ class WebRecipeSearcherTest {
     @Test
     fun `bleibt still wenn eine Quelle nicht erreichbar ist`() = runTest {
         val fetcher = object : PageFetcher {
-            override suspend fun fetch(url: String, source: RecipeSource?): String =
+            override suspend fun fetch(url: String, source: RecipeSource?, byHand: Boolean): WebPage =
                 throw WebFetchException(WebFetchError.NoConnection, "offline")
         }
 
