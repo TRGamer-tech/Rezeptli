@@ -101,10 +101,12 @@ legen und hier einbinden. Für den Swipe-Flow eignet sich ein kurzes GIF am best
 
 ## Ausprobieren ohne Build
 
-Unter [Releases](https://github.com/TRGamer-tech/Rezeptli/releases) liegt eine Debug-APK
-zum direkten Herunterladen aufs Handy. Sie ist nicht optimiert – zum Testen gedacht, nicht
-zur Weitergabe. Zusätzlich hängt die CI bei jedem Push eine Debug-APK als Artefakt an den
-Workflow-Lauf.
+Unter [Releases](https://github.com/TRGamer-tech/Rezeptli/releases) liegt eine APK
+zum direkten Herunterladen aufs Handy. Sie ist gebaut wie ein Release, aber mit einem
+öffentlichen Testschlüssel unterschrieben – zum Testen gedacht, nicht zur Weitergabe.
+Veröffentlicht wird immer genau die Datei, mit der vorher ein Rauchtest auf Android 8 und 15
+bestanden hat ([ADR 0017](docs/adr/0017-verteilte-apk.md)). Zusätzlich hängt die CI bei jedem
+Push die APK als Artefakt an den Workflow-Lauf.
 
 **Updates ohne Neuinstallation:** Ab Version 1.1.0 tragen alle Testbuilds dieselbe
 Unterschrift und eine steigende Build-Nummer. Eine neuere APK lässt sich deshalb einfach
@@ -175,14 +177,16 @@ git clone https://github.com/TRGamer-tech/Rezeptli.git
 cd Rezeptli
 
 ./gradlew assembleDebug     # Debug-APK bauen
+./gradlew assembleVerteilung     # die APK, die auch verteilt wird: gekürzt und optimiert
 ./gradlew test              # Unit-Tests (JUnit 5)
 ./gradlew ktlintCheck       # Code-Style prüfen
 ./gradlew ktlintFormat      # Code-Style automatisch korrigieren
-./gradlew connectedAndroidTest   # UI-Tests, benötigt Emulator oder Gerät
+./gradlew :app:connectedDebugAndroidTest   # UI-Tests, benötigt Emulator oder Gerät
+./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator   # bedient die verteilte APK
 ```
 
-Die fertige Debug-APK liegt danach unter `app/build/outputs/apk/debug/`. Sie ist mit dem
-Testschlüssel aus `app/rezeptli-test.keystore` unterschrieben – derselbe wie in der CI,
+Die fertigen APKs liegen danach unter `app/build/outputs/apk/`. Beide sind mit dem
+Testschlüssel aus `app/rezeptli-test.keystore` unterschrieben – demselben wie in der CI,
 damit sich ein selbst gebauter Build über einen heruntergeladenen installieren lässt und
 umgekehrt. Der Schlüssel ist absichtlich öffentlich und taugt nur für Testbuilds; eine
 Veröffentlichung im Play Store bekäme einen eigenen, geheimen
