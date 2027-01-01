@@ -491,6 +491,19 @@ class RecipeArchiveTest {
         assertFalse(RecipeArchiveReader.looksLikeImage(byteArrayOf(0xFF.toByte(), 0xD8.toByte()), length = 2))
     }
 
+    @Test
+    fun `tief verschachtelte Angaben bringen das Einlesen nicht zu Fall`() {
+        // Ein paar Kilobyte genuegen, um das Lesen von Text in die Tiefe zu treiben, bis die App beendet wird.
+        val tief = """{"format":"rezeptli-rezepte","version":1,"x":""" + "[".repeat(20_000) + "]".repeat(20_000) + "}"
+
+        assertEquals(ArchiveError.UNREADABLE, fehler(tief.toByteArray()))
+        assertEquals(ArchiveError.UNREADABLE, fehler(zip("rezepte.json" to tief.toByteArray())))
+
+        // Klammern in einem Text zaehlen nicht.
+        val harmlos = Recipe(title = "Klammern", instructions = "[".repeat(500) + "{\"[")
+        assertEquals(harmlos.instructions, gelesen(text(harmlos)).single().instructions)
+    }
+
     // ------------------------------------------- was die App sichert, muss sie auch einlesen koennen
 
     /** Winzige Grenzen, damit der Test keine Gigabytes braucht. */

@@ -98,11 +98,10 @@ class RecipeArchiveWriter internal constructor(private val limits: PhotoLimits) 
     }
 
     private fun Recipe.webPhoto(): String? = photoUri?.takeIf(RecipeArchive::isWebAddress)
-
-    /** Ein Foto, das auf dem Telefon liegt - im Unterschied zu einer Adresse im Netz. */
-    private fun Recipe.ownPhoto(): String? =
-        photoUri?.takeIf { it.isNotBlank() && !RecipeArchive.isWebAddress(it) }
 }
+
+/** Das Foto eines Rezepts, sofern es auf dem Telefon liegt - im Unterschied zu einer Adresse im Netz. */
+internal fun Recipe.ownPhoto(): String? = photoUri?.takeIf { it.isNotBlank() && !RecipeArchive.isWebAddress(it) }
 
 /**
  * Liest eine Exportdatei.

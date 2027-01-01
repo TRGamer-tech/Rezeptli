@@ -37,6 +37,10 @@
         <item quantity="one">%d Foto liess sich nicht mitnehmen.</item>
         <item quantity="other">%d Fotos liessen sich nicht mitnehmen.</item>
     </plurals>
+    <plurals name="sichern_fotos_zurueck">
+        <item quantity="one">%d Foto, das hier fehlte, ist wieder da.</item>
+        <item quantity="other">%d Fotos, die hier fehlten, sind wieder da.</item>
+    </plurals>
     <plurals name="sichern_exportiert">
         <item quantity="one">%d Rezept exportiert.</item>
         <item quantity="other">%d Rezepte exportiert.</item>

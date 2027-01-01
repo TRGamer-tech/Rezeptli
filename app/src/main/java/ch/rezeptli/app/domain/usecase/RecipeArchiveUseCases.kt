@@ -6,9 +6,9 @@ import ch.rezeptli.app.domain.archive.ArchiveException
 import ch.rezeptli.app.domain.archive.ArchivedPreferences
 import ch.rezeptli.app.domain.archive.DocumentAccess
 import ch.rezeptli.app.domain.archive.PhotoFiles
-import ch.rezeptli.app.domain.archive.RecipeArchive
 import ch.rezeptli.app.domain.archive.RecipeArchiveReader
 import ch.rezeptli.app.domain.archive.RecipeArchiveWriter
+import ch.rezeptli.app.domain.archive.ownPhoto
 import ch.rezeptli.app.domain.deck.TitleKey
 import ch.rezeptli.app.domain.deck.UrlKey
 import ch.rezeptli.app.domain.model.Recipe
@@ -18,10 +18,14 @@ import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.settings.AppearanceRepository
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Singleton
 
 sealed interface ExportResult {
     data class Done(
@@ -47,11 +51,14 @@ sealed interface ImportResult {
      * [preferences] sind die Vorlieben aus der Datei, sofern sie von den jetzigen abweichen.
      * Uebernommen sind sie damit noch nicht: Das entscheidet die Person, siehe
      * [ApplyPreferencesUseCase].
+     *
+     * [restoredPhotos] Rezepte gab es schon, aber ihr Foto fehlte auf dem Telefon. Es ist wieder da.
      */
     data class Done(
         val imported: Int,
         val skipped: Int,
         val preferences: ArchivedPreferences? = null,
+        val restoredPhotos: Int = 0,
     ) : ImportResult
 
     data class Failed(
@@ -69,6 +76,9 @@ sealed interface ImportResult {
  *
  * Die Vorlieben lassen sich weglassen: Wer die Datei jemandem gibt, will vielleicht seine
  * Rezepte teilen, aber nicht, was er nicht vertraegt.
+ *
+ * Der Export laeuft zu Ende, auch wenn der Bildschirm dabei zugeht. Sonst laege an der gewaehlten Stelle
+ * eine leere Datei, die aussieht wie eine Sicherung.
  */
 class ExportRecipesUseCase @Inject constructor(
     private val repository: RecipeRepository,
@@ -84,7 +94,7 @@ class ExportRecipesUseCase @Inject constructor(
         includePreferences: Boolean = true,
         now: Long = System.currentTimeMillis(),
     ): ExportResult =
-        withContext(io) {
+        withContext(io + NonCancellable) {
             val recipes = repository
                 .getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
                 .sortedBy { it.title.lowercase() }
@@ -130,7 +140,11 @@ class ExportRecipesUseCase @Inject constructor(
  * Stehen in der Datei auch Vorlieben, werden sie hier nur gemeldet, nicht uebernommen. Die
  * Datei kann von jemand anderem stammen - und wer keine Nuesse vertraegt, soll diese Angabe
  * nicht verlieren, weil er ein paar Rezepte einliest.
+ *
+ * Das Einlesen laeuft zu Ende, auch wenn der Bildschirm dabei zugeht. Frueher brach "Zurueck" es ab, und
+ * zwar nachdem alle Fotos schon abgelegt waren: Uebrig blieben hunderte Bilder und kein einziges Rezept.
  */
+@Singleton
 class ImportRecipesUseCase @Inject constructor(
     private val repository: RecipeRepository,
     private val photos: PhotoFiles,
@@ -140,26 +154,44 @@ class ImportRecipesUseCase @Inject constructor(
     private val appearanceRepository: AppearanceRepository,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
-    suspend operator fun invoke(source: String): ImportResult = withContext(io) {
+    /**
+     * Immer nur eine Datei aufs Mal: Wer waehrend des Einlesens hinausgeht und es gleich noch einmal
+     * anstoesst, bekaeme sonst jedes Rezept doppelt.
+     */
+    private val lock = Mutex()
+
+    suspend operator fun invoke(source: String): ImportResult = withContext(io + NonCancellable) {
+        lock.withLock { import(source) }
+    }
+
+    private suspend fun import(source: String): ImportResult {
         val archive = try {
-            val input = documents.openForReading(source)
-                ?: return@withContext ImportResult.Failed(ArchiveError.UNREADABLE)
+            val input = documents.openForReading(source) ?: return ImportResult.Failed(ArchiveError.UNREADABLE)
             input.use { reader.read(it, photos) }
         } catch (e: ArchiveException) {
-            return@withContext ImportResult.Failed(e.error)
+            return ImportResult.Failed(e.error)
         } catch (_: IOException) {
-            return@withContext ImportResult.Failed(ArchiveError.UNREADABLE)
+            return ImportResult.Failed(ArchiveError.UNREADABLE)
         }
-        val recipes = archive.recipes
-        val preferences = archive.preferences?.takeIf { differsFromCurrent(it) }
         // Eine Datei nur mit Vorlieben ist in Ordnung - leer ist sie erst ohne beides.
-        if (recipes.isEmpty() && archive.preferences == null) {
-            return@withContext ImportResult.Failed(ArchiveError.EMPTY)
-        }
+        if (archive.recipes.isEmpty() && archive.preferences == null) return ImportResult.Failed(ArchiveError.EMPTY)
 
-        val own = repository.getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
-        val knownAddresses = own.mapNotNullTo(mutableSetOf()) { it.sourceUrl?.let(UrlKey::of) }
-        val knownDishes = own.filter { it.sourceUrl == null }.mapTo(mutableSetOf(), ::fingerprint)
+        // Die Fotos liegen schon auf dem Telefon, gehoeren aber noch keinem Rezept. Was am Ende uebrig ist -
+        // weil es das Rezept schon gab oder weil etwas schiefging -, verschwindet wieder.
+        val unclaimed = archive.recipes.mapNotNullTo(mutableSetOf()) { it.ownPhoto() }
+        try {
+            val done = merge(archive.recipes) { saved -> saved.ownPhoto()?.let(unclaimed::remove) }
+            return done.copy(preferences = archive.preferences?.takeIf { differsFromCurrent(it) })
+        } finally {
+            unclaimed.forEach(photos::delete)
+        }
+    }
+
+    /** Legt an, was fehlt. [onSaved] meldet jedes Rezept, das jetzt so gespeichert ist. */
+    private suspend fun merge(recipes: List<Recipe>, onSaved: (Recipe) -> Unit): ImportResult.Done {
+        val known = repository
+            .getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
+            .associateByTo(mutableMapOf(), ::keyOf)
 
         // Was nur im Wochenplan steht, erkennt man ebenfalls an der Adresse. Nachgesehen wird einmal
         // fuer alle: Jedes Rezept einzeln nachzuschlagen hiess, die Sammlung jedes Mal neu zu lesen.
@@ -167,40 +199,55 @@ class ImportRecipesUseCase @Inject constructor(
 
         var imported = 0
         var skipped = 0
+        var restoredPhotos = 0
         recipes.forEach { recipe ->
+            val existing = known[keyOf(recipe)]
             val address = recipe.sourceUrl
-            val isKnown = if (address != null) {
-                UrlKey.of(address) in knownAddresses
-            } else {
-                fingerprint(recipe) in knownDishes
-            }
-            // Stand das Rezept bisher nur im Wochenplan, kommt es in die Sammlung, statt doppelt zu entstehen.
-            val planOnly = if (isKnown || address == null) null else stored[address]
+            val planned = if (existing != null || address == null) null else stored[address]
 
-            when {
-                isKnown -> skipped += 1
+            val saved = when {
+                existing != null -> {
+                    skipped += 1
+                    // Das Rezept bleibt, wie es ist. Fehlt aber die Datei seines Fotos - Androids eigene Sicherung
+                    // nimmt Fotos nicht mit -, ist das hier die Gelegenheit, es zurueckzubekommen.
+                    if (recipe.ownPhoto() == null || !existing.lostItsPhoto()) return@forEach
+                    restoredPhotos += 1
+                    existing.copy(photoUri = recipe.photoUri)
+                }
 
-                planOnly != null -> {
-                    repository.setInCollection(planOnly, inCollection = true)
+                planned != null -> {
                     imported += 1
+                    recipe.inPlaceOf(planned)
                 }
 
                 else -> {
-                    repository.saveRecipe(recipe.copy(id = 0L, inCollection = true))
                     imported += 1
+                    recipe.copy(id = 0L, inCollection = true)
                 }
             }
-
-            if (address != null) knownAddresses += UrlKey.of(address) else knownDishes += fingerprint(recipe)
-            // Das Foto eines uebergangenen Rezepts wurde beim Lesen schon abgelegt - wieder weg damit.
-            if (isKnown ||
-                planOnly != null
-            ) {
-                recipe.photoUri?.takeUnless(RecipeArchive::isWebAddress)?.let(photos::delete)
-            }
+            val id = repository.saveRecipe(saved)
+            onSaved(saved)
+            known[keyOf(saved)] = saved.copy(id = id)
         }
-        ImportResult.Done(imported = imported, skipped = skipped, preferences = preferences)
+        return ImportResult.Done(imported = imported, skipped = skipped, restoredPhotos = restoredPhotos)
     }
+
+    /**
+     * Das Rezept steht bisher nur im Wochenplan, so wie die Webseite es nennt. Die Fassung aus der Datei ist
+     * die eigene, mit Notizen, Foto und Schlagworten - sie tritt an dessen Stelle. Die Nummer bleibt, denn
+     * auf sie verweist der Plan, und gekocht ist gekocht, egal wo es vermerkt wurde.
+     */
+    private suspend fun Recipe.inPlaceOf(id: Long): Recipe {
+        val planned = repository.getRecipe(id)
+        return copy(
+            id = id,
+            inCollection = true,
+            lastCookedAt = listOfNotNull(lastCookedAt, planned?.lastCookedAt).maxOrNull(),
+            cookCount = maxOf(cookCount, planned?.cookCount ?: 0),
+        )
+    }
+
+    private fun Recipe.lostItsPhoto(): Boolean = ownPhoto()?.let { photos.sizeOf(it) == 0L } ?: false
 
     /** Gleichen die Vorlieben der Datei den jetzigen, gibt es nichts zu fragen. */
     private suspend fun differsFromCurrent(offered: ArchivedPreferences): Boolean {
@@ -212,11 +259,14 @@ class ImportRecipesUseCase @Inject constructor(
         return !(sameProfile && sameTheme && sameMotion)
     }
 
-    /** Woran ein selbst erfasstes Rezept wiedererkannt wird: Titel und Zutaten, ohne Gross und Klein. */
-    private fun fingerprint(recipe: Recipe): String {
-        val title = TitleKey.of(recipe.title)
+    /**
+     * Woran ein Rezept wiedererkannt wird: an seiner Adresse - oder, wenn es selbst erfasst ist, an Titel und
+     * Zutaten, ohne Gross und Klein.
+     */
+    private fun keyOf(recipe: Recipe): String {
+        recipe.sourceUrl?.let { return UrlKey.of(it) }
         val ingredients = recipe.ingredients.map { it.name.trim().lowercase() }.sorted()
-        return (listOf(title) + ingredients).joinToString("\u0000")
+        return (listOf(TitleKey.of(recipe.title)) + ingredients).joinToString("\u0000", prefix = "\u0000")
     }
 }
 

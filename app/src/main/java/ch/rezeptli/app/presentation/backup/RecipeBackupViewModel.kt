@@ -50,6 +50,8 @@ sealed interface BackupMessage {
         val imported: Int,
         val skipped: Int,
         val preferences: ImportedPreferences = ImportedPreferences.NONE,
+        /** So viele Rezepte gab es schon, aber ihr Foto fehlte - es kam aus der Datei zurueck. */
+        val restoredPhotos: Int = 0,
     ) : BackupMessage
 
     data object ExportFailed : BackupMessage
@@ -144,6 +146,7 @@ class RecipeBackupViewModel @Inject constructor(
                         imported = result.imported,
                         skipped = result.skipped,
                         preferences = if (offered != null) ImportedPreferences.OFFERED else ImportedPreferences.NONE,
+                        restoredPhotos = result.restoredPhotos,
                     )
                 }
 

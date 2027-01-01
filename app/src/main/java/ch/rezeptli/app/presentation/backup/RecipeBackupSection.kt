@@ -188,8 +188,8 @@ private fun BackupMessage.text(): String = when (this) {
     }
 
     is BackupMessage.Imported -> {
-        // Zwei Saetze, jeder nur, wenn er etwas zu sagen hat: was mit den Rezepten geschah und
-        // was mit den Vorlieben.
+        // Jeder Satz nur, wenn er etwas zu sagen hat: was mit den Rezepten geschah, mit ihren Fotos und
+        // mit den Vorlieben.
         val rezepte = when {
             imported == 0 && skipped == 0 -> null
 
@@ -207,7 +207,12 @@ private fun BackupMessage.text(): String = when (this) {
             ImportedPreferences.NONE ->
                 if (rezepte == null) stringResource(R.string.sichern_vorlieben_gleich) else null
         }
-        listOfNotNull(rezepte, vorlieben).joinToString(" ")
+        val fotos = if (restoredPhotos == 0) {
+            null
+        } else {
+            pluralStringResource(R.plurals.sichern_fotos_zurueck, restoredPhotos, restoredPhotos)
+        }
+        listOfNotNull(rezepte, fotos, vorlieben).joinToString(" ")
     }
 
     BackupMessage.ExportFailed -> stringResource(R.string.sichern_fehler_schreiben)

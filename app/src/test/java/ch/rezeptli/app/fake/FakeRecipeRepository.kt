@@ -9,6 +9,8 @@ import ch.rezeptli.app.domain.plan.PlanRepository
 import ch.rezeptli.app.domain.repository.RecipeMatcher
 import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.StoredRecipe
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -67,16 +69,29 @@ class FakeRecipeRepository(
                 .map { it.key }
         }
 
-    override suspend fun getRecipe(id: Long): Recipe? = recipes.value[id]
+    /** Was geschieht, bevor ein Rezept gelesen oder gespeichert wird - zum Anhalten, Abbrechen oder Scheitern. */
+    var beforeRead: suspend () -> Unit = {}
+    var beforeSave: suspend () -> Unit = {}
+
+    /** Wie `withContext` in der echten Sammlung: Ist die Aufgabe abgebrochen, geht es hier nicht weiter. */
+    private suspend fun checkCancelled() = currentCoroutineContext().ensureActive()
+
+    override suspend fun getRecipe(id: Long): Recipe? {
+        checkCancelled()
+        return recipes.value[id]
+    }
 
     override suspend fun getSummaries(ids: List<Long>): List<RecipeSummary> =
         ids.mapNotNull { recipes.value[it]?.toSummary() }
 
-    override suspend fun getFilteredRecipeIds(filter: RecipeFilter): List<Long> =
-        recipes.value
+    override suspend fun getFilteredRecipeIds(filter: RecipeFilter): List<Long> {
+        beforeRead()
+        checkCancelled()
+        return recipes.value
             .collection()
             .filter { it.matches(filter) }
             .map { it.id }
+    }
 
     /** Die Datenbank fuehrt den Zeitpunkt der Aenderung mit; hier verraet der Inhalt selbst, ob er sich geaendert hat. */
     override suspend fun changeStamps(): Map<Long, Long> =
@@ -96,6 +111,8 @@ class FakeRecipeRepository(
     var saveError: Exception? = null
 
     override suspend fun saveRecipe(recipe: Recipe): Long {
+        beforeSave()
+        checkCancelled()
         saveError?.let { throw it }
         val id = if (recipe.id == 0L) nextId++ else recipe.id
         val stored = recipe.copy(id = id)
