@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.IngredientUnit
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
+import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.profile.Country
@@ -38,8 +39,12 @@ import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -131,7 +136,7 @@ class PlanUseCasesTest {
     private val memory = FakePlanMemory()
     private val classifier = RecipeClassifier()
     private val generator = PlanGenerator(ShoppingListAggregator())
-    private val persister = PlanPersister(recipes, planRepository)
+    private val persister = PlanPersister(recipes, planRepository, Dispatchers.Unconfined)
 
     private fun profil(block: (UserProfile) -> UserProfile = { it }) =
         FakeUserProfileRepository(block(UserProfile(country = Country.SCHWEIZ, householdSize = 2, weeklyBudget = 400)))
@@ -502,6 +507,88 @@ class PlanUseCasesTest {
         val hackfleisch = shopping.getItems().filter { it.name == "Hackfleisch" }
         assertEquals(mapOf(true to 200.0, false to 800.0), hackfleisch.associate { it.fromPlan to it.amount })
         assertEquals("400 g", hackfleisch.first { it.fromPlan }.packText)
+    }
+
+    // ------------------------------------------------------------ zwei Aenderungen zugleich
+
+    /** Was auf der Liste stehen muss: der Einkauf genau der Gerichte, die jetzt im Plan stehen. */
+    private suspend fun einkaufLautPlan(profile: FakeUserProfileRepository): Set<String> {
+        val gerichte = planRepository.currentPlan().map { eintrag ->
+            val rezept = recipes.getRecipe(eintrag.recipeId)!!
+            PlanCandidate(rezept, classifier.classify(rezept)) to eintrag.cost
+        }
+        return posten(generator.basketFor(gerichte, profile.current.persons, profile.current))
+    }
+
+    private fun posten(liste: List<ShoppingItem>) = liste.mapTo(sortedSetOf()) { "${it.amount} ${it.unit} ${it.name}" }
+
+    /** Nach einem Neustart ist der Vorrat leer: Tauschen muss erst laden, und das dauert. */
+    private fun TestScope.langsamerPlaner(profile: FakeUserProfileRepository): Planer {
+        web.latencyMs = { 1_000L }
+        return planer(profile, UnconfinedTestDispatcher(testScheduler))
+    }
+
+    @Test
+    fun `wird waehrend des Tauschens neu gebaut, gehoert der Einkauf der neuen Woche`() = runTest {
+        sammle((1..6).map { "Hackbraten $it" })
+        val profil = nurAbends(RecipeChoice.NEU)
+        planer(profil).bauen()
+        val planer = langsamerPlaner(profil)
+
+        val tauschen = async { planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND) }
+        advanceTimeBy(100)
+        profil.update { it.copy(recipeChoice = RecipeChoice.GESPEICHERT) }
+        planer.bauen()
+        val neueWoche = planRepository.currentPlan()
+
+        // Der Platz hat laengst ein anderes Gericht - das ist kein Grund fuer "nichts anderes gefunden".
+        assertTrue(tauschen.await())
+        assertEquals(neueWoche, planRepository.currentPlan())
+        assertEquals(einkaufLautPlan(profil), posten(planRepository.savedBasket))
+    }
+
+    @Test
+    fun `kommt waehrend des Tauschens jemand zum Essen dazu, wird fuer alle gerechnet`() = runTest {
+        val profil = nurAbends(RecipeChoice.NEU)
+        planer(profil).bauen()
+        val planer = langsamerPlaner(profil)
+
+        val tauschen = async { planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND) }
+        advanceTimeBy(100)
+        profil.update { it.copy(householdSize = 4) }
+        anpassen(profil)()
+        assertTrue(tauschen.await())
+
+        assertEquals(listOf(4, 4, 4, 4, 4), planRepository.currentPlan().map { it.servings })
+        assertEquals(einkaufLautPlan(profil), posten(planRepository.savedBasket))
+    }
+
+    @Test
+    fun `was waehrend des Tauschens in den Plan kommt, steht auch auf der Liste`() = runTest {
+        val profil = nurAbends(RecipeChoice.NEU)
+        planer(profil).bauen()
+        val planer = langsamerPlaner(profil)
+
+        val tauschen = async { planer.ersetzen(Weekday.MONTAG, MealSlot.ABEND) }
+        advanceTimeBy(100)
+        assertEquals(2, inDenPlan(profil)(listOf(gericht(1), gericht(2))).added)
+        assertTrue(tauschen.await())
+
+        assertEquals(7, planRepository.currentPlan().size)
+        assertEquals(einkaufLautPlan(profil), posten(planRepository.savedBasket))
+    }
+
+    @Test
+    fun `ein inzwischen geloeschtes Rezept wird fuer den Plan neu angelegt - statt ins Leere zu zeigen`() = runTest {
+        // Zwischen Holen und Einplanen kann es verschwinden. Der Eintrag verwiese dann auf nichts,
+        // und die Datenbank lehnte ihn mit einem Absturz ab.
+        recipes.deleteRecipe(eigenes.id)
+
+        inDenPlan()(listOf(eigenes))
+
+        val rezept = recipes.getRecipe(planRepository.currentPlan().single().recipeId)
+        assertEquals("Omas Hackbraten", rezept?.title)
+        assertEquals(false, rezept?.inCollection, "Geloescht bleibt geloescht - es gehoert nur noch zum Plan")
     }
 
     // ------------------------------------------------------------ woraus der Plan entsteht

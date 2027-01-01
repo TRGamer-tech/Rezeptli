@@ -205,6 +205,7 @@ class PlanGenerator @Inject constructor(
             } else {
                 current.copy(
                     candidate = replacement,
+                    servings = persons,
                     cost = mealCost(replacement.recipe, persons, profile),
                 )
             }

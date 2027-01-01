@@ -39,6 +39,7 @@ import ch.rezeptli.app.util.MainDispatcherExtension
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.plus
@@ -114,7 +115,7 @@ class PlanViewModelTest {
                 source,
                 classifier,
                 generator,
-                PlanPersister(recipes, planRepository),
+                PlanPersister(recipes, planRepository, Dispatchers.Unconfined),
                 FakePlanMemory(),
             ),
             findUnfittingMeals = FindUnfittingMealsUseCase(recipes, classifier),

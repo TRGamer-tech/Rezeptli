@@ -16,6 +16,7 @@ import ch.rezeptli.app.fake.FakePairingRepository
 import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -160,7 +161,7 @@ class MatchImportUseCasesTest {
 
     @Test
     fun `erst in den Wochenplan, dann in die Sammlung - es bleibt ein Rezept`() = runTest {
-        val plan = PlanPersister(sammlung, FakePlanRepository())
+        val plan = PlanPersister(sammlung, FakePlanRepository(), Dispatchers.Unconfined)
         pairing.partnerShares(15L, eintopfInhalt)
         val geholt = holen("ABCDEF", listOf(karte(12L, "Risotto", risottoUrl), karte(15L, "Beats Eintopf")))
             .filterIsInstance<FetchedMatch.Ready>()

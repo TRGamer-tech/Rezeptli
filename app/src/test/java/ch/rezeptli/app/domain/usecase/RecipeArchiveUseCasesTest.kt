@@ -30,6 +30,7 @@ import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -115,7 +116,7 @@ class RecipeArchiveUseCasesTest {
                 recipeRepository = sammlung,
                 classifier = RecipeClassifier(),
                 generator = PlanGenerator(ShoppingListAggregator()),
-                persister = PlanPersister(sammlung, plan),
+                persister = PlanPersister(sammlung, plan, Dispatchers.Unconfined),
             ),
         )
 

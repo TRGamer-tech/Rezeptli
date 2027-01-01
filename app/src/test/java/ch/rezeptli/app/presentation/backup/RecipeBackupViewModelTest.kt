@@ -24,6 +24,7 @@ import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -85,7 +86,7 @@ class RecipeBackupViewModelTest {
                     recipeRepository = sammlung,
                     classifier = RecipeClassifier(),
                     generator = PlanGenerator(ShoppingListAggregator()),
-                    persister = PlanPersister(sammlung, plan),
+                    persister = PlanPersister(sammlung, plan, Dispatchers.Unconfined),
                 ),
             ),
         )

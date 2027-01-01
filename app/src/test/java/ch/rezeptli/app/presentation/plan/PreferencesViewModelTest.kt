@@ -36,6 +36,7 @@ import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -135,7 +136,7 @@ class PreferencesViewModelTest {
             recipeRepository = recipes,
             classifier = classifier,
             generator = generator,
-            persister = PlanPersister(recipes, plan),
+            persister = PlanPersister(recipes, plan, Dispatchers.Unconfined),
         ),
     )
 

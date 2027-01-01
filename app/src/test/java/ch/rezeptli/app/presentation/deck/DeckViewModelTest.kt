@@ -43,6 +43,7 @@ import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -138,7 +139,7 @@ class DeckViewModelTest {
                 recipeRepository,
                 RecipeClassifier(),
                 PlanGenerator(ShoppingListAggregator()),
-                PlanPersister(recipeRepository, planRepository),
+                PlanPersister(recipeRepository, planRepository, Dispatchers.Unconfined),
             ),
         )
     }

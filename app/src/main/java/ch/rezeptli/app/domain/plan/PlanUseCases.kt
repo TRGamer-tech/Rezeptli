@@ -163,15 +163,39 @@ class PlanCandidateSource @Inject constructor(
  * Ein Rezept, das nur fuer den Plan geholt wird, landet nicht in der Sammlung - der Plan
  * soll "Meine Rezepte" nicht ungefragt fuellen. Es bleibt gespeichert, solange es im Plan
  * steht, und verschwindet danach wieder.
+ *
+ * Es gibt ihn einmal in der App, denn er haelt auch die Sperre, hinter der alle den Plan aendern -
+ * siehe [exclusively].
  */
+@Singleton
 class PlanPersister @Inject constructor(
     private val recipeRepository: RecipeRepository,
     private val planRepository: PlanRepository,
+    @IoDispatcher private val dispatcher: CoroutineDispatcher,
 ) {
+    private val lock = Mutex()
+
+    /**
+     * Aendert den Plan, ohne dass jemand dazwischenkommt.
+     *
+     * Jede Aenderung liest den Plan zuerst und schreibt am Ende Plan und Einkauf neu. Liefen zwei
+     * zugleich - ein Tausch, der noch laedt, und ein Neubau -, schriebe die langsamere den Einkauf
+     * einer Woche, die es nicht mehr gibt. Darum gehoeren Lesen und Schreiben zusammen hier hinein,
+     * samt dem Profil. Nicht hinein gehoert das Laden von Rezeptseiten: Es dauert, und solange
+     * koennte sonst niemand etwas am Plan aendern.
+     *
+     * Gerechnet wird abseits des Hauptfadens, denn ein Plan bewertet ein paar hundert Rezepte.
+     */
+    suspend fun <T> exclusively(block: suspend () -> T): T = lock.withLock {
+        withContext(dispatcher) { block() }
+    }
+
     suspend fun idOf(recipe: Recipe): Long =
-        recipe.id.takeIf { it != 0L }
+        // Zwischen Holen und Einplanen kann ein Rezept geloescht worden sein. Unter seiner alten
+        // Nummer gibt es dann nichts mehr, und ein Planeintrag darauf waere ein Absturz.
+        recipe.id.takeIf { it != 0L && recipeRepository.getSummaries(listOf(it)).isNotEmpty() }
             ?: recipeRepository.findExisting(recipe.sourceUrl, recipe.title)
-            ?: recipeRepository.saveRecipe(recipe.copy(inCollection = false))
+            ?: recipeRepository.saveRecipe(recipe.copy(id = 0L, inCollection = false))
 
     /**
      * Mit [keep] bleibt, was die Woche schon erlebt hat: der Vermerk "gekocht", und was eingekauft
@@ -236,8 +260,13 @@ class GeneratePlanUseCase @Inject constructor(
             generator.countUsable(own, profile) >= profile.mealsPerWeek
         }
         if (candidates.isEmpty()) return PlanOutcome.Failed(PlanFailure.NO_RECIPES)
+        return persister.exclusively { build(candidates, now, onStage) }
+    }
 
+    private suspend fun build(candidates: List<PlanCandidate>, now: Long, onStage: (PlanStage) -> Unit): PlanOutcome {
         onStage(PlanStage.CHOOSING)
+        // Waehrend des Ladens kann sich das Profil geaendert haben - es gilt, was jetzt dasteht.
+        val profile = profileRepository.profile.first()
         // Abwechslung: Was kuerzlich gekocht wurde, kommt nicht gleich wieder - und wer den
         // Plan neu baut, soll nicht dieselben Gerichte in anderer Reihenfolge bekommen.
         val lastPlan = planRepository.currentPlan().mapNotNullTo(mutableSetOf()) { entry ->
@@ -365,31 +394,72 @@ class ReplaceMealUseCase @Inject constructor(
     private val persister: PlanPersister,
     private val memory: PlanMemory,
 ) {
-    /** `false`, wenn es keine Alternative gab. */
+    /**
+     * `false`, wenn es keine Alternative gab.
+     *
+     * Bekam der Platz waehrend des Ladens ein anderes Gericht, weil jemand die Woche neu gebaut
+     * hat, bleibt es dabei: Was getauscht werden sollte, ist ja weg.
+     */
     suspend operator fun invoke(day: Weekday, slot: MealSlot, now: Long = System.currentTimeMillis()): Boolean {
         val place = PlanPlace(day, slot)
+        val before = persister.exclusively { situationAt(place, now) } ?: return false
+        val pool = poolFor(before)
+        return persister.exclusively {
+            val situation = situationAt(place, now)
+            if (situation?.current?.recipe?.id == before.current.recipe.id) replace(situation, pool, now) else true
+        }
+    }
+
+    /** Alles, was beim Tauschen zaehlt. Das Laden dauert, darum wird es danach noch einmal gelesen. */
+    private class Situation(
+        val profile: UserProfile,
+        val draft: PlanDraft,
+        val current: PlannedMeal,
+        /** Was diese Woche nicht mehr kommen soll: Verworfenes, und das Gericht, das jetzt weicht. */
+        val avoid: Set<String>,
+        val cooked: RecentlyCooked,
+    ) {
+        /** Dazu, was schon im Plan steht. */
+        val unavailable: Set<String> = avoid + draft.meals.map { it.candidate.key }
+    }
+
+    private suspend fun situationAt(place: PlanPlace, now: Long): Situation? {
         val profile = profileRepository.profile.first()
         val draft = currentDraft(profile)
-        val current = draft.meals.firstOrNull { it.place == place } ?: return false
+        val current = draft.meals.firstOrNull { it.place == place } ?: return null
+        return Situation(
+            profile = profile,
+            draft = draft,
+            current = current,
+            avoid = memory.rejected() + current.candidate.key,
+            cooked = RecentlyCooked(memory.cooked(), now),
+        )
+    }
 
-        val avoid = memory.rejected() + current.candidate.key
-        val taken = draft.meals.mapTo(mutableSetOf()) { it.candidate.key }
-        val cooked = RecentlyCooked(memory.cooked(), now)
-
+    private suspend fun poolFor(situation: Situation): List<PlanCandidate> {
+        val profile = situation.profile
         // Kommt der Plan aus der eigenen Sammlung, genuegt ein freies Gericht daraus - auch eines
         // von neulich. Erst wenn die Sammlung ausgeschoepft ist, wird geladen.
-        val ownLeft = { own: List<PlanCandidate> -> generator.countUsable(own, profile, avoid + taken) > 0 }
-        var pool = source.candidates(refresh = false, profile = profile, enough = ownLeft)
-        val fromOwn = profile.recipeChoice.isOwn && ownLeft(pool.filter { it.recipe.isSaved })
-        if (!fromOwn && generator.countUsable(pool, profile, avoid + taken, cooked) < MIN_CHOICES) {
-            // Kaum noch Unverbrauchtes - frisch nachziehen, bevor wieder dasselbe kommt.
-            pool = source.candidates(refresh = true, profile = profile, enough = ownLeft)
+        val ownLeft = { own: List<PlanCandidate> ->
+            generator.countUsable(own, profile, situation.unavailable) > 0
         }
+        val pool = source.candidates(refresh = false, profile = profile, enough = ownLeft)
+        val fromOwn = profile.recipeChoice.isOwn && ownLeft(pool.filter { it.recipe.isSaved })
+        val choices = generator.countUsable(pool, profile, situation.unavailable, situation.cooked)
+        if (fromOwn || choices >= MIN_CHOICES) return pool
 
-        val replaced = generator.replace(draft, place, pool, profile, avoid, cooked = cooked)
+        // Kaum noch Unverbrauchtes - frisch nachziehen, bevor wieder dasselbe kommt.
+        return source.candidates(refresh = true, profile = profile, enough = ownLeft)
+    }
+
+    private suspend fun replace(situation: Situation, pool: List<PlanCandidate>, now: Long): Boolean {
+        val place = situation.current.place
+        val draft = situation.draft
+        val replaced =
+            generator.replace(draft, place, pool, situation.profile, situation.avoid, cooked = situation.cooked)
         if (replaced === draft) return false
 
-        memory.reject(current.candidate.key)
+        memory.reject(situation.current.candidate.key)
         val replacement = replaced.meals.first { it.place == place }
         persister.saveReplacement(replacement, replaced.basket)
         memory.notePlanned(listOf(replacement.candidate.key), now)
@@ -432,10 +502,8 @@ class AdjustPlanUseCase @Inject constructor(
     private val generator: PlanGenerator,
     private val persister: PlanPersister,
 ) {
-    private val lock = Mutex()
-
     /** `true`, wenn es einen Plan gab, der umgerechnet wurde. */
-    suspend operator fun invoke(): Boolean = lock.withLock {
+    suspend operator fun invoke(): Boolean = persister.exclusively {
         // Das Profil wird erst im Schutz der Sperre gelesen: Von zwei schnellen Aenderungen
         // hintereinander zaehlt die letzte, nicht die, deren Rechnung laenger dauert.
         val profile = profileRepository.profile.first()
@@ -451,7 +519,7 @@ class AdjustPlanUseCase @Inject constructor(
                 cost = generator.mealCostOf(generator.scaledRecipe(recipe, persons), profile),
             )
         }
-        if (meals.isEmpty()) return@withLock false
+        if (meals.isEmpty()) return@exclusively false
 
         val basket = generator.basketFor(meals.map { it.candidate to it.cost }, persons, profile)
         persister.save(PlanDraft(meals, basket, profile.budget), keep = true)
@@ -507,7 +575,10 @@ class AddToPlanUseCase @Inject constructor(
         today: Weekday = Weekday.today(),
     ): PlanAddition {
         if (recipes.isEmpty()) return PlanAddition()
+        return persister.exclusively { add(recipes, mode, today) }
+    }
 
+    private suspend fun add(recipes: List<Recipe>, mode: PlanAddMode, today: Weekday): PlanAddition {
         val profile = profileRepository.profile.first()
         val planned = planRepository.currentPlan().mapNotNull { entry ->
             recipeRepository.getRecipe(entry.recipeId)?.let { entry to it }
@@ -599,7 +670,10 @@ class OverwritePlanUseCase @Inject constructor(
         // Ein Platz traegt ein Gericht, und ein Gericht steht nur einmal in der Woche.
         val wanted = dishes.distinctBy { it.place }.distinctBy { PlanCandidate.keyOf(it.recipe) }
         if (wanted.isEmpty()) return 0
+        return persister.exclusively { overwrite(wanted, keepOthers) }
+    }
 
+    private suspend fun overwrite(wanted: List<PlacedRecipe>, keepOthers: Boolean): Int {
         val profile = profileRepository.profile.first()
         val kept = if (keepOthers) {
             val taken = wanted.mapTo(mutableSetOf()) { it.place }

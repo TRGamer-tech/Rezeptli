@@ -64,6 +64,7 @@ import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
@@ -229,7 +230,7 @@ class MultiplayerViewModelTest {
                 recipeRepository = recipes,
                 classifier = RecipeClassifier(),
                 generator = generator,
-                persister = PlanPersister(recipes, planRepository),
+                persister = PlanPersister(recipes, planRepository, Dispatchers.Unconfined),
             ),
             overwritePlan = OverwritePlanUseCase(
                 profileRepository = profileRepository,
@@ -237,7 +238,7 @@ class MultiplayerViewModelTest {
                 recipeRepository = recipes,
                 classifier = RecipeClassifier(),
                 generator = generator,
-                persister = PlanPersister(recipes, planRepository),
+                persister = PlanPersister(recipes, planRepository, Dispatchers.Unconfined),
             ),
         )
     }
