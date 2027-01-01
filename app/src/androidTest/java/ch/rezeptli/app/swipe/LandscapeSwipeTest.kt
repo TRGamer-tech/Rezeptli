@@ -1,7 +1,6 @@
 package ch.rezeptli.app.swipe
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -25,6 +24,7 @@ import ch.rezeptli.app.presentation.deck.DeckStep
 import ch.rezeptli.app.presentation.deck.DeckUiState
 import ch.rezeptli.app.presentation.swipe.SwipeScreen
 import ch.rezeptli.app.presentation.swipe.SwipeUiState
+import ch.rezeptli.app.smallscreen.KleinesTelefon
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +47,9 @@ class LandscapeSwipeTest {
     private fun zeige(hoehe: Dp, inhalt: @Composable () -> Unit) {
         composeTestRule.setContent {
             RezeptliTheme(reduceMotion = true) {
-                Box(modifier = Modifier.requiredSize(width = 720.dp, height = hoehe).testTag("telefon")) { inhalt() }
+                KleinesTelefon(breite = 720.dp, hoehe = hoehe) {
+                    Box(modifier = Modifier.testTag("telefon")) { inhalt() }
+                }
             }
         }
         pruefeKarteUndKnoepfe()
@@ -66,6 +68,7 @@ class LandscapeSwipeTest {
         }
     }
 
+    /** 360 dp ohne Statusleiste (24), Gestenstrich (24) und Tabs (80). */
     @Test
     fun imTabWischenBleibtDieKarteZuSehen() = zeige(hoehe = 232.dp) {
         DeckScreen(
@@ -95,6 +98,7 @@ class LandscapeSwipeTest {
         )
     }
 
+    /** Hier stehen keine Tabs: 360 dp ohne Statusleiste und Gestenstrich. */
     @Test
     fun durchDieEigeneSammlungAuch() = zeige(hoehe = 312.dp) {
         SwipeScreen(

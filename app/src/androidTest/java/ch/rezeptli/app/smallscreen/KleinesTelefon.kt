@@ -1,7 +1,10 @@
 package ch.rezeptli.app.smallscreen
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -27,6 +30,12 @@ const val GROESSTE_SCHRIFT = 2f
  *
  * Was ueber den Rand ragt, ist auch hier nicht zu sehen: Ein Knopf, der auf dem Bildschirm des
  * Testgeraets daneben noch Platz faende, soll nicht als erreichbar durchgehen.
+ *
+ * Gemeint ist der Platz, den das Geruest der App einer Seite laesst: 480 dp bleiben von einem Telefon
+ * mit 640 dp, wenn Statusleiste (24), drei Tasten (48) und Tabs (80) abgezogen sind. Wie im Geruest
+ * (siehe `aboveBarsAndKeyboard`) gelten die Systemleisten darin als erledigt. Ab Android 15 meldet
+ * auch das Fenster eines Tests welche, samt einer Titelleiste, die die App nicht hat: 104 dp auf dem
+ * Emulator im CI. Jede Seite zoege sie sonst ein zweites Mal ab.
  */
 @Composable
 fun KleinesTelefon(
@@ -37,7 +46,12 @@ fun KleinesTelefon(
 ) {
     val dichte = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(dichte.density, schrift)) {
-        Box(modifier = Modifier.requiredSize(breite, hoehe).clipToBounds()) { inhalt() }
+        Box(
+            modifier = Modifier
+                .requiredSize(breite, hoehe)
+                .clipToBounds()
+                .consumeWindowInsets(WindowInsets.safeDrawing),
+        ) { inhalt() }
     }
 }
 
