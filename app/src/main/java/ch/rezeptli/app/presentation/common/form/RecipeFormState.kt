@@ -162,6 +162,7 @@ data class RecipeFormState(
             title = parsed.title,
             instructions = parsed.instructions,
             prepTimeText = parsed.prepTimeMinutes?.toString().orEmpty(),
+            servings = parsed.servings,
             tags = parsed.tags,
             ingredients = parsed.ingredients.mapIndexed { index, ingredient ->
                 IngredientDraft.from(ingredient, key = index.toLong() + 1)

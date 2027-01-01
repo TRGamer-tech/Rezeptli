@@ -164,4 +164,90 @@ class RecipeTextParserTest {
             "Nicht erkannte Zeilen muessen in der Zubereitung landen: ${result.instructions}",
         )
     }
+
+    @Test
+    fun `kein Arbeitsschritt verschwindet, weil er wie eine Angabe anfaengt`() {
+        val text =
+            """
+            Omas Gulasch
+            Zutaten
+            800 g Rindfleisch
+            Zubereitung
+            Portionsweise in heissem Öl anbraten.
+            Dauernd rühren, bis es duftet.
+            Mengen Sie das Mehl darunter.
+            Quellen lassen und servieren.
+            """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "Portionsweise in heissem Öl anbraten.",
+                "Dauernd rühren, bis es duftet.",
+                "Mengen Sie das Mehl darunter.",
+                "Quellen lassen und servieren.",
+            ),
+            parser.parse(text).instructions.lines(),
+        )
+        // Ohne Ueberschriften bleibt die Zeile ebenfalls sichtbar - die Angabe zaehlt nur als ganzes Wort.
+        val bare = parser.parse("Gulasch\nPortionsweise im heissen Öl anbraten, dann schmoren.")
+        assertEquals("Portionsweise im heissen Öl anbraten, dann schmoren.", bare.instructions)
+    }
+
+    @Test
+    fun `liest eine Zubereitungszeit mit Komma und Bruch`() {
+        fun minutes(time: String) = parser.parse("Zopf\nZubereitungszeit: $time\nZutaten\n500 g Mehl").prepTimeMinutes
+
+        assertEquals(90, minutes("1,5 Stunden"))
+        assertEquals(90, minutes("1 1/2 Stunden"))
+        assertEquals(90, minutes("1½ Stunden"))
+        assertEquals(90, minutes("1 Std. 30 Min."))
+        assertEquals(45, minutes("ca. 45 Min."))
+    }
+
+    @Test
+    fun `liest, fuer wie viele das Rezept reicht`() {
+        fun parsed(line: String) = parser.parse("Risotto\n$line\n200 g Risottoreis\nZubereitung\nReis andünsten.")
+
+        listOf(
+            "Zutaten für 2 Personen",
+            "Zutaten für 2 Personen:",
+            "Zutaten (2 Portionen)",
+            "Für 2 Personen",
+            "2 Portionen",
+            "Portionen: 2",
+            "Ergibt 2 Portionen",
+            "Für 2-3 Personen",
+        ).forEach {
+            val recipe = parsed(it)
+
+            assertEquals(2, recipe.servings, it)
+            assertEquals(listOf("Risottoreis"), recipe.ingredients.map { zutat -> zutat.name }, it)
+            assertEquals("Reis andünsten.", recipe.instructions, it)
+        }
+        assertNull(parsed("Zutaten").servings)
+        // Was herauskommt, sagt nicht, fuer wie viele es reicht.
+        assertNull(parsed("Zutaten für 1 Springform (26 cm)").servings)
+    }
+
+    @Test
+    fun `eine Zwischenueberschrift in der Zubereitung macht aus Schritten keine Zutaten`() {
+        val text =
+            """
+            Pizza
+            Zutaten
+            Für den Teig:
+            300 g Mehl
+            Für den Belag:
+            200 g Mozzarella
+            Zubereitung
+            Teig kneten.
+            Für den Belag:
+            Mozzarella schneiden.
+            """.trimIndent()
+
+        val result = parser.parse(text)
+
+        assertEquals(listOf("Mehl", "Mozzarella"), result.ingredients.map { it.name })
+        assertEquals("Teig kneten.\nFür den Belag:\nMozzarella schneiden.", result.instructions)
+    }
 }
