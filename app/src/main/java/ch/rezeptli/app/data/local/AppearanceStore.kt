@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import ch.rezeptli.app.domain.settings.AppearanceRepository
 import ch.rezeptli.app.domain.settings.ThemeChoice
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,7 +16,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.appearanceDataStore: DataStore<Preferences> by preferencesDataStore(name = "darstellung")
+private val Context.appearanceDataStore: DataStore<Preferences> by settingsFile("darstellung")
 
 /** Legt die Darstellungs-Einstellungen in einer eigenen kleinen Datei ab. */
 @Singleton

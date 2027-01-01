@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import ch.rezeptli.app.data.local.settingsFile
 import ch.rezeptli.app.domain.multiplayer.ActiveRound
 import ch.rezeptli.app.domain.multiplayer.ActiveRoundRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.roundDataStore: DataStore<Preferences> by preferencesDataStore(name = "runde")
+private val Context.roundDataStore: DataStore<Preferences> by settingsFile("runde")
 
 /**
  * Legt die laufende Runde als kleine Einstellungsdatei ab: Code, Rolle, Ablauf.
