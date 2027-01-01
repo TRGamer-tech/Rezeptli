@@ -45,6 +45,10 @@ mindestens einer Quelle ein Regelverstoss – und bei den übrigen ein fragiler 
 Der Preis: Es ist eine Titelsuche, keine Volltextsuche über Zutaten. Dafür braucht eine
 Suche keine hundert Seitenabrufe beim Anbieter, sondern genau einen pro Woche und Quelle.
 
+Ist nach einer Woche kein neues Verzeichnis zu bekommen, gilt das alte weiter, höchstens einen
+Monat lang: Seine Adressen stimmen fast alle noch, und die Sitemaps einer Quelle durchzugehen
+kostet sie hundert Abrufe. Das ist erst der letzte Ausweg.
+
 ### robots.txt wird gelesen und befolgt
 
 Vor jedem Abruf prüft die App die robots.txt des Hosts (einmal am Tag, dann aus dem

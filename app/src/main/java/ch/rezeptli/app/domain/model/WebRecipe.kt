@@ -50,6 +50,8 @@ data class WebSearchResult(
     val sourceName: String,
     /** Woher die Quelle stammt - Grundlage der Reihenfolge in der Trefferliste. */
     val country: Country,
+    /** Wie gut der Titel zur Suche passt - je hoeher, desto besser. */
+    val relevance: Int = 0,
 ) {
     val origin: SourceOrigin get() = SourceOrigin(sourceId = sourceId, country = country)
 }

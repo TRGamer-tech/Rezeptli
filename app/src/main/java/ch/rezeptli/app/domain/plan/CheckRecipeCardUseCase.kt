@@ -1,11 +1,16 @@
 package ch.rezeptli.app.domain.plan
 
+import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.nutrition.NutritionFacts
 import ch.rezeptli.app.domain.nutrition.RecipeNutrition
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.repository.WebRecipeRepository
 import ch.rezeptli.app.domain.repository.WebRecipeResult
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -51,6 +56,7 @@ class ReadRecipeCardUseCase @Inject constructor(
     private val webRepository: WebRecipeRepository,
     private val ingredientParser: IngredientTextParser,
     private val classifier: RecipeClassifier,
+    @IoDispatcher private val dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
 ) {
     private val gelesen = ConcurrentHashMap<String, CardDetails>()
 
@@ -59,6 +65,11 @@ class ReadRecipeCardUseCase @Inject constructor(
         gelesen[url]?.let { return it }
 
         val web = (webRepository.loadRecipe(url) as? WebRecipeResult.Loaded)?.recipe ?: return null
+        // Zutaten zu lesen und einzuschaetzen kostet ein paar Bilder - nicht dort, wo gewischt wird.
+        return withContext(dispatcher) { einschaetzen(url, web) }.also { gelesen[url] = it }
+    }
+
+    private fun einschaetzen(url: String, web: WebRecipe): CardDetails {
         val fremd = web.sourceLanguage != null
 
         val rezept = Recipe(
@@ -90,7 +101,7 @@ class ReadRecipeCardUseCase @Inject constructor(
                 servings = ServingsParser.parse(web.servings),
                 source = web.nutrition,
             ),
-        ).also { gelesen[url] = it }
+        )
     }
 }
 

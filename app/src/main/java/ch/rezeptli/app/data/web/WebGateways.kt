@@ -20,7 +20,14 @@ interface PageFetcher {
 
 /** Ablage fuer das Rezeptverzeichnis einer Quelle. */
 interface WebIndexStore {
+    /** Das gespeicherte Verzeichnis, oder `null`, wenn es fehlt oder aelter als eine Woche ist. */
     suspend fun read(sourceId: String): List<SitemapEntry>?
+
+    /**
+     * Auch ein abgelaufenes Verzeichnis - fuer den Fall, dass kein neues zu bekommen ist. Ein paar
+     * Wochen alte Rezeptadressen stimmen fast alle noch, und sie kosten den Anbieter keinen Abruf.
+     */
+    suspend fun readExpired(sourceId: String): List<SitemapEntry>?
 
     suspend fun write(sourceId: String, entries: List<SitemapEntry>)
 }

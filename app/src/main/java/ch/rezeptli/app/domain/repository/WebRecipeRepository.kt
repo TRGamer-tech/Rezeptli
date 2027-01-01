@@ -42,6 +42,8 @@ data class WebSearchUpdate(
     val results: List<WebSearchResult> = emptyList(),
     val finishedSources: Int = 0,
     val totalSources: Int = 0,
+    /** So viele Quellen liessen sich gar nicht durchsuchen - ihr Verzeichnis war nicht zu bekommen. */
+    val unreachableSources: Int = 0,
 ) {
     val isComplete: Boolean get() = totalSources > 0 && finishedSources >= totalSources
 
