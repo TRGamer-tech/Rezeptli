@@ -1,41 +1,44 @@
 package ch.rezeptli.rauchtest
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Einmal quer durch die fertige APK, ohne Netz.
+ * Einmal quer durch die fertige APK.
  *
- * Ohne Netz aus zwei Gruenden: Das Ergebnis haengt nicht davon ab, ob eine fremde Seite gerade
- * antwortet, und diese Seiten werden nicht bei jedem Push abgerufen. Nebenbei ist geprueft,
- * dass die App ohne Verbindung benutzbar bleibt.
+ * Meistens ohne Netz, aus zwei Gruenden: Das Ergebnis haengt nicht davon ab, ob eine fremde Seite
+ * gerade antwortet, und diese Seiten werden nicht bei jedem Push abgerufen. Nebenbei ist geprueft,
+ * dass die App ohne Verbindung benutzbar bleibt. Was nur mit Netz geht, prueft
+ * [mitNetzEntstehtEinPlan] - bloss bevor eine APK veroeffentlicht wird.
  */
 @RunWith(AndroidJUnit4::class)
 class RauchTest {
     private val telefon = Telefon()
 
     @Before
-    fun ohneNetz() {
-        telefon.befehl("svc wifi disable")
-        telefon.befehl("svc data disable")
+    fun frisch() {
         telefon.frischeApp()
-        telefon.starte()
     }
 
     @After
     fun netzZurueck() {
         telefon.beende()
-        telefon.befehl("svc wifi enable")
-        telefon.befehl("svc data enable")
+        telefon.mitNetz()
     }
 
     @Test
-    fun einmalQuerDurchDieApp() {
+    fun ohneNetzEinmalQuerDurchDieApp() {
+        telefon.ohneNetz()
+        telefon.starte()
         einrichten()
+        // Ohne Netz gibt es keinen Plan - aber einen Weg an ihm vorbei.
+        telefon.tippe("Ohne Plan weiter", PLAN_MS)
         jederTabOeffnetSich()
         rezeptAnlegen()
         kochenMitTimer()
@@ -48,6 +51,22 @@ class RauchTest {
         assertEquals("Die App ist abgestuerzt.", "", telefon.abstuerze())
     }
 
+    /** Verzeichnis laden, Rezeptseiten lesen, Plan und Einkauf schreiben, eine Karte zeigen. */
+    @Test
+    fun mitNetzEntstehtEinPlan() {
+        assumeTrue("Nur vor dem Veroeffentlichen", InstrumentationRegistry.getArguments().getString("netz") == "ja")
+        telefon.starte()
+        einrichten()
+        telefon.siehe("Deine Woche", PLAN_MS)
+        telefon.tippe("Einkauf")
+        telefon.siehe("noch zu besorgen")
+        telefon.tippe("Wischen")
+        telefon.tippe("Losgehts")
+        telefon.siehe("gefunden", PLAN_MS)
+
+        assertEquals("Die App ist abgestuerzt.", "", telefon.abstuerze())
+    }
+
     private fun einrichten() {
         telefon.tippe("Los geht’s", Telefon.START_MS)
         telefon.tippe("Einrichten")
@@ -56,8 +75,6 @@ class RauchTest {
             telefon.tippe("Weiter")
         }
         telefon.tippe("Plan erstellen")
-        // Ohne Netz gibt es keinen Plan - aber einen Weg an ihm vorbei.
-        telefon.tippe("Ohne Plan weiter", PLAN_MS)
     }
 
     private fun jederTabOeffnetSich() {

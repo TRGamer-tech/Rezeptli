@@ -28,6 +28,20 @@ internal class Telefon {
         befehl("logcat -b crash -c")
     }
 
+    /**
+     * Schneidet die Verbindung ab: Jede Anfrage geht an einen Stellvertreter, den es nicht gibt.
+     *
+     * WLAN und Mobilfunk abzuschalten genuegte nicht - der Emulator blieb am Netz, und der Test
+     * baute aus echten Seiten einen echten Plan.
+     */
+    fun ohneNetz() {
+        befehl("settings put global http_proxy 127.0.0.1:9")
+    }
+
+    fun mitNetz() {
+        befehl("settings put global http_proxy :0")
+    }
+
     fun starte() {
         befehl("am start -W -n $PAKET/$START")
         check(geraet.wait(Until.hasObject(By.pkg(PAKET)), START_MS) == true) { "Die App ist nicht erschienen." }
