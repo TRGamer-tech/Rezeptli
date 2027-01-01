@@ -36,6 +36,7 @@ import ch.rezeptli.app.presentation.common.components.CookingPot
 import ch.rezeptli.app.presentation.common.components.NutritionNote
 import ch.rezeptli.app.presentation.common.components.PrepTimeLabel
 import ch.rezeptli.app.presentation.common.displayText
+import ch.rezeptli.app.presentation.common.openIfPossible
 
 /**
  * Das Blatt, das beim Antippen einer Wischkarte aufgeht: Quelle, Zeit, Zutaten.
@@ -92,8 +93,7 @@ fun RecipeInfoSheet(
 
             info.sourceUrl?.let { adresse ->
                 BouncyOutlinedButton(
-                    // Ohne Browser auf dem Geraet darf der Tipp nichts kaputtmachen.
-                    onClick = { runCatching { uriHandler.openUri(adresse) } },
+                    onClick = { uriHandler.openIfPossible(adresse) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(
