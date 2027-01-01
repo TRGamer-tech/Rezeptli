@@ -81,14 +81,14 @@ class WebRecipeRepositoryImpl @Inject constructor(
                 launch(ioDispatcher) {
                     // Eine nicht erreichbare Quelle darf die Suche in den anderen nicht kippen. Sie
                     // soll aber auch nicht aussehen wie eine, bei der es nichts gibt.
-                    val entries = runCatching { searcher.index(source) }.getOrDefault(emptyList())
+                    val titles = runCatching { searcher.titles(source) }.getOrNull()
                     ensureActive()
-                    val hits = searcher.match(source, entries, query)
+                    val hits = titles?.let { searcher.match(source, it, query) }.orEmpty()
 
                     mutex.withLock {
                         collected += hits
                         finished += 1
-                        if (entries.isEmpty()) unreachable += 1
+                        if (titles == null || titles.size == 0) unreachable += 1
                         send(
                             WebSearchUpdate(
                                 // Ueber alle Quellen zaehlt zuerst, wie gut es passt. Nur nach der Laenge
@@ -113,7 +113,7 @@ class WebRecipeRepositoryImpl @Inject constructor(
                     launch(ioDispatcher) {
                         // Fehler sind hier bedeutungslos: Klappt es nicht, laedt die
                         // Suche das Verzeichnis spaeter eben doch selbst.
-                        runCatching { searcher.index(source) }
+                        runCatching { searcher.titles(source) }
                     }
                 }
         }

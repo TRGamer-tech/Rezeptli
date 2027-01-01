@@ -210,9 +210,34 @@ class WebRecipeSearcherTest {
 
         val treffer = searcher(
             FakePageFetcher(),
-        ).match(source, titel.map { SitemapEntry("https://a.ch/$it", it) }, "Reis")
+        ).match(source, TitleIndex(titel.map { SitemapEntry("https://a.ch/$it", it) }), "Reis")
 
         assertEquals(titel.reversed(), treffer.map { it.title })
         assertTrue(treffer.zipWithNext().all { (besser, schlechter) -> besser.relevance > schlechter.relevance })
+    }
+
+    @Test
+    fun `die zweite Suche liest das Verzeichnis nicht noch einmal`() = runTest {
+        val store = FakeWebIndexStore()
+        val searcher = searcher(FakePageFetcher(mapOf(sitemapUrl to SITEMAP)), store)
+
+        searcher.titles(source)
+        val gelesen = store.reads
+        val results = searcher.search(source, "Aprikosen")
+        searcher.search(source, "Risotto")
+
+        assertEquals(2, results.size)
+        assertEquals(gelesen, store.reads)
+    }
+
+    @Test
+    fun `war nichts zu holen, versucht es die naechste Suche wieder`() = runTest {
+        val antworten = mutableMapOf<String, String>()
+        val searcher = searcher(FakePageFetcher(antworten))
+
+        assertTrue(searcher.search(source, "Aprikosen").isEmpty())
+        antworten[sitemapUrl] = SITEMAP
+
+        assertEquals(2, searcher.search(source, "Aprikosen").size)
     }
 }

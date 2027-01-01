@@ -72,8 +72,13 @@ class FakeWebIndexStore : WebIndexStore {
     var expired: List<SitemapEntry>? = null
     var writes: Int = 0
         private set
+    var reads: Int = 0
+        private set
 
-    override suspend fun read(sourceId: String): List<SitemapEntry>? = entries[sourceId]
+    override suspend fun read(sourceId: String): List<SitemapEntry>? {
+        reads++
+        return entries[sourceId]
+    }
 
     override suspend fun readExpired(sourceId: String): List<SitemapEntry>? = expired
 
