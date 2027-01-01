@@ -1,5 +1,6 @@
 package ch.rezeptli.app.domain.usecase
 
+import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.model.SwipeDecision
@@ -10,10 +11,12 @@ import ch.rezeptli.app.domain.repository.RecipeRepository
 import ch.rezeptli.app.domain.repository.SwipeSessionRepository
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.swipe.SwipeMatcher
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Eine frisch gestartete Session samt der Rezepte, durch die geswiped wird. */
@@ -45,6 +48,7 @@ class SelectSwipeRecipesUseCase @Inject constructor(
     private val recipeRepository: RecipeRepository,
     private val profileRepository: UserProfileRepository,
     private val classifier: RecipeClassifier,
+    @IoDispatcher private val dispatcher: CoroutineDispatcher,
 ) {
     /**
      * Die Vorlieben, soweit sie die Auswahl betreffen. Wer die Auswahl anzeigt, rechnet neu,
@@ -58,9 +62,10 @@ class SelectSwipeRecipesUseCase @Inject constructor(
         val wishes = DietaryFilter.of(profileRepository.profile.first())
         if (!wishes.isActive) return SwipeSelection(ids)
 
-        val fitting = ids.filter { id ->
-            val recipe = recipeRepository.getRecipe(id) ?: return@filter false
-            wishes.allows(classifier.classify(recipe))
+        // Gefragt wird bei jedem Antippen eines Filters - und eine ganze Sammlung einzuschaetzen
+        // dauert einen Moment. Auf dem Hauptfaden stockte dabei der Bildschirm.
+        val fitting = withContext(dispatcher) {
+            recipeRepository.getRecipes(ids).filter { wishes.allows(classifier.classify(it)) }.map { it.id }
         }
         return SwipeSelection(recipeIds = fitting, hiddenByPreferences = ids.size - fitting.size)
     }

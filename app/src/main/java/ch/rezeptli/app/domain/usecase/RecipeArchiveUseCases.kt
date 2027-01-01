@@ -84,8 +84,7 @@ class ExportRecipesUseCase @Inject constructor(
     ): ExportResult =
         withContext(io) {
             val recipes = repository
-                .getFilteredRecipeIds(RecipeFilter())
-                .mapNotNull { repository.getRecipe(it) }
+                .getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
                 .sortedBy { it.title.lowercase() }
             val preferences = if (includePreferences) currentPreferences() else null
             if (recipes.isEmpty() && preferences == null) {
@@ -155,9 +154,7 @@ class ImportRecipesUseCase @Inject constructor(
             return@withContext ImportResult.Failed(ArchiveError.EMPTY)
         }
 
-        val own = repository
-            .getFilteredRecipeIds(RecipeFilter())
-            .mapNotNull { repository.getRecipe(it) }
+        val own = repository.getRecipes(repository.getFilteredRecipeIds(RecipeFilter()))
         val knownAddresses = own.mapNotNullTo(mutableSetOf()) { it.sourceUrl?.let(UrlKey::of) }
         val knownDishes = own.filter { it.sourceUrl == null }.mapTo(mutableSetOf(), ::fingerprint)
 

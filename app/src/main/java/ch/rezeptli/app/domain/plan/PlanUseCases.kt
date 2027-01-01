@@ -120,9 +120,7 @@ class PlanCandidateSource @Inject constructor(
 
     /** Ein paar hundert Rezepte einzuschaetzen dauert einen Moment - nicht auf dem Hauptfaden. */
     private suspend fun read(ids: List<Long>): List<PlanCandidate> = withContext(dispatcher) {
-        ids
-            .mapNotNull { recipeRepository.getRecipe(it) }
-            .map { PlanCandidate(it, classifier.classify(it)) }
+        recipeRepository.getRecipes(ids).map { PlanCandidate(it, classifier.classify(it)) }
     }
 
     private suspend fun loadFresh(exclude: Set<String>, profile: UserProfile): List<PlanCandidate> {

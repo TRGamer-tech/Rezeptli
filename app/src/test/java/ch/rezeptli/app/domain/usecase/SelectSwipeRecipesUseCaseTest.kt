@@ -9,6 +9,7 @@ import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.fake.FakeRecipeRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -41,7 +42,12 @@ class SelectSwipeRecipesUseCaseTest {
     )
 
     private fun auswahl(profil: UserProfile) =
-        SelectSwipeRecipesUseCase(sammlung, FakeUserProfileRepository(profil), RecipeClassifier())
+        SelectSwipeRecipesUseCase(
+            sammlung,
+            FakeUserProfileRepository(profil),
+            RecipeClassifier(),
+            Dispatchers.Unconfined,
+        )
 
     @Test
     fun `ohne Vorlieben kommt die ganze Sammlung auf den Stapel`() = runTest {

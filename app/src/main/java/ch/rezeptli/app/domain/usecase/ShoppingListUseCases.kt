@@ -45,8 +45,8 @@ class AddRecipesToShoppingListUseCase @Inject constructor(
         persons: Int? = null,
         assumedServings: Int = IngredientScaler.DEFAULT_SERVINGS,
     ): Int {
-        val recipes = recipeIds
-            .mapNotNull { recipeRepository.getRecipe(it) }
+        val recipes = recipeRepository
+            .getRecipes(recipeIds)
             .map { recipe ->
                 if (persons == null) {
                     recipe

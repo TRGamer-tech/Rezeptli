@@ -38,9 +38,7 @@ class BuildOwnDeckUseCase @Inject constructor(
         if (choice == RecipeChoice.NEU) return@withContext emptyList()
 
         val passend = recipeRepository
-            .getFilteredRecipeIds(RecipeFilter.NONE)
-            .shuffled()
-            .mapNotNull { recipeRepository.getRecipe(it) }
+            .getRecipes(recipeRepository.getFilteredRecipeIds(RecipeFilter.NONE).shuffled())
             .filter { choice != RecipeChoice.HAEUFIG_GEKOCHT || it.wasCooked }
             .filter { rules.allows(classifier.classify(it)) }
 

@@ -58,6 +58,13 @@ class RecipeRepositoryImpl @Inject constructor(
         recipeDao.recipeWithDetails(id)?.toDomain()
     }
 
+    override suspend fun getRecipes(ids: List<Long>): List<Recipe> = withContext(ioDispatcher) {
+        ids.chunked(READ_AT_ONCE).flatMap { part ->
+            val byId = recipeDao.recipesWithDetails(part).associateBy { it.recipe.id }
+            part.mapNotNull { byId[it]?.toDomain() }
+        }
+    }
+
     override suspend fun getSummaries(ids: List<Long>): List<RecipeSummary> = withContext(ioDispatcher) {
         if (ids.isEmpty()) return@withContext emptyList()
         val byId = recipeDao.summariesByIds(ids).associateBy { it.id }
@@ -135,5 +142,8 @@ class RecipeRepositoryImpl @Inject constructor(
 
     private companion object {
         const val PAGE_SIZE = 30
+
+        /** So viele ganze Rezepte holt eine Abfrage - Zubereitungen sind lang, und Android liest in 2-MB-Stuecken. */
+        const val READ_AT_ONCE = 200
     }
 }

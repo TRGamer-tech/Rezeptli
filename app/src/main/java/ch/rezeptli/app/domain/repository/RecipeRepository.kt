@@ -27,6 +27,14 @@ interface RecipeRepository {
 
     suspend fun getRecipe(id: Long): Recipe?
 
+    /**
+     * Mehrere Rezepte auf einmal, in der Reihenfolge von [ids]. Was es nicht (mehr) gibt, fehlt.
+     *
+     * Wer eine Sammlung durchgeht, nimmt das hier: Einzeln geholt, wartet jedes Rezept auf seine
+     * eigenen Abfragen, und bei ein paar hundert sieht man dem Bildschirm das an.
+     */
+    suspend fun getRecipes(ids: List<Long>): List<Recipe> = ids.mapNotNull { getRecipe(it) }
+
     /** Summaries zu [ids], in der Reihenfolge von [ids]. */
     suspend fun getSummaries(ids: List<Long>): List<RecipeSummary>
 

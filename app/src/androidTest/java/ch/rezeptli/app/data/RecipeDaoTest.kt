@@ -85,6 +85,23 @@ class RecipeDaoTest {
     )
 
     @Test
+    fun mehrere_rezepte_auf_einmal_sind_dieselben_wie_einzeln_geholt() = runTest {
+        val ids = (1..30).map { nummer ->
+            insertRecipe(
+                title = "Rezept $nummer",
+                tags = List(nummer % 4) { "Schlagwort $it" },
+                ingredients = List(nummer % 6) { "Zutat $it" },
+                steps = List(nummer % 3) { "Schritt $it" },
+            )
+        }
+
+        val einzeln = ids.map { dao.recipeWithDetails(it)!!.toDomain() }
+        val zusammen = dao.recipesWithDetails(ids + 9_999L).map { it.toDomain() }
+
+        assertEquals(einzeln, zusammen.sortedBy { it.id })
+    }
+
+    @Test
     fun merktSichWasDieQuelleAnNaehrwertenNennt() = runTest {
         val mitAngabe = dao.upsertRecipe(
             recipe = RecipeEntity(

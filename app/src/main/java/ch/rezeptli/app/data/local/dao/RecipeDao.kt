@@ -143,6 +143,14 @@ abstract class RecipeDao {
     @Query("SELECT * FROM recipes WHERE id = :id")
     abstract suspend fun recipeWithDetails(id: Long): RecipeWithDetails?
 
+    /**
+     * Mehrere Rezepte auf einmal: vier Abfragen zusammen statt vier je Rezept. SQLite nimmt je
+     * Abfrage hoechstens 999 Werte an - lange Listen teilt der Aufrufer auf.
+     */
+    @Transaction
+    @Query("SELECT * FROM recipes WHERE id IN (:ids)")
+    abstract suspend fun recipesWithDetails(ids: List<Long>): List<RecipeWithDetails>
+
     @Insert
     abstract suspend fun insertRecipe(recipe: RecipeEntity): Long
 
