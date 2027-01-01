@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -46,6 +46,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.model.WebSearchResult
+import ch.rezeptli.app.presentation.common.components.CookingPot
 import ch.rezeptli.app.presentation.common.components.EmptyState
 import ch.rezeptli.app.presentation.common.components.RezeptliFilterChip
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
@@ -84,6 +85,7 @@ fun WebSearchScreen(
     onResultClick: (WebSearchResult) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tastatur = LocalSoftwareKeyboardController.current
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -105,7 +107,13 @@ fun WebSearchScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        onSearch()
+                        // Die Treffer stehen unten - auf kleinen Telefonen genau dort, wo die Tastatur ist.
+                        tastatur?.hide()
+                    },
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -193,7 +201,7 @@ fun WebSearchScreen(
     }
 }
 
-/** Zeigt, wie viele Quellen schon geantwortet haben - statt eines stummen Drehkreises. */
+/** Zeigt, wie viele Quellen schon geantwortet haben - statt eines stummen Topfs. */
 @Composable
 private fun SearchProgress(finished: Int, total: Int) {
     Row(
@@ -203,7 +211,7 @@ private fun SearchProgress(finished: Int, total: Int) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        CookingPot(size = 32.dp)
         Text(
             text = if (total > 0) {
                 stringResource(R.string.websearch_quellen_fortschritt, finished, total)

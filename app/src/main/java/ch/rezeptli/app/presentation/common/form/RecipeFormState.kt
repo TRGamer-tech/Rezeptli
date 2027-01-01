@@ -106,6 +106,7 @@ data class RecipeFormState(
     val hasUncertainIngredients: Boolean
         get() = ingredients.any { it.needsReview }
 
+    /** Ein Schlagwort, das schon im Feld steht, aber noch nicht mit dem Plus bestaetigt wurde, geht mit. */
     fun toRecipe(): Recipe = Recipe(
         id = recipeId,
         title = title.trim(),
@@ -113,7 +114,7 @@ data class RecipeFormState(
         ingredients = ingredients
             .filter { it.name.isNotBlank() }
             .mapIndexed { index, draft -> draft.toIngredient(index) },
-        tags = tags,
+        tags = withTagAdded(tagInput).tags,
         prepTimeMinutes = prepTimeMinutes,
         servings = servings,
         kcalPerServing = kcalPerServing,
