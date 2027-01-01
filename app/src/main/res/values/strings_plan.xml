@@ -171,6 +171,7 @@
     <string name="rezept_gekocht_bestaetigen">Gekocht</string>
     <string name="rezept_gekocht_kurz">Gekocht</string>
     <string name="rezept_gekocht_entfernen">Vermerk entfernen</string>
+    <string name="rezept_gekocht_rueckgaengig">Rückgängig</string>
     <string name="rezept_gekocht_entfernt">Vermerk entfernt.</string>
     <string name="rezept_gekocht_vermerkt">«%1$s» als gekocht vermerkt</string>
     <string name="rezept_gekocht_zurueckgenommen">Vermerk bei «%1$s» entfernt</string>

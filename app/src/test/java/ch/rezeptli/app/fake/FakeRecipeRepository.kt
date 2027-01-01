@@ -164,10 +164,15 @@ class FakeRecipeRepository(
     /** Alles, was gespeichert ist - auch, was nur fuer den Plan geholt wurde. */
     fun all(): List<Recipe> = recipes.value.values.toList()
 
-    override suspend fun markCooked(id: Long, cookedAt: Long?) {
+    override suspend fun markCooked(id: Long, cookedAt: Long?): CookMark? {
         if (cookedAt != null) cookedIds.add(id)
+        val before = recipes.value[id]?.let { CookMark(it.lastCookedAt, it.cookCount) } ?: return null
+        setCookMark(id, before.after(cookedAt))
+        return before
+    }
+
+    override suspend fun setCookMark(id: Long, mark: CookMark) {
         recipes.value[id]?.let { recipe ->
-            val mark = CookMark(recipe.lastCookedAt, recipe.cookCount).after(cookedAt)
             recipes.value =
                 recipes.value + (id to recipe.copy(lastCookedAt = mark.lastCookedAt, cookCount = mark.count))
         }

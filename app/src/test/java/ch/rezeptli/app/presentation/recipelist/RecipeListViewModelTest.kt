@@ -198,7 +198,7 @@ class RecipeListViewModelTest {
 
         viewModel.events.test {
             viewModel.onCookedConfirm()
-            assertEquals(RecipeListEvent.MarkedCooked("Älplermagronen"), awaitItem())
+            assertEquals(RecipeListEvent.MarkedCooked(1L, "Älplermagronen"), awaitItem())
         }
         assertNotNull(repository.current(1L)?.lastCookedAt)
         // Steht das Rezept im Wochenplan, ist die Mahlzeit dort ebenfalls abgehakt.
@@ -217,6 +217,31 @@ class RecipeListViewModelTest {
         }
 
         assertNull(repository.current(2L)?.lastCookedAt)
+    }
+
+    @Test
+    fun `gleich nach dem Vermerken zurueckgenommen, steht das fruehere Datum wieder da`() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        // Einmal ueber "Rueckgaengig" in der Meldung, einmal ueber "Vermerk entfernen" im Dialog.
+        val wege = listOf<() -> Unit>(
+            { viewModel.onCookedUndo(2L, "Rösti") },
+            {
+                viewModel.onCookedRequest(roesti)
+                viewModel.onCookedClear()
+            },
+        )
+        wege.forEach { zuruecknehmen ->
+            viewModel.onCookedRequest(roesti)
+            viewModel.onCookedConfirm()
+            assertEquals(1, repository.current(2L)?.cookCount)
+
+            zuruecknehmen()
+
+            assertEquals(1_700_000_000_000L, repository.current(2L)?.lastCookedAt)
+            assertEquals(0, repository.current(2L)?.cookCount)
+        }
     }
 
     @Test

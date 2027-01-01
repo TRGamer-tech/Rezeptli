@@ -162,12 +162,16 @@ abstract class RecipeDao {
     @Query("UPDATE recipes SET lastCookedAt = :cookedAt, cookCount = :cookCount WHERE id = :id")
     abstract suspend fun setCookMark(id: Long, cookedAt: Long?, cookCount: Int)
 
-    /** Vermerkt, dass gekocht wurde, und zaehlt mit - `null` nimmt den letzten Vermerk zurueck. */
+    /**
+     * Vermerkt, dass gekocht wurde, und zaehlt mit - `null` nimmt den letzten Vermerk zurueck.
+     * Liefert den Stand davor, oder `null`, wenn es das Rezept nicht gibt.
+     */
     @Transaction
-    open suspend fun markCooked(id: Long, cookedAt: Long?) {
-        val before = cookMark(id) ?: return
-        val after = CookMark(before.lastCookedAt, before.cookCount).after(cookedAt)
+    open suspend fun markCooked(id: Long, cookedAt: Long?): CookMark? {
+        val before = cookMark(id)?.let { CookMark(it.lastCookedAt, it.cookCount) } ?: return null
+        val after = before.after(cookedAt)
         setCookMark(id, after.lastCookedAt, after.count)
+        return before
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -100,6 +100,7 @@ fun RecipeDetailRoute(
     val scope = rememberCoroutineScope()
     val cookedMessage = stringResource(R.string.recipe_marked_cooked)
     val clearedMessage = stringResource(R.string.rezept_gekocht_entfernt)
+    val undo = stringResource(R.string.rezept_gekocht_rueckgaengig)
     val keptMessage = stringResource(R.string.rezept_gespeichert)
     val openList = stringResource(R.string.rezept_liste_oeffnen)
     val resources = LocalContext.current.resources
@@ -107,7 +108,14 @@ fun RecipeDetailRoute(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             RecipeDetailEvent.Deleted -> onBack()
-            RecipeDetailEvent.MarkedAsCooked -> scope.launch { snackbarHostState.showSnackbar(cookedMessage) }
+            RecipeDetailEvent.MarkedAsCooked -> scope.launch {
+                val antwort = snackbarHostState.showSnackbar(
+                    message = cookedMessage,
+                    actionLabel = undo,
+                    duration = SnackbarDuration.Long,
+                )
+                if (antwort == SnackbarResult.ActionPerformed) viewModel.onCookedClear()
+            }
             RecipeDetailEvent.CookedCleared -> scope.launch { snackbarHostState.showSnackbar(clearedMessage) }
             RecipeDetailEvent.Kept -> scope.launch { snackbarHostState.showSnackbar(keptMessage) }
             is RecipeDetailEvent.AddedToShoppingList -> scope.launch {

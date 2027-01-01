@@ -7,6 +7,7 @@ import androidx.paging.cachedIn
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.domain.repository.UserProfileRepository
+import ch.rezeptli.app.domain.usecase.BeforeCooked
 import ch.rezeptli.app.domain.usecase.DeleteRecipeUseCase
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.ObservePagedRecipesUseCase
@@ -65,7 +66,8 @@ data class RecipeListUiState(
 sealed interface RecipeListEvent {
     data class Removed(val title: String) : RecipeListEvent
 
-    data class MarkedCooked(val title: String) : RecipeListEvent
+    /** Laesst sich gleich wieder zuruecknehmen, siehe [RecipeListViewModel.onCookedUndo]. */
+    data class MarkedCooked(val recipeId: Long, val title: String) : RecipeListEvent
 
     data class CookedCleared(val title: String) : RecipeListEvent
 }
@@ -82,6 +84,9 @@ class RecipeListViewModel @Inject constructor(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(RecipeListUiState())
     val uiState: StateFlow<RecipeListUiState> = _uiState.asStateFlow()
+
+    /** Je Rezept der Stand vor dem letzten Vermerk, solange diese Liste offen ist. */
+    private val beforeCooked = mutableMapOf<Long, BeforeCooked?>()
 
     private val _events = Channel<RecipeListEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -172,18 +177,25 @@ class RecipeListViewModel @Inject constructor(
         val recipe = _uiState.value.pendingCooked ?: return
         _uiState.update { it.copy(pendingCooked = null) }
         viewModelScope.launch {
-            markRecipeCooked(recipe.id)
-            _events.send(RecipeListEvent.MarkedCooked(recipe.title))
+            beforeCooked[recipe.id] = markRecipeCooked(recipe.id)
+            _events.send(RecipeListEvent.MarkedCooked(recipe.id, recipe.title))
         }
     }
+
+    /** "Rueckgaengig" in der Meldung gleich nach dem Vermerken. */
+    fun onCookedUndo(recipeId: Long, title: String) = takeBack(recipeId, title)
 
     /** Nimmt den Vermerk "gekocht" wieder weg - fuer den Fall, dass er ein Versehen war. */
     fun onCookedClear() {
         val recipe = _uiState.value.pendingCooked ?: return
         _uiState.update { it.copy(pendingCooked = null) }
+        takeBack(recipe.id, recipe.title)
+    }
+
+    private fun takeBack(recipeId: Long, title: String) {
         viewModelScope.launch {
-            markRecipeCooked(recipe.id, cookedAt = null)
-            _events.send(RecipeListEvent.CookedCleared(recipe.title))
+            markRecipeCooked.takeBack(recipeId, beforeCooked.remove(recipeId))
+            _events.send(RecipeListEvent.CookedCleared(title))
         }
     }
 

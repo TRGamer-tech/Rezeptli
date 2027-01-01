@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.nutrition.NutritionFacts
 import ch.rezeptli.app.domain.nutrition.RecipeNutrition
 import ch.rezeptli.app.domain.repository.UserProfileRepository
 import ch.rezeptli.app.domain.usecase.AddRecipesToShoppingListUseCase
+import ch.rezeptli.app.domain.usecase.BeforeCooked
 import ch.rezeptli.app.domain.usecase.DeleteRecipeUseCase
 import ch.rezeptli.app.domain.usecase.KeepRecipeUseCase
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
@@ -45,6 +46,7 @@ data class RecipeDetailUiState(
 sealed interface RecipeDetailEvent {
     data object Deleted : RecipeDetailEvent
 
+    /** Laesst sich gleich wieder zuruecknehmen, siehe [RecipeDetailViewModel.onCookedClear]. */
     data object MarkedAsCooked : RecipeDetailEvent
 
     data object CookedCleared : RecipeDetailEvent
@@ -71,6 +73,9 @@ class RecipeDetailViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(RecipeDetailUiState())
     val uiState: StateFlow<RecipeDetailUiState> = _uiState.asStateFlow()
+
+    /** Der Stand vor dem letzten Vermerk, solange dieser Bildschirm offen ist. */
+    private var beforeCooked: BeforeCooked? = null
 
     private val _events = Channel<RecipeDetailEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -114,15 +119,17 @@ class RecipeDetailViewModel @Inject constructor(
     fun onCookedConfirm() {
         _uiState.update { it.copy(isCookedDialogVisible = false) }
         viewModelScope.launch {
-            markRecipeCooked(recipeId)
+            beforeCooked = markRecipeCooked(recipeId)
             _events.send(RecipeDetailEvent.MarkedAsCooked)
         }
     }
 
+    /** "Vermerk entfernen" - und "Rueckgaengig" in der Meldung gleich nach dem Vermerken. */
     fun onCookedClear() {
         _uiState.update { it.copy(isCookedDialogVisible = false) }
         viewModelScope.launch {
-            markRecipeCooked(recipeId, cookedAt = null)
+            markRecipeCooked.takeBack(recipeId, beforeCooked)
+            beforeCooked = null
             _events.send(RecipeDetailEvent.CookedCleared)
         }
     }

@@ -9,6 +9,7 @@ import ch.rezeptli.app.data.local.dao.RecipeDao
 import ch.rezeptli.app.data.mapper.toDomain
 import ch.rezeptli.app.data.mapper.toEntity
 import ch.rezeptli.app.di.IoDispatcher
+import ch.rezeptli.app.domain.model.CookMark
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
@@ -135,8 +136,12 @@ class RecipeRepositoryImpl @Inject constructor(
 
     override suspend fun photoUris(): List<String?> = withContext(ioDispatcher) { recipeDao.photoUris() }
 
-    override suspend fun markCooked(id: Long, cookedAt: Long?) = withContext(ioDispatcher) {
+    override suspend fun markCooked(id: Long, cookedAt: Long?): CookMark? = withContext(ioDispatcher) {
         recipeDao.markCooked(id, cookedAt)
+    }
+
+    override suspend fun setCookMark(id: Long, mark: CookMark) = withContext(ioDispatcher) {
+        recipeDao.setCookMark(id, mark.lastCookedAt, mark.count)
     }
 
     private companion object {

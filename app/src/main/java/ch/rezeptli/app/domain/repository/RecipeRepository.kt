@@ -1,6 +1,7 @@
 package ch.rezeptli.app.domain.repository
 
 import androidx.paging.PagingData
+import ch.rezeptli.app.domain.model.CookMark
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.model.RecipeSummary
@@ -104,6 +105,12 @@ interface RecipeRepository {
      */
     suspend fun photoUris(): List<String?>
 
-    /** Haelt fest, wann ein Rezept zuletzt gekocht wurde, und zaehlt mit - `null` nimmt den Vermerk zurueck. */
-    suspend fun markCooked(id: Long, cookedAt: Long?)
+    /**
+     * Haelt fest, wann ein Rezept zuletzt gekocht wurde, und zaehlt mit - `null` nimmt den letzten Vermerk
+     * zurueck. Liefert den Stand davor, oder `null`, wenn es das Rezept nicht gibt.
+     */
+    suspend fun markCooked(id: Long, cookedAt: Long?): CookMark?
+
+    /** Setzt den Kochvermerk genau auf [mark] - um einen frueheren Stand wiederherzustellen. */
+    suspend fun setCookMark(id: Long, mark: CookMark)
 }
