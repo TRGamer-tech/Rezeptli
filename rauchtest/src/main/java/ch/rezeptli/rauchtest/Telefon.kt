@@ -5,9 +5,11 @@ import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 /**
  * Was ein Mensch mit dem Telefon tut: etwas antippen, etwas lesen, die App beenden.
@@ -62,6 +64,26 @@ internal class Telefon {
         geraet.waitForIdle()
     }
 
+    /**
+     * Tippt an, was von [texte] zuerst zu sehen ist, und sagt, was es war. Steht beides da, gilt
+     * die Reihenfolge. Waehrend eines Uebergangs kann ein Knopf unter dem Finger verschwinden -
+     * dann wird noch einmal hingeschaut.
+     */
+    fun tippeEines(vararg texte: String): String {
+        val ende = SystemClock.uptimeMillis() + WARTE_MS
+        while (SystemClock.uptimeMillis() < ende) {
+            val text = texte.firstOrNull { zeigt(it, 0) } ?: continue
+            try {
+                finde(text, 0).click()
+                geraet.waitForIdle()
+                return text
+            } catch (_: StaleObjectException) {
+                SystemClock.sleep(SUCH_PAUSE_MS)
+            }
+        }
+        fehlt(texte.joinToString(" oder "))
+    }
+
     fun siehe(text: String, warteMs: Long = WARTE_MS) {
         geraet.wait(Until.hasObject(By.pkg(PAKET).textContains(text)), warteMs) == true || fehlt("\"$text\"")
     }
@@ -102,8 +124,11 @@ internal class Telefon {
     /** Sucht, was zu lesen ist - oder was ein Screenreader vorliest, denn manche Knoepfe sind nur ein Symbol. */
     private fun suche(text: String, warteMs: Long): UiObject2? {
         val ende = SystemClock.uptimeMillis() + warteMs
+        // Manche Beschriftung beginnt mit Leerzeichen, als Abstand zum Symbol daneben.
+        val muster = Pattern.compile("\\s*" + Pattern.quote(text) + "\\s*")
         do {
-            val gefunden = geraet.findObject(By.pkg(PAKET).text(text)) ?: geraet.findObject(By.pkg(PAKET).desc(text))
+            val gefunden =
+                geraet.findObject(By.pkg(PAKET).text(muster)) ?: geraet.findObject(By.pkg(PAKET).desc(muster))
             if (gefunden != null) return gefunden
             SystemClock.sleep(SUCH_PAUSE_MS)
         } while (SystemClock.uptimeMillis() < ende)

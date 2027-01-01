@@ -71,10 +71,8 @@ class RauchTest {
         telefon.tippe("Los geht’s", Telefon.START_MS)
         telefon.tippe("Einrichten")
         repeat(MEHR_SCHRITTE_ALS_NOETIG) {
-            if (telefon.zeigt("Plan erstellen", Telefon.KURZ_MS / 3)) return@repeat
-            telefon.tippe("Weiter")
+            if (telefon.tippeEines("Plan erstellen", "Weiter") == "Plan erstellen") return
         }
-        telefon.tippe("Plan erstellen")
     }
 
     private fun jederTabOeffnetSich() {
