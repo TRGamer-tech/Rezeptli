@@ -3,6 +3,7 @@ package ch.rezeptli.app.domain.plan
 import ch.rezeptli.app.domain.model.IngredientNameNormalizer
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.profile.Appliance
+import ch.rezeptli.app.domain.profile.Cuisine
 import ch.rezeptli.app.domain.profile.Dislike
 import ch.rezeptli.app.domain.profile.Intolerance
 import ch.rezeptli.app.domain.profile.Mood
@@ -105,6 +106,9 @@ class RecipeClassifier @Inject constructor() {
      * jemanden, der keinen Fisch mag) - aber nie, um etwas zuzusagen.
      */
     fun classifyTitle(title: String): RecipeTraits = classify(Recipe(title = title))
+
+    /** Nur die Kuechen, die sich dem Titel ansehen lassen - dasselbe wie in [classifyTitle], aber viel schneller. */
+    fun cuisinesOf(title: String): Set<Cuisine> = CuisineRules.of(words(title), tags = emptySet())
 
     /**
      * Was in einem Rezept steht: die Zutaten, der Titel und die Notizen zu den Zutaten.
