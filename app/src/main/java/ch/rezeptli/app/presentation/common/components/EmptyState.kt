@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,9 @@ import ch.rezeptli.app.presentation.common.theme.Tokens
  * Das Symbol schwebt auf einem weichen Fleck und springt beim Erscheinen auf - ein
  * leerer Bildschirm soll einladen, nicht tot wirken. Es ist rein dekorativ und wird
  * vor Screenreadern verborgen; der Text daneben sagt bereits alles.
+ *
+ * Passt nicht alles ins Bild, rollt es: Die Knoepfe stehen zuunterst, und auf einem kleinen
+ * Telefon fielen sonst gerade sie weg.
  */
 @Composable
 fun EmptyState(
@@ -49,6 +54,7 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
@@ -89,15 +95,19 @@ fun EmptyState(
     }
 }
 
-/** Das Symbol auf seinem Fleck - schwebt sanft auf und ab, solange Bewegung erlaubt ist. */
+/**
+ * Das Symbol auf seinem Fleck - schwebt sanft auf und ab, solange Bewegung erlaubt ist.
+ *
+ * Gelesen wird die Hoehe erst beim Zeichnen. Beim Zusammensetzen gelesen, baute das Schweben das
+ * Symbol mit jedem Bild neu auf - sechzig Mal in der Sekunde, solange der Bildschirm leer ist.
+ */
 @Composable
 private fun FloatingBadge(icon: ImageVector, modifier: Modifier = Modifier) {
     val motion = RezeptliTheme.motion
     val bob = if (motion.reduced) {
-        0f
+        null
     } else {
-        val transition = rememberInfiniteTransition(label = "schweben")
-        val value by transition.animateFloat(
+        rememberInfiniteTransition(label = "schweben").animateFloat(
             initialValue = -1f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -106,13 +116,12 @@ private fun FloatingBadge(icon: ImageVector, modifier: Modifier = Modifier) {
             ),
             label = "auf-ab",
         )
-        value
     }
 
     Box(
         modifier = modifier
             .size(112.dp)
-            .graphicsLayer { translationY = bob * FLOAT_HEIGHT.toPx() }
+            .graphicsLayer { translationY = (bob?.value ?: 0f) * FLOAT_HEIGHT.toPx() }
             .clip(Tokens.Radius.CircleShape)
             .background(MaterialTheme.colorScheme.primaryContainer)
             .clearAndSetSemantics { },

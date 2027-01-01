@@ -43,16 +43,22 @@ internal class Telefon {
     }
 
     fun starte() {
-        befehl("am start -W -n $PAKET/$START")
-        check(geraet.wait(Until.hasObject(By.pkg(PAKET)), START_MS) == true) { "Die App ist nicht erschienen." }
+        geraet.wakeUp()
+        val antwort = befehl("am start -W -n $PAKET/$START")
+        check(geraet.wait(Until.hasObject(By.pkg(PAKET)), START_MS) == true) {
+            "Die App ist nicht erschienen. Vorn ist ${geraet.currentPackageName}: ${texteVon(null)}\n" +
+                "$antwort\n${abstuerze().take(ABSTURZ_ZEICHEN)}"
+        }
     }
 
     fun beende() {
         befehl("am force-stop $PAKET")
     }
 
+    /** Steht es nicht da, wird hinuntergeblaettert - so wie man es auf einem kleinen Bildschirm tut. */
     fun tippe(text: String, warteMs: Long = WARTE_MS) {
-        finde(By.pkg(PAKET).text(text), "\"$text\"", warteMs).click()
+        if (!zeigt(text, warteMs)) nachUnten()
+        finde(By.pkg(PAKET).text(text), "\"$text\"", KURZ_MS).click()
         geraet.waitForIdle()
     }
 
@@ -97,11 +103,13 @@ internal class Telefon {
                 "$was fehlt. Zu sehen ist: ${sichtbareTexte()}\n${abstuerze().take(ABSTURZ_ZEICHEN)}",
             )
 
-    private fun sichtbareTexte(): List<String> = geraet
-        .findObjects(By.pkg(PAKET))
+    private fun sichtbareTexte(): List<String> = texteVon(PAKET)
+        .ifEmpty { listOf("nichts von der App, vorn ist ${geraet.currentPackageName}: ${texteVon(null)}") }
+
+    private fun texteVon(paket: String?): List<String> = geraet
+        .findObjects(if (paket == null) By.depth(0) else By.pkg(paket))
         .flatMap { it.alleTexte() }
         .distinct()
-        .ifEmpty { listOf("nichts von der App, vorn ist ${geraet.currentPackageName}") }
 
     private fun UiObject2.alleTexte(): List<String> =
         listOfNotNull(text, contentDescription).filter { it.isNotBlank() } + children.flatMap { it.alleTexte() }
