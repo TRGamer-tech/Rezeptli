@@ -19,13 +19,23 @@ erlauben, dieselbe Swipe-Runde zu teilen.
 
 Keine Konten, keine Namen, keine Fotos, keine Einkaufslisten, keine Adressen,
 keine Geraetekennungen. Zutaten und Zubereitung speichert er nicht - mit der einen
-Ausnahme oben. Er kennt keine E-Mail und kann niemanden wiedererkennen: Die Kennung
-einer Person gilt nur innerhalb einer Sitzung.
+Ausnahme oben. Er kennt keine E-Mail. Die Kennung einer Person ist eine Zufallszahl,
+die ihr Geraet einmal erzeugt und behaelt: Sie sagt nichts ueber sie, ist aber in jeder
+Runde dieselbe.
 
-Eine Sitzung verfaellt nach zwoelf Stunden. Ein taeglicher Auftrag loescht, was
-abgelaufen ist, und wer die Runde eroeffnet hat, kann sie jederzeit sofort
-loeschen. Dann verschwinden Karten, Beteiligte, Stimmen und hinterlegte
-Rezeptinhalte mit - dafuer sorgen die Fremdschluessel, und genau das prueft ein Test.
+Eine Sitzung laeuft elf Stunden (`SITZUNG_STUNDEN`), und stuendlich wird geloescht, was
+abgelaufen ist (`crons`). Spaetestens nach zwoelf Stunden ist sie also weg - das
+versprechen App und Datenschutzseite, und ein Test haelt die beiden Zahlen zusammen.
+Frueher lief der Auftrag nur einmal taeglich; eine Runde vom Abend lebte dann bis zu 36
+Stunden. Wer sie eroeffnet hat, kann sie jederzeit sofort loeschen, in der App beim
+Verlassen und am Ende unter den Treffern. Dann verschwinden Karten, Beteiligte, Stimmen
+und hinterlegte Rezeptinhalte mit - dafuer sorgen die Fremdschluessel.
+
+Einzelne Aufrufe werden nicht protokolliert (`invocation_logs = false`): Darin stuende
+tagelang die Netzadresse des Telefons neben dem Code seiner Runde. Fehler haelt
+Cloudflare bis zu sieben Tage fest. Und die Datenbank fuehrt von sich aus
+Wiederherstellungspunkte (Time Travel: 7 Tage im Gratis-, 30 im Bezahltarif), die sich
+nicht abschalten lassen - das sagt auch die Datenschutzseite.
 
 ## Warum Titel und Angaben ueberhaupt den Server sehen
 
@@ -87,7 +97,7 @@ ablesen, wie die andere Person gerade gewischt hat.
 | Methode | Pfad | Zweck |
 |---|---|---|
 | `POST` | `/v2/sitzung` | Runde eroeffnen, liefert den Code |
-| `POST` | `/v2/sitzung/{code}/beitreten` | Beitreten oder zurueckkehren |
+| `POST` | `/v2/sitzung/{code}/beitreten` | Beitreten oder zurueckkehren; `angabenErgaenzen: true` traegt in der Lobby Angaben nach |
 | `POST` | `/v2/sitzung/{code}/einstellungen` | Anzahl, Art, Quelle - nur wer eroeffnet hat, nur in der Lobby |
 | `POST` | `/v2/sitzung/{code}/start` | Lobby schliessen - nur wer eroeffnet hat, nur zu zweit |
 | `POST` | `/v2/sitzung/{code}/beitrag` | Karten zur laufenden Runde beisteuern |
@@ -157,7 +167,47 @@ wie die Aenderung, die sie ausloest. D1 fuehrt einen Stapel am Stueck aus; zwei
 Telefone, die im selben Augenblick senden, koennen den Zustand so nicht in
 verschiedene Richtungen schieben. Die Anweisungen stehen in `src/queries.ts`.
 
+## Warum der Dienst mitzaehlt, statt nachzuzaehlen
+
+Um zu wissen, wie weit eine Runde ist, las der Dienst nach jeder Stimme alle Karten und
+alle Stimmen. Verrechnet werden gelesene Zeilen, und der Gratistarif erlaubt fuenf
+Millionen am Tag. Gemessen in der lokalen Laufzeit:
+
+| Runde | vorher | jetzt |
+|---|---|---|
+| 60 Karten, 3 Treffer | 13'149 | 2'324 |
+| 200 Karten, 3 Treffer | 40'142 | 4'456 |
+| 1000 Karten, ganz durchgewischt | 22'289'575 | 100'433 |
+
+Jetzt fuehren drei Zaehler mit: Karten der Runde, Entscheidungen je Person, Treffer. Sie
+gelten fuer genau einen Stand (`zaehler_stand` = `stand_nr`). Passt er nicht, hat jemand
+geschrieben, der sie nicht kennt, und es wird einmal von Grund auf nachgezaehlt. Die
+Tests vergleichen die Zaehler nach jeder einzelnen Anfrage mit der Datenbank.
+
+## Grenzen
+
+- Ein Rumpf ueber zwei Megabyte wird mit `413` abgewiesen.
+- Je Anschluss und Minute lassen sich zwanzig Runden eroeffnen und je sechzigmal
+  beitreten und Karten beisteuern, danach kommt `429`. Wischen und Nachfragen werden nie
+  gebremst. Zwei Telefone hinter einem Anschluss kommen auch dann nicht an die Grenze,
+  wenn beide einen gescheiterten Beitrag alle zweieinhalb Sekunden wiederholen.
+
+Das ist eine Bremse, keine Mauer: Gezaehlt wird je Cloudflare-Standort und Minute. Wer
+geduldig ist, kann das Tageskontingent trotzdem aufbrauchen - nur nicht mehr in Sekunden.
+
+## Was eine Aenderung nicht brechen darf
+
+Mit dem Zusammenfuehren wird der Dienst sofort veroeffentlicht, die Apps auf den
+Telefonen bleiben, wie sie sind. Darum:
+
+- Kein Feld einer Antwort verschwindet, neue Felder einer Anfrage sind freiwillig. Ein
+  Test spielt eine ganze Runde mit genau den Anfragen, die App 1.2.0 schickt.
+- Die Datenbank wird zuerst migriert. Bis der neue Dienst steht, laeuft der bisherige
+  auf dem neuen Schema - eine Migration darf ihm nichts wegnehmen, was er braucht.
+
 ## Entwickeln
+
+Gebraucht wird Node ab Version 22.19 (das verlangt Wrangler 4).
 
 ```bash
 cd pairing
@@ -176,5 +226,6 @@ Cloudflare (workerd ueber Miniflare, echte D1-Datenbank, echte Migrationen) und
 spielt mit zwei gedachten Telefonen ganze Runden durch: Lobby, vereinigte
 Angaben, gleicher Stapel fuer beide, Zuruecknehmen, Ende beim Ziel, die Frage
 nach dem Weitermachen, die Frist fuer fehlende Beitraege, die Uebergabe eines
-selbst erfassten Treffers samt allem, was dabei abgewiesen werden muss - und dass
-die alte Fassung weiterlaeuft.
+selbst erfassten Treffers samt allem, was dabei abgewiesen werden muss, das Loeschen nach
+Ablauf, die Grenzen, die gelesenen Zeilen je Stimme - und dass die alte Fassung und
+installierte Apps weiterlaufen.
