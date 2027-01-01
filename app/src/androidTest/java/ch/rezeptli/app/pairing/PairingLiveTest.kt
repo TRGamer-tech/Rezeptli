@@ -1,6 +1,9 @@
 package ch.rezeptli.app.pairing
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import ch.rezeptli.app.BuildConfig
@@ -33,6 +36,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
@@ -67,6 +72,22 @@ class PairingLiveTest {
     private val roesti = RoundOffer(key = "u-roesti", title = "Rösti", sourceUrl = "https://beispiel.ch/roesti")
     private val risotto = RoundOffer(key = "u-risotto", title = "Risotto", sourceUrl = "https://beispiel.ch/risotto")
     private val aelpler = RoundOffer(key = "u-aelpler", title = "Älplermagronen")
+
+    /**
+     * Ein frisch gestarteter Emulator hat manchmal noch kein Netz. Darauf wird gewartet - und bleibt
+     * es aus, soll das dastehen und nicht aussehen, als waere der Dienst nicht zu erreichen.
+     */
+    @Before
+    fun aufDasNetzWarten() {
+        val verbindungen = context.getSystemService(ConnectivityManager::class.java)
+        val schluss = SystemClock.elapsedRealtime() + NETWORK_WAIT_MS
+        while (SystemClock.elapsedRealtime() < schluss) {
+            val netz = verbindungen.getNetworkCapabilities(verbindungen.activeNetwork)
+            if (netz?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) return
+            SystemClock.sleep(500)
+        }
+        fail("Der Emulator hat auch nach ${NETWORK_WAIT_MS / 1_000} Sekunden kein Netz - das liegt nicht am Dienst.")
+    }
 
     private fun <T> PairingResult<T>.wert(schritt: String): T {
         assertTrue("$schritt fehlgeschlagen: $this", this is PairingResult.Success)
@@ -458,5 +479,6 @@ class PairingLiveTest {
     private companion object {
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         const val TEST_TIMEOUT_MS = 60_000L
+        const val NETWORK_WAIT_MS = 90_000L
     }
 }
