@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -52,6 +55,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -84,6 +88,7 @@ import ch.rezeptli.app.presentation.common.components.rememberEntranceState
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Die eigene Sammlung: alle Rezepte, Suche, Filter und der Weg in den Swipe-Modus.
@@ -206,6 +211,12 @@ fun RecipeListScreen(
                     stringResource(R.string.begruessung_mit_name, uiState.firstName)
                 },
                 actions = {
+                    BouncyIconButton(onClick = onSearchWeb) {
+                        Icon(
+                            imageVector = Icons.Filled.Language,
+                            contentDescription = stringResource(R.string.websearch_open),
+                        )
+                    }
                     BouncyIconButton(onClick = onImportRecipe) {
                         Icon(
                             imageVector = Icons.Filled.ContentPaste,
@@ -251,26 +262,30 @@ fun RecipeListScreen(
                         playOnAppear = true,
                     )
                 }
-                val wischDruck = remember { MutableInteractionSource() }
-                ExtendedFloatingActionButton(
-                    onClick = onStartSwipe,
-                    icon = {
-                        MotionIcon(
-                            imageVector = Icons.Filled.SwipeRight,
-                            contentDescription = stringResource(R.string.recipes_start_swipe),
-                            motion = IconMotion.WIGGLE,
-                            playOnAppear = true,
-                        )
-                    },
-                    text = { Text(stringResource(R.string.recipes_start_swipe)) },
-                    shape = Tokens.Radius.PillShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    interactionSource = wischDruck,
-                    modifier = Modifier
-                        .entrance(2)
-                        .pressScale(wischDruck),
-                )
+                // Ohne ein einziges Rezept gibt es nichts zu wischen. Der Knopf fuehrte ins Leere und lag auf
+                // kleinen Telefonen auf dem, der weiterhilft.
+                if (uiState.hasAnyRecipes || recipes.itemCount > 0 || recipes.loadState.refresh is LoadState.Loading) {
+                    val wischDruck = remember { MutableInteractionSource() }
+                    ExtendedFloatingActionButton(
+                        onClick = onStartSwipe,
+                        icon = {
+                            MotionIcon(
+                                imageVector = Icons.Filled.SwipeRight,
+                                contentDescription = stringResource(R.string.recipes_start_swipe),
+                                motion = IconMotion.WIGGLE,
+                                playOnAppear = true,
+                            )
+                        },
+                        text = { Text(stringResource(R.string.recipes_start_swipe)) },
+                        shape = Tokens.Radius.PillShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        interactionSource = wischDruck,
+                        modifier = Modifier
+                            .entrance(2)
+                            .pressScale(wischDruck),
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -299,6 +314,7 @@ fun RecipeListScreen(
 
             AnimatedVisibility(
                 visible = uiState.isFilterVisible,
+                modifier = Modifier.atMostOfHeight(FILTER_SHARE),
                 enter = if (motion.reduced) {
                     fadeIn(motion.fade())
                 } else {
@@ -330,7 +346,9 @@ fun RecipeListScreen(
                 onResetFilter = onResetFilter,
                 onRemoveRequest = onRemoveRequest,
                 onCookedRequest = onCookedRequest,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
             )
         }
     }
@@ -351,6 +369,9 @@ private fun RecipeListContent(
 ) {
     val isLoading = recipes.loadState.refresh is LoadState.Loading
     val isEmpty = recipes.itemCount == 0 && !isLoading
+    // Nach jeder Aenderung an der Sammlung wird neu geladen. Der Topf kommt nur, solange noch gar
+    // nichts da ist: Wuerde er die Liste ersetzen, finge sie danach wieder ganz oben an.
+    val showsLoader = recipes.itemCount == 0 && isLoading
     val motion = RezeptliTheme.motion
     val eintritt = rememberEntranceState()
 
@@ -375,7 +396,7 @@ private fun RecipeListContent(
             modifier = modifier,
         )
 
-        isLoading -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        showsLoader -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
             RezeptliLoader()
         }
 
@@ -446,21 +467,27 @@ private fun SwipeableRecipeCard(
 
     SwipeToDismissBox(
         state = zustand,
-        modifier = modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction(gekochtText) {
-                    kochen()
-                    true
-                },
-                CustomAccessibilityAction(entfernenText) {
-                    entfernen()
-                    true
-                },
-            )
-        },
+        modifier = modifier,
         backgroundContent = { SwipeBackground(direction = zustand.dismissDirection) },
     ) {
-        RecipeListCard(recipe = recipe, onClick = onClick)
+        RecipeListCard(
+            recipe = recipe,
+            onClick = onClick,
+            // An der Karte, nicht am Rahmen darum: Der Screenreader haelt nur auf der Karte, und
+            // was am Rahmen haengt, bietet er nie an.
+            modifier = Modifier.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(gekochtText) {
+                        kochen()
+                        true
+                    },
+                    CustomAccessibilityAction(entfernenText) {
+                        entfernen()
+                        true
+                    },
+                )
+            },
+        )
     }
 }
 
@@ -558,6 +585,10 @@ private fun SearchField(
     )
 }
 
+/**
+ * Schlagworte und Zeit. Mit allen Schlagworten ist das hoeher als der Bildschirm - dann rollt der
+ * Filter fuer sich, und unter ihm bleibt die Liste zu sehen, die man gerade eingrenzt.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSection(
@@ -570,6 +601,7 @@ private fun FilterSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -613,7 +645,17 @@ private fun FilterSection(
     }
 }
 
+/** Nimmt hoechstens [share] der Hoehe, die noch frei ist - was nicht hineinpasst, muss rollen. */
+private fun Modifier.atMostOfHeight(share: Float): Modifier = layout { measurable, constraints ->
+    val hoechstens = (constraints.maxHeight * share).roundToInt()
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = hoechstens))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 private val PREP_TIME_OPTIONS: List<Int?> = listOf(null, 15, 30, 45, 60)
+
+/** So viel des Platzes unter dem Suchfeld darf der Filter einnehmen; der Rest gehoert der Liste. */
+private const val FILTER_SHARE = 0.6f
 
 /** So weit muss eine Karte gezogen werden, bis der Wisch zaehlt. */
 private const val SWIPE_THRESHOLD = 0.35f
