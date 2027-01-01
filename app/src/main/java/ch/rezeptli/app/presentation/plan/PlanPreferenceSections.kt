@@ -45,6 +45,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,16 +152,34 @@ private fun SelectableTile(
     )
 }
 
-/** Der Vorname - freiwillig, er steht nur in der Begruessung. */
+/**
+ * Der Vorname - freiwillig, er steht nur in der Begruessung.
+ *
+ * Gespeichert wird bei jedem Buchstaben, und [name] kommt erst nach dem Umweg ueber den Speicher zurueck.
+ * Setzte er das Feld, fiele beim schnellen Tippen weg, was inzwischen dazukam, und der Cursor spraenge.
+ * Darum gilt, was im Feld steht - ausser der Name aendert sich, ohne dass ihn hier jemand getippt hat.
+ */
 @Composable
 fun NameField(
     name: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var text by remember { mutableStateOf(name) }
+    // Getippt und abgegeben, aber noch nicht zurueckgekommen.
+    val onTheWay = remember { mutableListOf<String>() }
+    LaunchedEffect(name) {
+        val echo = onTheWay.indexOf(name)
+        if (echo < 0) text = name
+        onTheWay.subList(0, echo + 1).clear()
+    }
     OutlinedTextField(
-        value = name,
-        onValueChange = onChange,
+        value = text,
+        onValueChange = { typed ->
+            text = typed.take(ProfileEdits.MAX_NAME_LENGTH)
+            onTheWay += text
+            onChange(text)
+        },
         label = { Text(stringResource(R.string.onboarding_vorname)) },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,

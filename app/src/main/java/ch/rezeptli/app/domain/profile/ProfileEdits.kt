@@ -136,7 +136,7 @@ object ProfileEdits {
     val MAIN_DIETS: Set<Diet> = setOf(Diet.VEGAN, Diet.VEGETARISCH, Diet.PESCETARISCH)
 
     const val MIN_DISLIKE_LENGTH = 3
-    private const val MAX_NAME_LENGTH = 40
+    const val MAX_NAME_LENGTH = 40
 }
 
 /** Die gewaehlte Hauptform der Ernaehrung, falls eine gesetzt ist. */
