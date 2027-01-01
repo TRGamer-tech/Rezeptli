@@ -229,7 +229,7 @@ class MultiplayerViewModelTest {
                 recipeRepository = recipes,
                 classifier = RecipeClassifier(),
                 generator = generator,
-                persister = PlanPersister(recipes, shoppingRepository, planRepository),
+                persister = PlanPersister(recipes, planRepository),
             ),
             overwritePlan = OverwritePlanUseCase(
                 profileRepository = profileRepository,
@@ -237,7 +237,7 @@ class MultiplayerViewModelTest {
                 recipeRepository = recipes,
                 classifier = RecipeClassifier(),
                 generator = generator,
-                persister = PlanPersister(recipes, shoppingRepository, planRepository),
+                persister = PlanPersister(recipes, planRepository),
             ),
         )
     }

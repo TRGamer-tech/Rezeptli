@@ -37,8 +37,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +63,7 @@ import ch.rezeptli.app.domain.model.IngredientCategory
 import ch.rezeptli.app.domain.model.IngredientUnit
 import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.profile.Currency
+import ch.rezeptli.app.presentation.common.ObserveAsEvents
 import ch.rezeptli.app.presentation.common.components.BouncyFilledIconButton
 import ch.rezeptli.app.presentation.common.components.BouncyIconButton
 import ch.rezeptli.app.presentation.common.components.BouncyTextButton
@@ -87,6 +90,23 @@ fun ShoppingListRoute(viewModel: ShoppingListViewModel = hiltViewModel()) {
     val scope = rememberCoroutineScope()
     val listTitle = stringResource(R.string.shopping_title)
     val copiedMessage = stringResource(R.string.einkauf_kopiert)
+    val removedMessage = stringResource(R.string.einkauf_entfernt)
+    val undo = stringResource(R.string.action_undo)
+
+    ObserveAsEvents(viewModel.events) { event ->
+        when (event) {
+            is ShoppingListEvent.ItemDeleted -> scope.launch {
+                // Die Meldung gehoert zum letzten Posten - wer mehrere loescht, wartet nicht auf die alten.
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val answer = snackbarHostState.showSnackbar(
+                    message = removedMessage.format(event.item.name),
+                    actionLabel = undo,
+                    duration = SnackbarDuration.Short,
+                )
+                if (answer == SnackbarResult.ActionPerformed) viewModel.onUndoDelete(event.item)
+            }
+        }
+    }
 
     ShoppingListScreen(
         uiState = uiState,

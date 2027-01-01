@@ -151,6 +151,7 @@ fun ShoppingItemEntity.toDomain(): ShoppingItem = ShoppingItem(
     packText = packText,
     price = price,
     fromPlan = fromPlan,
+    isRemoved = isRemoved,
 )
 
 fun ShoppingItem.toEntity(): ShoppingItemEntity = ShoppingItemEntity(
@@ -167,4 +168,5 @@ fun ShoppingItem.toEntity(): ShoppingItemEntity = ShoppingItemEntity(
     packText = packText,
     price = price,
     fromPlan = fromPlan,
+    isRemoved = isRemoved,
 )

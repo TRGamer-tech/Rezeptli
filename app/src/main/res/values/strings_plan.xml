@@ -94,6 +94,7 @@
     <string name="einkauf_kopieren">Liste kopieren</string>
     <string name="einkauf_teilen">Liste teilen</string>
     <string name="einkauf_kopiert">Liste kopiert</string>
+    <string name="einkauf_entfernt">«%1$s» von der Liste genommen</string>
 
     <!-- Zu zweit: Treffer in den Plan -->
     <string name="zuzweit_in_plan">In den Wochenplan übernehmen</string>

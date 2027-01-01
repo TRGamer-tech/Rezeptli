@@ -11,8 +11,8 @@ import ch.rezeptli.app.domain.profile.RecipeChoice
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.repository.RecipeRepository
-import ch.rezeptli.app.domain.repository.ShoppingListRepository
 import ch.rezeptli.app.domain.repository.UserProfileRepository
+import ch.rezeptli.app.domain.shopping.withProgressOf
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.WebImportOutcome
@@ -166,7 +166,6 @@ class PlanCandidateSource @Inject constructor(
  */
 class PlanPersister @Inject constructor(
     private val recipeRepository: RecipeRepository,
-    private val shoppingRepository: ShoppingListRepository,
     private val planRepository: PlanRepository,
 ) {
     suspend fun idOf(recipe: Recipe): Long =
@@ -175,36 +174,30 @@ class PlanPersister @Inject constructor(
             ?: recipeRepository.saveRecipe(recipe.copy(inCollection = false))
 
     /**
-     * Mit [keep] bleibt, was die Woche schon erlebt hat: abgehakte Einkaeufe und der
-     * Vermerk "gekocht". Ein ganz neu gebauter Plan faengt ohne beides an.
+     * Mit [keep] bleibt, was die Woche schon erlebt hat: der Vermerk "gekocht", und was eingekauft
+     * oder von der Liste genommen ist, soweit es reicht (siehe [withProgressOf]). Ein ganz neu
+     * gebauter Plan faengt ohne all das an.
      */
     suspend fun save(draft: PlanDraft, keep: Boolean) {
+        val ids = draft.meals.map { idOf(it.recipe) }
+        // Erst nach dem Speichern der Rezepte gelesen: Ein Vermerk von eben soll nicht verloren gehen.
         val cooked = if (keep) cookedMarks() else emptyMap()
-        val writes = draft.meals.map { meal ->
-            val id = idOf(meal.recipe)
-            meal.toWrite(id, cooked[meal.place to id])
+        val writes = draft.meals.zip(ids) { meal, id -> meal.toWrite(id, cooked[meal.place to id]) }
+        planRepository.savePlan(writes) { before ->
+            if (keep) draft.basket.withProgressOf(before) else draft.basket
         }
-        planRepository.savePlan(writes, carryChecked(draft.basket, keep))
         recipeRepository.deleteUnusedPlanRecipes()
     }
 
     suspend fun saveReplacement(meal: PlannedMeal, basket: List<ShoppingItem>) {
-        planRepository.replaceEntry(meal.toWrite(idOf(meal.recipe), cookedAt = null), carryChecked(basket, keep = true))
+        planRepository.replaceEntry(meal.toWrite(idOf(meal.recipe), cookedAt = null)) { before ->
+            basket.withProgressOf(before)
+        }
         recipeRepository.deleteUnusedPlanRecipes()
     }
 
     private suspend fun cookedMarks(): Map<Pair<PlanPlace, Long>, Long?> =
         planRepository.currentPlan().associate { (it.place to it.recipeId) to it.cookedAt }
-
-    /** Was schon abgehakt war, bleibt es - wer mitten im Einkauf eine Mahlzeit tauscht, fängt nicht von vorn an. */
-    private suspend fun carryChecked(basket: List<ShoppingItem>, keep: Boolean): List<ShoppingItem> {
-        if (!keep) return basket
-        val checked = shoppingRepository
-            .getItems()
-            .filter { it.fromPlan && it.isChecked }
-            .mapTo(mutableSetOf()) { it.matchKey }
-        return basket.map { if (it.matchKey in checked) it.copy(isChecked = true) else it }
-    }
 
     private fun PlannedMeal.toWrite(recipeId: Long, cookedAt: Long?) = PlanWrite(
         day = day,
@@ -428,8 +421,8 @@ class ReplaceMealUseCase @Inject constructor(
  *
  * Die Gerichte bleiben, wo sie sind - nur Mengen, Kosten und der Einkauf folgen dem Profil.
  * Wer den Hauptladen wechselt oder fuer eine Person mehr kocht, soll das sofort sehen, ohne
- * dafuer die ganze Woche neu wuerfeln zu muessen. Was gekocht oder schon eingekauft ist,
- * bleibt abgehakt.
+ * dafuer die ganze Woche neu wuerfeln zu muessen. Was gekocht ist, bleibt gekocht, und was
+ * eingekauft ist, bleibt abgehakt - ausser es reicht fuer mehr Personen nicht mehr.
  */
 class AdjustPlanUseCase @Inject constructor(
     private val profileRepository: UserProfileRepository,
@@ -585,7 +578,7 @@ data class PlacedRecipe(
  * Anders als bei [AddToPlanUseCase] sucht hier niemand nach freien Plaetzen und fragt nach:
  * Wer die Woche ueberschreibt, hat gesagt, was an welchem Tag auf den Tisch kommt, und dass
  * der bisherige Plan dafuer weicht - auch das, was schon gekocht ist. Der Einkauf wird neu
- * gerechnet; was auf der Liste schon abgehakt war und wieder gebraucht wird, bleibt abgehakt.
+ * gerechnet; was schon abgehakt war und weiterhin reicht, bleibt abgehakt.
  *
  * Mit [keepOthers] bleibt stehen, was sonst im Plan ist. Das braucht der zweite Anlauf: Liess
  * sich ein Rezept beim Ueberschreiben nicht laden, kommt es spaeter allein auf seinen Platz -

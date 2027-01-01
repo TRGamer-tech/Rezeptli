@@ -3,6 +3,8 @@ package ch.rezeptli.app.data.repository
 import ch.rezeptli.app.data.local.dao.PlanDao
 import ch.rezeptli.app.data.local.entity.PlanEntryEntity
 import ch.rezeptli.app.data.local.entity.PlanEntryRow
+import ch.rezeptli.app.data.local.entity.ShoppingItemEntity
+import ch.rezeptli.app.data.mapper.toDomain
 import ch.rezeptli.app.data.mapper.toEntity
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.model.ShoppingItem
@@ -29,13 +31,23 @@ class PlanRepositoryImpl @Inject constructor(
         planDao.rows().map { it.toDomain() }.sortedWith(PLAN_ORDER)
     }
 
-    override suspend fun savePlan(entries: List<PlanWrite>, basket: List<ShoppingItem>) = withContext(ioDispatcher) {
-        planDao.replacePlan(entries.map { it.toEntity() }, basket.map { it.toEntity() })
+    override suspend fun savePlan(
+        entries: List<PlanWrite>,
+        basket: (before: List<ShoppingItem>) -> List<ShoppingItem>,
+    ) = withContext(ioDispatcher) {
+        planDao.replacePlan(entries.map { it.toEntity() }) { before -> basket(before.toDomain()).toEntities() }
     }
 
-    override suspend fun replaceEntry(entry: PlanWrite, basket: List<ShoppingItem>) = withContext(ioDispatcher) {
-        planDao.replaceEntry(entry.toEntity(), basket.map { it.toEntity() })
+    override suspend fun replaceEntry(
+        entry: PlanWrite,
+        basket: (before: List<ShoppingItem>) -> List<ShoppingItem>,
+    ) = withContext(ioDispatcher) {
+        planDao.replaceEntry(entry.toEntity()) { before -> basket(before.toDomain()).toEntities() }
     }
+
+    private fun List<ShoppingItemEntity>.toDomain() = map { it.toDomain() }
+
+    private fun List<ShoppingItem>.toEntities() = map { it.toEntity() }
 
     override suspend fun markCooked(recipeId: Long, cookedAt: Long?) = withContext(ioDispatcher) {
         planDao.markCooked(recipeId, cookedAt)

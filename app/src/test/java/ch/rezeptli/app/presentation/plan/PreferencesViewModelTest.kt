@@ -33,7 +33,6 @@ import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
-import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
@@ -136,7 +135,7 @@ class PreferencesViewModelTest {
             recipeRepository = recipes,
             classifier = classifier,
             generator = generator,
-            persister = PlanPersister(recipes, FakeShoppingListRepository(), plan),
+            persister = PlanPersister(recipes, plan),
         ),
     )
 

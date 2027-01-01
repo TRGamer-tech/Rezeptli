@@ -45,11 +45,16 @@ interface PlanRepository {
 
     suspend fun currentPlan(): List<PlanEntry>
 
-    /** Ersetzt Plan und Plan-Einkaufsposten; von Hand ergaenzte Posten bleiben. */
-    suspend fun savePlan(entries: List<PlanWrite>, basket: List<ShoppingItem>)
+    /**
+     * Ersetzt den Plan und seinen Einkauf in einem Zug; von Hand ergaenzte Posten bleiben.
+     *
+     * [basket] bekommt den bisherigen Einkauf des Plans, auch was von der Liste genommen wurde, und
+     * liefert den neuen.
+     */
+    suspend fun savePlan(entries: List<PlanWrite>, basket: (before: List<ShoppingItem>) -> List<ShoppingItem>)
 
-    /** Tauscht die Mahlzeit eines Platzes und setzt den Einkauf neu. */
-    suspend fun replaceEntry(entry: PlanWrite, basket: List<ShoppingItem>)
+    /** Tauscht die Mahlzeit eines Platzes und setzt den Einkauf neu - siehe [savePlan]. */
+    suspend fun replaceEntry(entry: PlanWrite, basket: (before: List<ShoppingItem>) -> List<ShoppingItem>)
 
     /** Vermerkt an den Mahlzeiten mit diesem Rezept, dass gekocht wurde - `null` nimmt es zurueck. */
     suspend fun markCooked(recipeId: Long, cookedAt: Long?)

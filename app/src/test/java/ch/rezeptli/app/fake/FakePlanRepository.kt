@@ -8,8 +8,16 @@ import ch.rezeptli.app.domain.plan.PlanWrite
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Haelt den Wochenplan im Speicher. */
-class FakePlanRepository(initial: List<PlanEntry> = emptyList()) : PlanRepository {
+/**
+ * Haelt den Wochenplan im Speicher.
+ *
+ * In der Datenbank stehen Plan und Einkaufsliste nebeneinander, und wer den Plan schreibt, schreibt
+ * auch seine Posten. Mit [shopping] tut das auch dieser Ersatz.
+ */
+class FakePlanRepository(
+    initial: List<PlanEntry> = emptyList(),
+    private val shopping: FakeShoppingListRepository? = null,
+) : PlanRepository {
     private val entries = MutableStateFlow(initial)
 
     var savedBasket: List<ShoppingItem> = emptyList()
@@ -20,15 +28,36 @@ class FakePlanRepository(initial: List<PlanEntry> = emptyList()) : PlanRepositor
     override suspend fun currentPlan(): List<PlanEntry> =
         entries.value.sortedWith(compareBy({ it.day.ordinal }, { it.slot.ordinal }))
 
-    override suspend fun savePlan(entries: List<PlanWrite>, basket: List<ShoppingItem>) {
+    override suspend fun savePlan(
+        entries: List<PlanWrite>,
+        basket: (before: List<ShoppingItem>) -> List<ShoppingItem>,
+    ) {
         this.entries.value = entries.map { it.toEntry() }
-        savedBasket = basket
+        write(basket)
+    }
+
+    /** Nur fuer Tests: ein Plan samt Einkauf, egal was vorher war. */
+    suspend fun savePlan(entries: List<PlanWrite>, basket: List<ShoppingItem>) = savePlan(entries) { basket }
+
+    private suspend fun write(basket: (List<ShoppingItem>) -> List<ShoppingItem>) {
+        if (shopping == null) {
+            savedBasket = basket(savedBasket)
+            return
+        }
+        shopping.update { items ->
+            val (planned, own) = items.partition { it.fromPlan }
+            savedBasket = basket(planned)
+            own + savedBasket
+        }
     }
 
     /** Ein Platz ist Tag und Mahlzeit - getauscht wird nur genau dieser. */
-    override suspend fun replaceEntry(entry: PlanWrite, basket: List<ShoppingItem>) {
+    override suspend fun replaceEntry(
+        entry: PlanWrite,
+        basket: (before: List<ShoppingItem>) -> List<ShoppingItem>,
+    ) {
         entries.value = entries.value.filterNot { it.day == entry.day && it.slot == entry.slot } + entry.toEntry()
-        savedBasket = basket
+        write(basket)
     }
 
     override suspend fun markCooked(recipeId: Long, cookedAt: Long?) {

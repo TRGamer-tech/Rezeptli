@@ -4,6 +4,7 @@ import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.IngredientCategory
 import ch.rezeptli.app.domain.model.IngredientUnit
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.model.SwissIngredientSynonyms
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -186,6 +187,46 @@ class ShoppingListAggregatorTest {
         assertEquals(150.0, butter.amount!!, DELTA)
         assertFalse(butter.isChecked, "Wer mehr braucht, darf den Haken nicht behalten")
         assertEquals("A, B", butter.sourceNote)
+    }
+
+    @Test
+    fun `was der Wochenplan braucht, bleibt unberuehrt - das Dazugelegte bekommt eine eigene Zeile`() {
+        val geplant = ShoppingItem(
+            id = 7L,
+            name = "Mehl",
+            matchKey = "mehl",
+            amount = 200.0,
+            unit = IngredientUnit.GRAMM,
+            packText = "1 kg",
+            price = 1.6,
+            isChecked = true,
+            fromPlan = true,
+        )
+        val dazu = ShoppingItem(name = "Mehl", matchKey = "mehl", amount = 1.0, unit = IngredientUnit.KILOGRAMM)
+
+        val einmal = aggregator.merge(listOf(geplant), listOf(dazu))
+        assertEquals(setOf(geplant, dazu), einmal.toSet())
+
+        // Das zweite Mal faellt es mit dem Eigenen zusammen, nicht mit dem Plan.
+        val zweimal = aggregator.merge(einmal, listOf(dazu))
+        assertEquals(setOf(geplant, dazu.copy(amount = 2.0)), zweimal.toSet())
+    }
+
+    @Test
+    fun `Salz ohne Menge braucht keine zweite Zeile, wenn der Plan schon Salz vorsieht`() {
+        val geplant =
+            ShoppingItem(
+                name = "Salz",
+                matchKey = "salz",
+                amount = 1.0,
+                unit = IngredientUnit.TEELOEFFEL,
+                fromPlan = true,
+            )
+
+        assertEquals(
+            listOf(geplant),
+            aggregator.merge(listOf(geplant), listOf(ShoppingItem(name = "Salz", matchKey = "salz"))),
+        )
     }
 
     @Test

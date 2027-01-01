@@ -208,11 +208,34 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun wasAufDerEinkaufslisteStehtBleibtNachDemUpdateDort() {
+        helper.createDatabase(TEST_DB_SHOPPING, 8).use { db ->
+            db.execSQL(
+                "INSERT INTO shopping_items " +
+                    "(name, matchKey, unit, category, isChecked, isManual, addedAt, packText, price, fromPlan) " +
+                    "VALUES ('Reis', 'reis', 'GRAMM', 'TEIGWAREN_GETREIDE', 1, 0, 1, '1 kg', 3.4, 1)",
+            )
+        }
+
+        val migrationen = RezeptliDatabase.MIGRATIONS
+        val db = helper.runMigrationsAndValidate(TEST_DB_SHOPPING, CURRENT_VERSION, true, *migrationen)
+
+        db.query("SELECT name, isChecked, fromPlan, isRemoved FROM shopping_items").use { cursor ->
+            assertTrue("Der Posten muss die Migration ueberleben", cursor.moveToFirst())
+            assertEquals("Reis", cursor.getString(0))
+            assertEquals("Der Haken bleibt", 1, cursor.getInt(1))
+            assertEquals(1, cursor.getInt(2))
+            assertEquals("Von der Liste genommen ist noch nichts", 0, cursor.getInt(3))
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
         const val TEST_DB_PLAN = "migration-test-plan"
         const val TEST_DB_NUTRITION = "migration-test-nutrition"
         const val TEST_DB_COOKED = "migration-test-cooked"
-        const val CURRENT_VERSION = 8
+        const val TEST_DB_SHOPPING = "migration-test-shopping"
+        const val CURRENT_VERSION = 9
     }
 }

@@ -6,6 +6,7 @@ import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
 import ch.rezeptli.app.domain.deck.DeckTitles
 import ch.rezeptli.app.domain.model.Ingredient
 import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.plan.FindUnfittingMealsUseCase
 import ch.rezeptli.app.domain.plan.GetPlanOfferUseCase
@@ -26,6 +27,7 @@ import ch.rezeptli.app.domain.steps.InstructionSplitter
 import ch.rezeptli.app.domain.translate.NoTranslation
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
+import ch.rezeptli.app.domain.usecase.ObservePlanCostUseCase
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
 import ch.rezeptli.app.fake.FakePlanMemory
 import ch.rezeptli.app.fake.FakePlanRepository
@@ -80,10 +82,10 @@ class PlanViewModelTest {
         rezepte: List<Recipe>,
         plan: List<PlanEntry> = emptyList(),
         replaceMeal: ReplaceMealUseCase? = null,
+        shopping: FakeShoppingListRepository = FakeShoppingListRepository(),
     ): PlanViewModel {
         val recipes = FakeRecipeRepository(rezepte)
         val planRepository = FakePlanRepository(plan)
-        val shopping = FakeShoppingListRepository()
         val web = FakeWebRecipeRepository()
         val classifier = RecipeClassifier()
         val generator = PlanGenerator(ShoppingListAggregator())
@@ -104,6 +106,7 @@ class PlanViewModelTest {
             profileRepository = profile,
             observePlan = ObservePlanUseCase(planRepository),
             observeShoppingList = ObserveShoppingListUseCase(shopping),
+            observePlanCost = ObservePlanCostUseCase(shopping),
             replaceMeal = replaceMeal ?: ReplaceMealUseCase(
                 profile,
                 planRepository,
@@ -111,7 +114,7 @@ class PlanViewModelTest {
                 source,
                 classifier,
                 generator,
-                PlanPersister(recipes, shopping, planRepository),
+                PlanPersister(recipes, planRepository),
                 FakePlanMemory(),
             ),
             findUnfittingMeals = FindUnfittingMealsUseCase(recipes, classifier),
@@ -139,6 +142,27 @@ class PlanViewModelTest {
             ),
             viewModel.uiState.value.buildQuestion,
         )
+    }
+
+    @Test
+    fun `was gekauft und weggeraeumt ist, kostet trotzdem - und zaehlt nicht mehr als Posten`() = runTest {
+        fun posten(name: String, preis: Double, fromPlan: Boolean) =
+            ShoppingItem(name = name, matchKey = name.lowercase(), price = preis, isChecked = true, fromPlan = fromPlan)
+        val shopping = FakeShoppingListRepository(
+            listOf(
+                posten("Reis", 3.4, fromPlan = true),
+                posten("Lachs", 7.9, fromPlan = true),
+                posten("Kaffee", 9.0, false),
+            ),
+        )
+        val viewModel = viewModel(listOf(rezept(1)), plan = listOf(montag), shopping = shopping)
+        beobachte(viewModel)
+        assertEquals(11.3, viewModel.uiState.value.estimatedCost, 0.001)
+
+        shopping.deleteChecked()
+
+        assertEquals(11.3, viewModel.uiState.value.estimatedCost, 0.001)
+        assertEquals(0, viewModel.uiState.value.itemsTotal)
     }
 
     @Test

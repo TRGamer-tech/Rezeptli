@@ -10,6 +10,7 @@
     <!-- Allgemein -->
     <string name="action_save">Speichern</string>
     <string name="action_cancel">Abbrechen</string>
+    <string name="action_undo">Rückgängig</string>
     <string name="action_edit">Bearbeiten</string>
     <string name="action_back">Zurück</string>
 

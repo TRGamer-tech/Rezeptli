@@ -59,36 +59,30 @@ class ShoppingListAggregator @Inject constructor() {
      *
      * Ein bereits abgehakter Posten wird wieder geoeffnet, sobald er erneut gebraucht
      * wird - sonst steht man im Laden vor einem Haken und hat die Zutat trotzdem nicht.
+     *
+     * Was der Wochenplan braucht, bleibt dabei unberuehrt: Der Plan rechnet seine Posten bei jeder
+     * Aenderung neu, und was jemand daraufgelegt haette, waere dann weg. Das Dazugelegte bekommt
+     * eine eigene Zeile. Nur "Salz" ohne Menge braucht keine, wenn der Plan schon Salz vorsieht.
      */
     fun merge(existing: List<ShoppingItem>, additions: List<ShoppingItem>): List<ShoppingItem> {
         val result = existing.toMutableList()
 
         additions.forEach { addition ->
-            val index = result.indexOfFirst { it.matchesForMerge(addition) }
-            if (index == -1) {
-                result.add(addition)
-            } else {
-                result[index] = combine(result[index], addition)
+            val index = result.indexOfFirst { !it.fromPlan && it.matchesForMerge(addition) }
+            val isPlanned = result.any { it.fromPlan && it.matchKey == addition.matchKey }
+            when {
+                index >= 0 -> result[index] = combine(result[index], addition)
+                addition.isUnspecified && isPlanned -> Unit
+                else -> result.add(addition)
             }
         }
 
         return result.sortedWith(compareBy({ it.category.ordinal }, { it.name.lowercase() }))
     }
 
-    private fun ShoppingItem.matchesForMerge(other: ShoppingItem): Boolean {
-        if (matchKey != other.matchKey) return false
-        // Ein Posten ohne Menge und Einheit passt zu jedem gleichnamigen Posten.
-        if (isUnspecified || other.isUnspecified) return true
-        val sameDimension = unit.dimension == other.unit.dimension
-        return if (unit.dimension == UnitDimension.DISCRETE) {
-            sameDimension && unit == other.unit
-        } else {
-            sameDimension
-        }
-    }
-
-    private val ShoppingItem.isUnspecified: Boolean
-        get() = amount == null && unit == IngredientUnit.NONE
+    /** Ein Posten ohne Menge und Einheit passt zu jedem gleichnamigen Posten. */
+    private fun ShoppingItem.matchesForMerge(other: ShoppingItem): Boolean =
+        measuresLike(other) || (matchKey == other.matchKey && (isUnspecified || other.isUnspecified))
 
     private fun combine(existing: ShoppingItem, addition: ShoppingItem): ShoppingItem {
         // Die Einheit kommt von der Seite, die ueberhaupt eine mitbringt.

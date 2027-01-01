@@ -40,7 +40,6 @@ import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.fake.FakePlanRepository
 import ch.rezeptli.app.fake.FakeRecipeRepository
-import ch.rezeptli.app.fake.FakeShoppingListRepository
 import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import ch.rezeptli.app.util.MainDispatcherExtension
@@ -139,7 +138,7 @@ class DeckViewModelTest {
                 recipeRepository,
                 RecipeClassifier(),
                 PlanGenerator(ShoppingListAggregator()),
-                PlanPersister(recipeRepository, FakeShoppingListRepository(), planRepository),
+                PlanPersister(recipeRepository, planRepository),
             ),
         )
     }

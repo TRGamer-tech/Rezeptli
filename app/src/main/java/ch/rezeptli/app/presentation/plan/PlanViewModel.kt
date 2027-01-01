@@ -17,6 +17,7 @@ import ch.rezeptli.app.domain.profile.StoreChain
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.repository.UserProfileRepository
+import ch.rezeptli.app.domain.usecase.ObservePlanCostUseCase
 import ch.rezeptli.app.domain.usecase.ObserveShoppingListUseCase
 import ch.rezeptli.app.presentation.common.isDeviceFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,6 +94,7 @@ class PlanViewModel @Inject constructor(
     profileRepository: UserProfileRepository,
     observePlan: ObservePlanUseCase,
     observeShoppingList: ObserveShoppingListUseCase,
+    observePlanCost: ObservePlanCostUseCase,
     private val replaceMeal: ReplaceMealUseCase,
     findUnfittingMeals: FindUnfittingMealsUseCase,
     getPlanOffer: GetPlanOfferUseCase,
@@ -107,15 +109,15 @@ class PlanViewModel @Inject constructor(
         findUnfittingMeals(meals, profile)
     }
 
+    private val shopping = combine(observeShoppingList(), observePlanCost()) { items, cost -> items to cost }
+
     val uiState: StateFlow<PlanUiState> = combine(
         profileRepository.profile,
         observePlan(),
-        observeShoppingList(),
+        shopping,
         combine(replacing, buildPrompt.question, ::LocalState),
         unfitting,
-    ) { profile, meals, items, state, unpassend ->
-        val planItems = items.filter { it.fromPlan }
-        val cost = planItems.sumOf { it.price ?: 0.0 }
+    ) { profile, meals, (items, cost), state, unpassend ->
         PlanUiState(
             isLoading = false,
             name = profile.firstName,

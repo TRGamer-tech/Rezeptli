@@ -23,12 +23,14 @@ class ShoppingListRepositoryImpl @Inject constructor(
 
     override fun observeOpenCount(): Flow<Int> = shoppingListDao.observeOpenCount()
 
+    override fun observePlanCost(): Flow<Double> = shoppingListDao.observePlanCost()
+
     override suspend fun getItems(): List<ShoppingItem> = withContext(ioDispatcher) {
         shoppingListDao.items().map { it.toDomain() }
     }
 
-    override suspend fun replaceAll(items: List<ShoppingItem>) = withContext(ioDispatcher) {
-        shoppingListDao.replaceAll(items.map { it.toEntity() })
+    override suspend fun update(change: (List<ShoppingItem>) -> List<ShoppingItem>) = withContext(ioDispatcher) {
+        shoppingListDao.change { rows -> change(rows.map { it.toDomain() }).map { it.toEntity() } }
     }
 
     override suspend fun addItem(item: ShoppingItem) = withContext(ioDispatcher) {
@@ -40,14 +42,23 @@ class ShoppingListRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deleteItem(itemId: Long) = withContext(ioDispatcher) {
-        shoppingListDao.delete(itemId)
+        shoppingListDao.remove(itemId)
+    }
+
+    override suspend fun restoreItem(item: ShoppingItem) = withContext(ioDispatcher) {
+        // Ein Posten des Plans war nur ausgeblendet, ein eigener ist weg - samt Nummer und Haken zurueck.
+        if (item.fromPlan) {
+            shoppingListDao.setRemoved(item.id, removed = false)
+        } else {
+            shoppingListDao.insert(listOf(item.toEntity()))
+        }
     }
 
     override suspend fun deleteChecked() = withContext(ioDispatcher) {
-        shoppingListDao.deleteChecked()
+        shoppingListDao.removeAll(onlyChecked = true)
     }
 
     override suspend fun clear() = withContext(ioDispatcher) {
-        shoppingListDao.deleteAll()
+        shoppingListDao.removeAll(onlyChecked = false)
     }
 }
