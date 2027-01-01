@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Rezeptli"
 include(":app")
+include(":rauchtest")

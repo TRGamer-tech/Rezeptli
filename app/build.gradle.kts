@@ -72,6 +72,20 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // Was auf die Telefone kommt. Bis Build 223 war das der Debug-Build, und den fuehrt
+        // Android absichtlich langsam aus: ohne vorab uebersetzten Code, mit allen Haken fuer
+        // den Debugger - und mit jedem ungenutzten Symbol aus den Bibliotheken im Gepaeck.
+        // Diese Variante ist gebaut wie ein Release, traegt aber Paketname, Versionszusatz und
+        // Unterschrift des Debug-Builds. Sie laesst sich deshalb einfach ueber die installierte
+        // App installieren (docs/adr/0017).
+        create("verteilung") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFile("proguard-verteilung.pro")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
