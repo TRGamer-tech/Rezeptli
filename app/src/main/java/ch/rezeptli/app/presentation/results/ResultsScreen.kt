@@ -126,7 +126,7 @@ fun ResultsScreen(
                     icon = {
                         MotionIcon(
                             imageVector = Icons.Filled.AddShoppingCart,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.results_add_to_shopping),
                             motion = IconMotion.WIGGLE,
                             playOnAppear = true,
                         )

@@ -1,9 +1,9 @@
 package ch.rezeptli.rauchtest
 
+import android.os.SystemClock
 import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -58,21 +58,21 @@ internal class Telefon {
     /** Steht es nicht da, wird hinuntergeblaettert - so wie man es auf einem kleinen Bildschirm tut. */
     fun tippe(text: String, warteMs: Long = WARTE_MS) {
         if (!zeigt(text, warteMs)) nachUnten()
-        finde(By.pkg(PAKET).text(text), "\"$text\"", KURZ_MS).click()
+        finde(text, KURZ_MS).click()
         geraet.waitForIdle()
     }
 
     fun siehe(text: String, warteMs: Long = WARTE_MS) {
-        finde(By.pkg(PAKET).textContains(text), "\"$text\"", warteMs)
+        geraet.wait(Until.hasObject(By.pkg(PAKET).textContains(text)), warteMs) == true || fehlt("\"$text\"")
     }
 
     /** Ob [text] gerade dasteht - ohne lange zu warten. */
-    fun zeigt(text: String, warteMs: Long = KURZ_MS): Boolean =
-        geraet.wait(Until.hasObject(By.pkg(PAKET).text(text)), warteMs) == true
+    fun zeigt(text: String, warteMs: Long = KURZ_MS): Boolean = suche(text, warteMs) != null
 
     /** Schreibt in das [nummer]-te Eingabefeld, das gerade zu sehen ist; -1 ist das letzte. */
     fun schreibe(text: String, nummer: Int) {
-        finde(By.pkg(PAKET).clazz(EditText::class.java), "ein Eingabefeld", WARTE_MS)
+        val da = geraet.wait(Until.hasObject(By.pkg(PAKET).clazz(EditText::class.java)), WARTE_MS)
+        if (da != true) fehlt("Ein Eingabefeld")
         val felder = geraet.findObjects(By.pkg(PAKET).clazz(EditText::class.java))
         val feld = if (nummer < 0) felder.last() else felder[nummer]
         feld.text = text
@@ -97,11 +97,21 @@ internal class Telefon {
         .takeIf { PAKET in it }
         .orEmpty()
 
-    private fun finde(wahl: BySelector, was: String, warteMs: Long): UiObject2 =
-        geraet.wait(Until.findObject(wahl), warteMs)
-            ?: throw AssertionError(
-                "$was fehlt. Zu sehen ist: ${sichtbareTexte()}\n${abstuerze().take(ABSTURZ_ZEICHEN)}",
-            )
+    private fun finde(text: String, warteMs: Long): UiObject2 = suche(text, warteMs) ?: fehlt("\"$text\"")
+
+    /** Sucht, was zu lesen ist - oder was ein Screenreader vorliest, denn manche Knoepfe sind nur ein Symbol. */
+    private fun suche(text: String, warteMs: Long): UiObject2? {
+        val ende = SystemClock.uptimeMillis() + warteMs
+        do {
+            val gefunden = geraet.findObject(By.pkg(PAKET).text(text)) ?: geraet.findObject(By.pkg(PAKET).desc(text))
+            if (gefunden != null) return gefunden
+            SystemClock.sleep(SUCH_PAUSE_MS)
+        } while (SystemClock.uptimeMillis() < ende)
+        return null
+    }
+
+    private fun fehlt(was: String): Nothing =
+        throw AssertionError("$was fehlt. Zu sehen ist: ${sichtbareTexte()}\n${abstuerze().take(ABSTURZ_ZEICHEN)}")
 
     private fun sichtbareTexte(): List<String> = texteVon(PAKET)
         .ifEmpty { listOf("nichts von der App, vorn ist ${geraet.currentPackageName}: ${texteVon(null)}") }
@@ -120,6 +130,7 @@ internal class Telefon {
         const val START_MS = 30_000L
         const val WARTE_MS = 15_000L
         const val KURZ_MS = 1_500L
+        const val SUCH_PAUSE_MS = 150L
         const val SCROLL_ANTEIL = 0.9f
         const val ABSTURZ_ZEICHEN = 3_000
     }

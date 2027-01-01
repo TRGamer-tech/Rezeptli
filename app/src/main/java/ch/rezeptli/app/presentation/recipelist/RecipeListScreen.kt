@@ -243,7 +243,7 @@ fun RecipeListScreen(
                     icon = {
                         MotionIcon(
                             imageVector = Icons.Filled.SwipeRight,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.recipes_start_swipe),
                             motion = IconMotion.WIGGLE,
                             playOnAppear = true,
                         )

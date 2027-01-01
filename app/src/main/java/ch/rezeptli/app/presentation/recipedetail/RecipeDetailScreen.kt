@@ -243,9 +243,11 @@ fun RecipeDetailScreen(
                         ExtendedFloatingActionButton(
                             onClick = onStartCooking,
                             icon = {
+                                // Die Beschriftung verschweigt dieser Knopf dem Screenreader - vorgelesen
+                                // wird nur, was am Symbol steht.
                                 MotionIcon(
                                     imageVector = Icons.Filled.Restaurant,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(R.string.kochmodus_starten),
                                     motion = IconMotion.HOP,
                                     playOnAppear = true,
                                 )
