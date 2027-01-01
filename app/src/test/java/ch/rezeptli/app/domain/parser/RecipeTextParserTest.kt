@@ -250,4 +250,22 @@ class RecipeTextParserTest {
         assertEquals(listOf("Mehl", "Mozzarella"), result.ingredients.map { it.name })
         assertEquals("Teig kneten.\nFür den Belag:\nMozzarella schneiden.", result.instructions)
     }
+
+    @Test
+    fun `liest eine Liste mit Kaestchen, wie sie aus einem Blog kommt`() {
+        val text =
+            """
+            Rüeblisuppe
+            ▢ 500 g Rüebli
+            ▢ 1 kl. Zwiebel
+            ▢ ½-1 TL Salz
+            Alles kochen und mixen.
+            """.trimIndent()
+
+        val result = parser.parse(text)
+
+        assertEquals("Rüeblisuppe", result.title)
+        assertEquals(listOf("Rüebli", "kl. Zwiebel", "Salz"), result.ingredients.map { it.name })
+        assertEquals("Alles kochen und mixen.", result.instructions)
+    }
 }

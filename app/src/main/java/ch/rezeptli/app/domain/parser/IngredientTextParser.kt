@@ -15,7 +15,8 @@ import javax.inject.Inject
  * Unterstuetzte Schreibweisen (Auswahl):
  * - "200 g Mehl", "200g Mehl", "1 dl Rahm", "2 EL Öl"
  * - "1/2 TL Salz", "½ TL Salz", "2 1/2 dl Milch", "1½ dl Milch"
- * - "2-3 EL Olivenöl" (untere Grenze wird uebernommen, Konfidenz sinkt)
+ * - "2-3 EL Olivenöl", "1½-2 dl Milch" (untere Grenze wird uebernommen, Konfidenz sinkt)
+ * - "1.000 g Mehl", "1'000 g Mehl"
  * - "ca. 200 g Mehl", "etwas Öl", "Salz nach Belieben"
  * - "1 Zwiebel, fein gehackt" (Zusatz wird als Notiz abgetrennt)
  */
@@ -51,7 +52,7 @@ class IngredientTextParser @Inject constructor() {
             working = working.substring(amountMatch.length).trim()
         }
 
-        val unitMatch = matchUnit(working)
+        val unitMatch = matchUnit(working, amountMatch?.value)
         var unit = IngredientUnit.NONE
         if (unitMatch != null) {
             if (working.length > unitMatch.length) {
@@ -133,7 +134,9 @@ class IngredientTextParser @Inject constructor() {
         approximate: Boolean,
     ): ParseConfidence {
         val wordCount = name.split(' ').count { it.isNotBlank() }
-        if (wordCount > 8 || SENTENCE_MARKER.containsMatchIn(name)) return ParseConfidence.LOW
+        // Der Punkt in "gestr. TL" beendet keinen Satz.
+        val isSentence = SENTENCE_MARKER.containsMatchIn(name.replace(ABBREVIATION, ""))
+        if (wordCount > 8 || isSentence) return ParseConfidence.LOW
 
         val base = when {
             amount != null && unit != IngredientUnit.NONE -> ParseConfidence.HIGH
@@ -157,7 +160,28 @@ class IngredientTextParser @Inject constructor() {
         return PREPARATION_HINTS.any { hint -> normalized.contains(hint) }
     }
 
+    /** Die Menge am Anfang - bei einem Bereich die untere Grenze. */
     private fun matchAmount(text: String): AmountMatch? {
+        val first = matchNumber(text) ?: return null
+        val range = RANGE_END.find(text.substring(first.length))
+        val length = first.length + (range?.value?.length ?: 0)
+
+        // "1.000 g" ist ein Kilo, "1.500 kg" sind anderthalb: Nur wo in Gramm und Milliliter gemessen
+        // wird, trennt der Punkt die Tausender.
+        val isGrouped = GROUPED.matches(text.substring(0, first.length)) &&
+            matchUnit(text.substring(length).trimStart(), first.value)?.unit in MEASURED_FINELY
+        return AmountMatch(
+            value = if (isGrouped) first.value * THOUSAND else first.value,
+            length = length,
+            approximate = range != null,
+        )
+    }
+
+    private fun matchNumber(text: String): AmountMatch? {
+        THOUSANDS.find(text)?.let { match ->
+            val value = match.value.filter { it.isDigit() }.toDoubleOrNull()
+            if (value != null) return AmountMatch(value, match.value.length)
+        }
         MIXED_FRACTION.find(text)?.let { match ->
             val (whole, numerator, denominator) = match.destructured
             val denominatorValue = denominator.toDouble()
@@ -170,12 +194,6 @@ class IngredientTextParser @Inject constructor() {
             val fraction = GLYPH_VALUES[glyph.first()]
             if (fraction != null) {
                 return AmountMatch(whole.toDouble() + fraction, match.value.length)
-            }
-        }
-        RANGE.find(text)?.let { match ->
-            val lower = match.groupValues[1].toDecimal()
-            if (lower != null) {
-                return AmountMatch(lower, match.value.length, approximate = true)
             }
         }
         SIMPLE_FRACTION.find(text)?.let { match ->
@@ -200,9 +218,10 @@ class IngredientTextParser @Inject constructor() {
         return null
     }
 
-    private fun matchUnit(text: String): UnitMatch? {
+    private fun matchUnit(text: String, amount: Double?): UnitMatch? {
         val firstToken = LEADING_TOKEN.find(text)?.value ?: return null
         val afterFirst = text.substring(firstToken.length).trimStart()
+        if (isPartOfName(firstToken, afterFirst, amount)) return null
 
         val secondToken = LEADING_TOKEN.find(afterFirst)?.value
         if (secondToken != null) {
@@ -217,6 +236,17 @@ class IngredientTextParser @Inject constructor() {
         }
         return null
     }
+
+    /**
+     * Sieht aus wie eine Einheit und gehoert zum Namen: "1 kl. Zwiebel" ist eine kleine und kein
+     * Kaffeeloeffel - der wird "KL" geschrieben -, und "St. Galler" sind keine Stuecke.
+     *
+     * "gr." ist beides, grosse und Gramm. Die Menge entscheidet: So wenige Gramm wiegt niemand ab.
+     */
+    private fun isPartOfName(token: String, rest: String, amount: Double?): Boolean =
+        token == "kl." ||
+            (token == "gr." && amount != null && amount < FEW) ||
+            (token == "St." && rest.startsWith("Galler"))
 
     private fun String.toDecimal(): Double? = replace(',', '.').toDoubleOrNull()
 
@@ -247,7 +277,8 @@ class IngredientTextParser @Inject constructor() {
             '⅞' to 0.875,
         )
 
-        val BULLET_PREFIX = Regex("^[\\-–—*•·+>\\s]+")
+        /** Auch die Kaestchen zum Abhaken, die beim Kopieren aus einem Blog mitkommen: "▢ 200 g Mehl". */
+        val BULLET_PREFIX = Regex("^[\\-–—*•·+>▢□☐◦‣▪●○✓✔\\s]+")
         val ORDERED_PREFIX = Regex("^\\d{1,2}[.)]\\s+")
         val LEADING_TOKEN = Regex("^\\S+")
 
@@ -267,12 +298,28 @@ class IngredientTextParser @Inject constructor() {
 
         val MIXED_FRACTION = Regex("^(\\d+)\\s+(\\d+)\\s*[/⁄]\\s*(\\d+)")
         val NUMBER_WITH_GLYPH = Regex("^(\\d+)\\s*([$GLYPHS])")
-        val RANGE = Regex("^(\\d+(?:[.,]\\d+)?)\\s*(?:[-–—]|bis)\\s*(\\d+(?:[.,]\\d+)?)")
+
+        /** Das "-3" in "2-3", das "–1½" in "1–1½". */
+        val RANGE_END = Regex(
+            "^\\s*(?:[-–—]|bis)\\s*(?:\\d+\\s+\\d+\\s*[/⁄]\\s*\\d+|\\d+\\s*[/⁄]\\s*\\d+|\\d+\\s*[$GLYPHS]|[$GLYPHS]|" +
+                "\\d+(?:['’]\\d{3})*(?:[.,]\\d+)?)",
+        )
         val SIMPLE_FRACTION = Regex("^(\\d+)\\s*[/⁄]\\s*(\\d+)")
         val GLYPH_ONLY = Regex("^[$GLYPHS]")
         val DECIMAL = Regex("^\\d+(?:[.,]\\d+)?")
 
+        /** "1'000", "1’500" - und "1 000". Mit Abstand nur bei vollen Tausendern: "1 400 g Dose" ist eine Dose. */
+        val THOUSANDS = Regex("^[1-9]\\d{0,2}(?:(?:['’]\\d{3})+| 000)(?!\\d)")
+
+        /** "1.000" und "1.500" - ob das Tausender sind, sagt erst die Einheit. */
+        val GROUPED = Regex("[1-9]\\d{0,2}[.,]\\d{3}")
+        val MEASURED_FINELY = setOf(IngredientUnit.GRAMM, IngredientUnit.MILLILITER)
+        const val THOUSAND = 1000
+
+        const val FEW = 5
+
         val SENTENCE_MARKER = Regex("[.!?]\\s+\\p{Lu}")
+        val ABBREVIATION = Regex("\\b(?:gestr|geh|gr|kl|st|pkt|btl|stg|od|bzw|evtl|ca|z|b)\\.", RegexOption.IGNORE_CASE)
 
         val PREPARATION_HINTS = listOf(
             "gehackt",
