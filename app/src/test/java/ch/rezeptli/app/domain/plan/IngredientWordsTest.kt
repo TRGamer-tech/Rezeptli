@@ -1,0 +1,382 @@
+package ch.rezeptli.app.domain.plan
+
+import ch.rezeptli.app.domain.model.Recipe
+import ch.rezeptli.app.domain.parser.IngredientTextParser
+import ch.rezeptli.app.domain.profile.Dislike
+import ch.rezeptli.app.domain.profile.Intolerance
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+
+/**
+ * Wort fuer Wort: Was eine einzelne Zutatenzeile verraten muss.
+ *
+ * Jede Zeile laeuft durch den Zutatenparser wie auf einer echten Seite, und der Titel ist immer
+ * "Gericht" - sonst beweist der Test nichts: "3 Hühnereier" galten lange nur deshalb als Ei, weil
+ * der Test sein Rezept "Omelette" nannte.
+ *
+ * Ein uebersehenes Allergen ist schlimmer als ein verpasstes Rezept. Trotzdem steht zu jeder Liste
+ * auch das Gegenteil hier: was aehnlich klingt und niemandem schadet.
+ */
+class IngredientWordsTest {
+    private val classifier = RecipeClassifier()
+    private val parser = IngredientTextParser()
+
+    private fun recipe(title: String, vararg lines: String) = classifier.classify(
+        Recipe(title = title, ingredients = lines.map { parser.parseLine(it)!!.toIngredient() }),
+    )
+
+    private fun line(text: String) = recipe("Gericht", text)
+
+    // ------------------------------------------------------------------ Gluten
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "500 g Spätzli", "500 g Spätzle", "500 g Kässpatzen", "400 g Knöpfli", "300 g Magronen",
+            "300 g Älplermagronen", "400 g Macaroni", "400 g Maccaroni", "400 g Fettuccine", "400 g Tagliolini",
+            "400 g Linguini", "400 g Spaghettoni", "400 g Bucatini", "400 g Conchiglie", "400 g Casarecce",
+            "400 g Tortiglioni", "400 g Capellini", "400 g Vermicelli", "400 g Mafaldine", "400 g Trofie",
+            "400 g Ditalini", "400 g Strozzapreti", "200 g Risoni", "200 g Kritharaki", "100 g Fideli",
+            "300 g Müscheli", "500 g Kartoffelgnocchi", "500 g Kartoffel-Gnocchi", "500 g Kartoffelteig",
+            "200 g Ebly", "200 g Perlgraupen", "200 g Freekeh", "200 g Bulghur", "200 g Kuskus", "4 EL Brosamen",
+            "2 Weggli", "2 Bürli", "4 Hamburgerbrötli", "4 Weckerl", "4 Burgerbuns", "8 Scheiben Butterzopf",
+            "2 Nussgipfel", "4 Blätterteigplatten", "1 Pizzateigkugel", "4 Strudelblätter", "4 Phylloblätter",
+            "3 EL Sojasoße", "3 EL Sojasosse", "3 EL Soyasauce", "3 EL Soya-Sauce", "3 EL Ketjap Manis",
+            "3 EL Kecap Manis", "100 g Mandelkekse", "100 g Maisbrot",
+        ],
+    )
+    fun `Gluten steckt in`(text: String) {
+        assertTrue(Intolerance.GLUTEN in line(text).allergens)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "1 Ciabatta", "1 Focaccia", "1 Parisette", "4 Bagels", "4 Brioches", "8 Scheiben Pumpernickel",
+            "4 Weggen", "4 Pitas", "4 Pitataschen", "4 Panini", "12 Grissini", "100 g Salzstangen", "4 Crostini",
+            "8 Bruschette, z. B. Bruschetta", "200 g Löffelbiscuits", "150 g Biscotti", "150 g Cookies",
+            "150 g Oreos", "100 g Cantuccini", "100 g Müesli", "100 g Knuspermüsli", "100 g Granola",
+            "5 dl Béchamelsauce", "8 Maultaschen", "4 Crespelle", "12 Wan-Tan-Blätter", "12 Wontonblätter",
+            "12 Gyoza-Blätter", "12 Frühlingsrollenblätter", "1 Pizzaboden", "2 Pizzaböden", "1 Flammkuchenboden",
+            "1 Tortenboden", "2 EL Teriyakisauce", "2 EL Hoisin-Sauce", "2 EL Ponzu", "2 EL Gochujang",
+            "200 g Surimi", "Ehl",
+        ],
+    )
+    fun `Gluten steckt in gekaufter Ware`(text: String) {
+        assertTrue(Intolerance.GLUTEN in line(text).allergens)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "1 kg mehligkochende Kartoffeln", "1 kg mehlige Kartoffeln", "200 g Kartoffelmehl", "200 g Kartoffelstärke",
+            "1 kg Kartoffelstock", "250 g Maismehl", "250 g Mais-Mehl", "200 g Maisgriess", "4 Maistortillas",
+            "1 Dose Maiskörner", "200 g Maisnudeln", "200 g Polenta", "250 g Buchweizenmehl", "250 g Reismehl",
+            "200 g Reisnudeln", "200 g Reisvermicelli", "12 Reisteigblätter", "200 g Glasnudeln",
+            "250 g Kichererbsenmehl", "250 g Kichererbsenpasta", "250 g Linsennudeln", "400 g Zucchini-Nudeln",
+            "200 g Konjaknudeln", "200 g Mandelmehl", "100 g Kokosmehl", "100 g Kokosflocken", "200 g Hirsemehl",
+            "100 g Marronimehl", "250 g glutenfreie Spaghetti", "250 g Mehl (glutenfrei)", "1 TL Brotgewürz",
+            "2 dl Mandelmilch", "200 g Vermicelles", "150 g glutenfreie Cookies",
+        ],
+    )
+    fun `kein Gluten steckt in`(text: String) {
+        assertFalse(Intolerance.GLUTEN in line(text).allergens)
+    }
+
+    // ------------------------------------------------------------------ Milch
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "100 g Comté", "100 g Edamer", "200 g Philadelphia", "200 g Cream Cheese", "200 g Cottage Cheese",
+            "2 EL Sour Cream", "200 g Mozarella", "100 g Chèvre", "100 g Schabziger", "200 g Ziger", "100 g Tomme",
+            "100 g Limburger", "100 g Munster", "100 g Cambozola", "100 g Asiago", "100 g Leerdammer",
+            "100 g Maasdamer", "100 g Robiola", "200 g Crème légère", "2 dl Double-Crème", "200 g Crème double",
+            "2 dl Ayran", "200 g Raita", "2 dl Mango-Lassi", "100 g Liptauer", "2 dl Oberssauce",
+            "2 dl Milch/Hafermilch", "200 g Joghurt (Kokos)", "4 Dinkel-Milchbrötchen", "50 g Parmesan (vegetarisch)",
+            "50 g geriebener vegetarischer Hartkäse", "50 g vegetarischer Parmesan",
+        ],
+    )
+    fun `Milch steckt in`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Intolerance.LAKTOSE in traits.allergens)
+        assertEquals(DietClass.VEGETARISCH, traits.diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "4 EL Pesto", "100 g Basilikumpesto", "1 Glas Pesto rosso", "2 EL Nutella", "5 dl Béchamelsauce",
+            "2 dl Sauce hollandaise", "2 dl Sauce béarnaise", "3 dl Vanillesauce", "4 Kugeln Vanilleglace",
+            "1 Kugel Glace", "4 Kugeln Vanilleeis", "500 ml Eiscreme", "400 g Fonduemischung", "2 cl Baileys",
+            "100 g weisse Schokolade", "100 g weiße Kuvertüre", "10 Raffaello", "10 Toffifee", "4 Scheiben Brioche",
+            "8 Scheiben Zopf",
+        ],
+    )
+    fun `Milch steckt in gekaufter Ware`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Intolerance.LAKTOSE in traits.allergens)
+        assertEquals(DietClass.VEGETARISCH, traits.diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "4 dl Kokosmilch", "4 dl Kokosnussmilch", "2 dl Kokosrahm", "200 g Kokosjoghurt", "2 dl Hafermilch",
+            "2 dl Hafer-Milch", "2 dl Mandelmilch", "2 dl Dinkelmilch", "2 dl Kokosobers", "200 g Reiscreme",
+            "50 g Cashewmus", "100 g Cashew-Parmesan", "200 g Sojajoghurt",
+            "2 dl Sojarahm", "200 g Tofu-Feta", "2 dl Reismilch", "3 EL Erdnussbutter", "3 EL Peanut Butter",
+            "50 g Kakaobutter", "1 Butternusskürbis", "1 Butternut-Kürbis", "50 g vegane Butter",
+            "4 EL veganes Pesto", "2 Kugeln vegane Glace", "500 g südamerikanisches Rindfleisch",
+        ],
+    )
+    fun `keine Milch steckt in`(text: String) {
+        assertFalse(Intolerance.LAKTOSE in line(text).allergens)
+    }
+
+    // ------------------------------------------------------------------ Ei
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "2 Eier", "1 Ei", "2 Ei(er)", "2 Eier (Grösse L)", "4 Eiklar", "3 Dotter", "2 Eidotter", "1 Vollei",
+            "3 Hühnereier", "1 Hühnerei", "3 Bio-Hühnereier", "3 Freilandeier", "12 Wachteleier", "3 Ostereier",
+            "4 Omelettes", "500 g Eiernudeln", "100 g Eiaufstrich",
+        ],
+    )
+    fun `Ei steckt in`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Intolerance.EIER in traits.allergens)
+        assertEquals(DietClass.VEGETARISCH, traits.diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "100 g Mayonnaise", "100 g Salatmayonnaise", "4 EL Mayonaise", "4 EL Majonnaise", "4 EL Majonäse",
+            "4 EL Chili-Mayo", "4 EL Majo", "4 EL Aioli", "4 EL Remoulade", "4 EL Tartarsauce", "4 EL Sauce Tartare",
+            "2 dl Sauce hollandaise", "2 dl Sauce béarnaise", "100 g Meringues", "100 g Baiser", "4 Baisers",
+            "200 g Löffelbiskuits", "200 g Löffelbiscuits", "1 Biskuitboden", "2 dl Zabaione", "2 dl Sabayon",
+            "1 EL Lemon Curd", "500 g Spätzli", "500 g Spätzle", "400 g Knöpfli", "4 Crespelle", "4 Brioches",
+            "250 g Quorn",
+        ],
+    )
+    fun `Ei steckt in gekaufter Ware`(text: String) {
+        assertTrue(Intolerance.EIER in line(text).allergens)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "300 g Reis", "500 g Weizenmehl", "200 g Eierschwämmli", "1 Eierfrucht", "2 TL Eiersatzpulver",
+            "800 g Eiertomaten", "200 g glutenfreier Teig", "2 dl alkoholfreier Sekt", "200 g Schokoladeneier",
+            "300 g Knöpflimehl", "100 g vegane Mayonnaise",
+        ],
+    )
+    fun `kein Ei steckt in`(text: String) {
+        assertFalse(Intolerance.EIER in line(text).allergens)
+    }
+
+    // ------------------------------------------------------------------ Nuesse
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "100 g salzige Nussmischung", "50 g knackige Nussstücke", "80 g knusprige Nusskerne", "2 EL Peanut Butter",
+            "2 EL Pignoli", "2 EL Pinien", "2 EL Pinienkerne", "100 g Kokosraspel und Haselnüsse",
+            "100 g Kokos-Mandel-Mischung", "100 g Baumnüsse", "4 EL Pesto", "100 g Basilikumpesto", "100 g Amaretti",
+            "100 g Amarettini", "100 g Cantucci", "2 EL Satay-Sauce", "2 EL Satésauce", "100 g Studentenfutter",
+            "2 EL Dukkah", "10 Raffaello", "10 Toffifee", "4 Stück Baklava", "100 g Pralinenmasse",
+            "4 EL veganes Pesto",
+        ],
+    )
+    fun `Nuesse stecken in`(text: String) {
+        assertTrue(Intolerance.NUESSE in line(text).allergens)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "1 Prise Muskatnuss", "1 Prise Muskat-Nuss", "1 Kokosnuss", "800 g Kalbsnuss", "1 Butternusskürbis",
+            "100 g Nussschinkli", "100 g Erdmandeln", "200 g Calamaretti", "100 g Marroni", "2 EL Tahini",
+            "1 Packung Genuss-Mischung",
+        ],
+    )
+    fun `keine Nuesse stecken in`(text: String) {
+        assertFalse(Intolerance.NUESSE in line(text).allergens)
+    }
+
+    // ------------------------------------------------------------------ Soja
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "3 EL Soyasauce", "2 dl Soyadrink", "100 g Soyasprossen", "3 EL Ketjap Manis", "3 EL Kecap Manis",
+            "2 EL Hoisin-Sauce", "2 EL Ponzu", "2 EL Gochujang", "2 EL Teriyakisauce", "1 EL helle Misopaste",
+        ],
+    )
+    fun `Soja steckt in`(text: String) {
+        assertTrue(Intolerance.SOJA in line(text).allergens)
+    }
+
+    // ------------------------------------------------------------------ Meeresfruechte und Fisch
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "500 g Frutti di Mare", "300 g Krevetten", "300 g Schrimps", "500 g Seafood-Mix", "2 dl Krustentierfond",
+            "12 Coquilles Saint-Jacques", "200 g Crab Sticks", "200 g Surimi", "300 g Riesencrevetten",
+        ],
+    )
+    fun `Meeresfruechte sind`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Intolerance.MEERESFRUECHTE in traits.allergens)
+        assertTrue(Dislike.MEERESFRUECHTE in traits.dislikes)
+        assertEquals(DietClass.FISCH, traits.diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "500 g Loup de mer", "500 g Skrei", "500 g Snapperfilet", "500 g Steinbeisser", "500 g Seebrasse",
+            "500 g Goldbrassenfilet", "500 g Branzino", "500 g Flunder", "500 g Pollack", "500 g Seewolf",
+            "500 g Rochenflügel", "500 g Stör", "500 g Reinanken", "500 g Wallerfilet", "100 g Bückling",
+            "4 Anschovis", "1 TL Worcestersauce", "1 TL Worcestershire-Sauce", "1 TL Worchestersauce",
+        ],
+    )
+    fun `Fisch ist`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Dislike.FISCH in traits.dislikes)
+        assertEquals(DietClass.FISCH, traits.diet)
+    }
+
+    @Test
+    fun `Worcestersauce ist aus Sardellen - ausser sie ist vegan oder vegetarisch`() {
+        assertEquals(DietClass.FISCH, recipe("Chili sin Carne", "1 TL Worcestersauce", "2 Dosen Bohnen").diet)
+        assertEquals(DietClass.VEGAN, line("1 TL vegane Worcestersauce").diet)
+        assertEquals(DietClass.VEGAN, line("1 TL Worcestersauce (vegan)").diet)
+        assertEquals(DietClass.VEGAN, line("1 TL vegetarische Worcestersauce").diet)
+        assertTrue(line("1 TL vegane Worcestersauce").dislikes.none { it == Dislike.FISCH })
+    }
+
+    // ------------------------------------------------------------------ Fleisch
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["1 Henderl", "1 Gansl (ca. 3 kg)", "4 Ganslkeulen", "1 Martinigansl", "1 Suppenhenne"])
+    fun `Gefluegel ist`(text: String) {
+        assertTrue(Dislike.POULET in line(text).dislikes)
+        assertEquals(DietClass.FLEISCH, line(text).diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "1 Rollschinkli (ca. 1 kg)", "1 Schüfeli", "1 Schäufele", "2 Gnagi", "4 Cervelas", "1 kg Ripperl",
+            "1 kg Selchripperl", "100 g Grammeln", "100 g Grieben", "1 Schüblig", "200 g Schwartenmagen",
+            "1 kg Schopfbraten", "1 kg Surbraten", "4 Wiener", "2 Paar Frankfurter", "4 Knacker",
+        ],
+    )
+    fun `Schwein ist`(text: String) {
+        assertTrue(Dislike.SCHWEIN in line(text).dislikes)
+        assertEquals(DietClass.FLEISCH, line(text).diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["1 T-Bone-Steak", "1 Flank Steak", "1 Rib-Eye"])
+    fun `Rind ist`(text: String) {
+        assertTrue(Dislike.RIND in line(text).dislikes)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "500 g Ghackets", "500 g Ghackts", "500 g Gehacktes halb und halb", "500 g Gehacktes, halb und halb",
+        ],
+    )
+    fun `Hackfleisch ist`(text: String) {
+        assertEquals(setOf(Dislike.RIND, Dislike.SCHWEIN), line(text).dislikes)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "600 g Voressen", "600 g Ragout", "4 Plätzli", "4 Hamburger", "4 Hamburger-Patties", "4 Burger-Patties",
+            "500 g Meatballs", "500 g Köttbullar", "1 kg Rollbraten", "1 kg Schmorbraten", "1 kg Krustenbraten",
+            "800 g Nierstück", "2 Markknochen", "2 Markbeine", "500 g Suppenknochen", "1 l Knochenbrühe",
+            "2 dl Wildfond", "500 g Wildragout", "500 g Wildpfeffer", "1 Rehschlegel", "800 g Rehschulter",
+            "800 g Gämspfeffer", "500 g Straussenfilet", "1 Päckchen Aspikpulver", "1 Päckchen Sulz",
+            "100 g Marshmallows", "100 g Gummibärchen",
+        ],
+    )
+    fun `vom Tier ist`(text: String) {
+        assertEquals(DietClass.FLEISCH, line(text).diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "4 Hamburger-Brötchen", "4 Hamburgerbrötli", "4 Hamburger Buns", "1 Wiener Boden", "200 g Wiener Griessler",
+            "100 g Marshmallow Fluff", "4 vegane Burger-Patties", "4 vegetarische Wiener", "1 EL Öl zum Braten",
+            "1 EL Bratbutter zum Braten und Bestreichen",
+        ],
+    )
+    fun `kein Fleisch ist`(text: String) {
+        assertFalse(line(text).diet == DietClass.FLEISCH)
+    }
+
+    // ------------------------------------------------------------------ Regeln
+
+    @Test
+    fun `der Titel nennt ein Gericht, die Zutatenliste eine Ware`() {
+        // Selber gemacht, ohne Nuesse und Kaese: Der Name allein darf das Rezept niemandem verstecken.
+        val homemade = recipe("Bärlauchpesto", "100 g Bärlauch", "1 dl Olivenöl", "1 TL Salz")
+        val bought = recipe("Schneller Znacht", "400 g Reisnudeln", "4 EL Pesto")
+
+        assertEquals(DietClass.VEGAN, homemade.diet)
+        assertTrue(homemade.allergens.isEmpty(), "erkannt wurde ${homemade.allergens}")
+        assertEquals(setOf(Intolerance.LAKTOSE, Intolerance.NUESSE), bought.allergens)
+        assertEquals(DietClass.FLEISCH, recipe("Sonntagsessen", "600 g Ragout", "1 Zwiebel").diet)
+        assertEquals(DietClass.VEGAN, recipe("Pilz-Ragout", "600 g Champignons", "1 Zwiebel").diet)
+    }
+
+    @Test
+    fun `auch die Notiz zu einer Zutat zaehlt`() {
+        val noted = Recipe(
+            title = "Gericht",
+            ingredients = listOf(
+                parser.parseLine("200 g Sauce")!!.toIngredient().copy(note = "z. B. Pesto oder Aioli"),
+            ),
+        )
+
+        assertEquals(
+            setOf(Intolerance.LAKTOSE, Intolerance.NUESSE, Intolerance.EIER),
+            classifier.classify(noted).allergens,
+        )
+    }
+
+    @Test
+    fun `in Sojasauce mariniert bleibt Poulet Poulet`() {
+        val spiesse = line("500 g Pouletbrust, in Sojasauce mariniert")
+
+        assertEquals(DietClass.FLEISCH, spiesse.diet)
+        assertEquals(setOf(Dislike.POULET), spiesse.dislikes)
+        // Ersatz aus Soja ist weiterhin keiner vom Tier.
+        assertEquals(DietClass.VEGAN, line("250 g Soja-Geschnetzeltes").diet)
+        assertEquals(DietClass.VEGAN, line("250 g Sojahack").diet)
+    }
+
+    @Test
+    fun `Pizza Frutti di Mare steht schon im Titel`() {
+        assertTrue(Intolerance.MEERESFRUECHTE in classifier.classifyTitle("Pizza Frutti di Mare").allergens)
+        assertTrue(classifier.classifyTitle("Tutti Frutti").allergens.isEmpty())
+    }
+}
