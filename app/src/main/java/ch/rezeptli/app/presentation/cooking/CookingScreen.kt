@@ -618,8 +618,7 @@ private fun RingingIcon() {
     val winkel = if (motion.reduced) {
         null
     } else {
-        val transition = rememberInfiniteTransition(label = "klingeln")
-        val wert by transition.animateFloat(
+        rememberInfiniteTransition(label = "klingeln").animateFloat(
             initialValue = 0f,
             targetValue = 0f,
             animationSpec = infiniteRepeatable(
@@ -635,13 +634,12 @@ private fun RingingIcon() {
             ),
             label = "winkel",
         )
-        wert
     }
     Icon(
         imageVector = Icons.Filled.Alarm,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.tertiary,
-        modifier = Modifier.graphicsLayer { rotationZ = winkel },
+        modifier = Modifier.graphicsLayer { rotationZ = winkel?.value ?: 0f },
     )
 }
 

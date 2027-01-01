@@ -32,8 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +69,7 @@ import ch.rezeptli.app.presentation.common.theme.highlightRing
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * Erlaubt es, die oberste Karte auch ohne Wischgeste wegzuschicken - etwa ueber die
@@ -157,7 +160,7 @@ private fun TopSwipeCard(
     val fade = remember(card.id) { Animatable(1f) }
     // Die Karte kommt aus der zweiten Reihe nach vorne - sie startet so klein, wie sie dort war.
     val lift = remember(card.id) { Animatable(if (motion.reduced) 1f else 1f - BACKGROUND_SCALE_STEP) }
-    var cardWidth by remember { mutableStateOf(1f) }
+    var cardWidth by remember { mutableFloatStateOf(1f) }
 
     LaunchedEffect(card.id) { lift.animateTo(1f, motion.bouncy()) }
 
@@ -204,7 +207,11 @@ private fun TopSwipeCard(
             }
     }
 
-    val progress = (offsetX.value / (cardWidth * SWIPE_THRESHOLD_FACTOR)).coerceIn(-1f, 1f)
+    // Wie weit die Geste ist, von -1 (Nein) bis 1 (Ja). Eine Funktion, keine Zahl: Gelesen wird sie
+    // erst beim Zeichnen. Als Zahl setzte jedes Bild einer Wischbewegung die ganze Karte neu zusammen.
+    val progress: () -> Float = remember(card.id) {
+        { (offsetX.value / (cardWidth * SWIPE_THRESHOLD_FACTOR)).coerceIn(-1f, 1f) }
+    }
 
     SwipeCardContent(
         card = card,
@@ -307,7 +314,7 @@ private fun BackgroundCard(
                 scaleY = scale
                 translationY = -lift * density
             },
-        decisionProgress = 0f,
+        decisionProgress = OHNE_GESTE,
         isInteractive = false,
     )
 }
@@ -316,18 +323,15 @@ private fun BackgroundCard(
 @Composable
 private fun SwipeCardContent(
     card: RecipeSummary,
-    decisionProgress: Float,
+    decisionProgress: () -> Float,
     modifier: Modifier = Modifier,
     badge: String? = null,
     isInteractive: Boolean = true,
     showsInfo: Boolean = false,
 ) {
     val accents = RezeptliTheme.accents
-    val ringColor = when {
-        decisionProgress > 0f -> accents.swipeYes
-        decisionProgress < 0f -> accents.swipeNo
-        else -> accents.hairline
-    }
+    // -1, 0 oder 1. Nur wenn die Richtung wechselt, wechseln Stempel und Info-Zeichen.
+    val richtung by remember(decisionProgress) { derivedStateOf { sign(decisionProgress()) } }
 
     // Das Foto traegt die Karte; Titel und Angaben stehen direkt darauf, ueber einem
     // weichen Schatten von unten. Der Rand folgt der Geste und faerbt sich gruen oder rot.
@@ -336,8 +340,15 @@ private fun SwipeCardContent(
             .cardSurface(Tokens.Radius.XxlShape, elevation = if (isInteractive) 8.dp else 2.dp)
             .highlightRing(
                 shape = Tokens.Radius.XxlShape,
-                intensity = if (isInteractive) abs(decisionProgress) else 0f,
-                color = ringColor,
+                intensity = { abs(decisionProgress()) },
+                color = {
+                    val stand = decisionProgress()
+                    when {
+                        stand > 0f -> accents.swipeYes
+                        stand < 0f -> accents.swipeNo
+                        else -> accents.hairline
+                    }
+                },
             ),
     ) {
         RecipeImage(
@@ -393,7 +404,7 @@ private fun SwipeCardContent(
         }
 
         // Das Info-Zeichen sagt nur: Hier gibt es mehr. Antippen laesst sich die ganze Karte.
-        if (showsInfo && decisionProgress == 0f) {
+        if (showsInfo && richtung == 0f) {
             Icon(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = null,
@@ -408,11 +419,12 @@ private fun SwipeCardContent(
             )
         }
 
-        if (isInteractive && decisionProgress != 0f) {
+        if (isInteractive && richtung != 0f) {
             DecisionStamp(
+                liked = richtung > 0f,
                 progress = decisionProgress,
                 modifier = Modifier
-                    .align(if (decisionProgress > 0f) Alignment.TopStart else Alignment.TopEnd)
+                    .align(if (richtung > 0f) Alignment.TopStart else Alignment.TopEnd)
                     .padding(24.dp),
             )
         }
@@ -449,17 +461,17 @@ private fun PhotoTag(text: String, withClock: Boolean = false) {
  */
 @Composable
 private fun DecisionStamp(
-    progress: Float,
+    liked: Boolean,
+    progress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val accents = RezeptliTheme.accents
-    val liked = progress > 0f
     val farbe = if (liked) accents.swipeYes else accents.swipeNo
-    val staerke = abs(progress)
 
     Row(
         modifier = modifier
             .graphicsLayer {
+                val staerke = abs(progress())
                 alpha = staerke
                 val scale = STAMP_MIN_SCALE + (1f - STAMP_MIN_SCALE) * staerke
                 scaleX = scale
@@ -484,6 +496,9 @@ private fun DecisionStamp(
         )
     }
 }
+
+/** Fuer die Karten dahinter: Sie bewegt niemand. */
+private val OHNE_GESTE = { 0f }
 
 private const val SWIPE_THRESHOLD_FACTOR = 0.3f
 private const val DISMISS_FACTOR = 1.6f

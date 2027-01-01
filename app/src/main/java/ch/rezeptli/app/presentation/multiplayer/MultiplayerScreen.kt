@@ -874,18 +874,17 @@ private fun CodeCard(code: String) {
     val shareMessage = stringResource(R.string.mehrspieler_teilen_text, code)
     val motion = RezeptliTheme.motion
 
-    // Der Code atmet sanft - es wird gewartet, aber nichts ist kaputt.
+    // Der Code atmet sanft - es wird gewartet, aber nichts ist kaputt. Gelesen wird der Wert erst
+    // beim Zeichnen: Sonst setzte das Atmen die Karte mit jedem Bild neu zusammen.
     val atmen = if (motion.reduced) {
-        1f
+        null
     } else {
-        val transition = rememberInfiniteTransition(label = "code")
-        val wert by transition.animateFloat(
+        rememberInfiniteTransition(label = "code").animateFloat(
             initialValue = 1f,
             targetValue = BREATH_SCALE,
             animationSpec = infiniteRepeatable(tween(BREATH_MS, easing = Tokens.Ease.Standard), RepeatMode.Reverse),
             label = "atmen",
         )
-        wert
     }
 
     Column(
@@ -913,8 +912,9 @@ private fun CodeCard(code: String) {
             modifier = Modifier
                 .entrance(1)
                 .graphicsLayer {
-                    scaleX = atmen
-                    scaleY = atmen
+                    val mass = atmen?.value ?: 1f
+                    scaleX = mass
+                    scaleY = mass
                 }.fillMaxWidth()
                 .highlightRing(Tokens.Radius.XlShape, intensity = 0.4f)
                 .clip(Tokens.Radius.XlShape)

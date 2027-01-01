@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -233,11 +233,10 @@ private fun SearchProgress(finished: Int, total: Int) {
 @Composable
 private fun SkeletonCard() {
     // Bei reduzierter Bewegung pulsiert nichts - der Platzhalter steht dann einfach da.
-    val alpha = if (RezeptliTheme.motion.reduced) {
-        SKELETON_ALPHA
+    val puls = if (RezeptliTheme.motion.reduced) {
+        null
     } else {
-        val transition = rememberInfiniteTransition(label = "Platzhalter")
-        val puls by transition.animateFloat(
+        rememberInfiniteTransition(label = "Platzhalter").animateFloat(
             initialValue = 0.35f,
             targetValue = 0.7f,
             animationSpec = infiniteRepeatable(
@@ -246,8 +245,8 @@ private fun SkeletonCard() {
             ),
             label = "Puls",
         )
-        puls
     }
+    val farbe = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier
@@ -261,14 +260,14 @@ private fun SkeletonCard() {
                 .fillMaxWidth(0.7f)
                 .height(18.dp)
                 .clip(Tokens.Radius.SmShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
+                .drawBehind { drawRect(farbe, alpha = puls?.value ?: SKELETON_ALPHA) },
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.35f)
                 .height(12.dp)
                 .clip(Tokens.Radius.SmShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha * 0.6f)),
+                .drawBehind { drawRect(farbe, alpha = (puls?.value ?: SKELETON_ALPHA) * 0.6f) },
         )
     }
 }

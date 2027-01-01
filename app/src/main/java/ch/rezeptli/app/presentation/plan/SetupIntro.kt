@@ -120,10 +120,9 @@ internal fun WelcomePage(modifier: Modifier = Modifier) {
 private fun WavingHand(modifier: Modifier = Modifier) {
     val motion = RezeptliTheme.motion
     val winkel = if (motion.reduced) {
-        0f
+        null
     } else {
-        val transition = rememberInfiniteTransition(label = "winken")
-        val wert by transition.animateFloat(
+        rememberInfiniteTransition(label = "winken").animateFloat(
             initialValue = 0f,
             targetValue = 0f,
             animationSpec = infiniteRepeatable(
@@ -140,7 +139,6 @@ private fun WavingHand(modifier: Modifier = Modifier) {
             ),
             label = "winkel",
         )
-        wert
     }
     Icon(
         imageVector = Icons.Filled.WavingHand,
@@ -150,7 +148,7 @@ private fun WavingHand(modifier: Modifier = Modifier) {
             .size(30.dp)
             // Gedreht wird ums Handgelenk, nicht um die Mitte - sonst wackelt die Hand, statt zu winken.
             .graphicsLayer {
-                rotationZ = winkel
+                rotationZ = winkel?.value ?: 0f
                 transformOrigin = TransformOrigin(pivotFractionX = 0.7f, pivotFractionY = 0.9f)
             },
     )
