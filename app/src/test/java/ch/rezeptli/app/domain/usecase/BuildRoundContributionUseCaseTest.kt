@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.multiplayer.RoundSource
 import ch.rezeptli.app.domain.multiplayer.RoundState
+import ch.rezeptli.app.domain.multiplayer.SharedRecipe
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.plan.CheckRecipeCardUseCase
 import ch.rezeptli.app.domain.plan.DietaryFilter
@@ -200,6 +201,23 @@ class BuildRoundContributionUseCaseTest {
 
         assertTrue(karten.isEmpty())
         assertTrue(dauer in 30_000L..31_000L, "Das Warten dauerte $dauer ms")
+    }
+
+    @Test
+    fun `die Auswahl aus der eigenen Wischrunde wird nebeneinander geprueft, nicht Seite um Seite`() = runTest {
+        // Zehn Karten bringt jemand mit, und die andere Person isst keinen Fisch: Jede Seite muss
+        // gelesen werden. Eine nach der anderen waeren das vierzig Sekunden - der Dienst wartet
+        // sechzig, und danach fehlte auch die ganze eigene Sammlung.
+        web.latencyMs = { 4_000L }
+        val auswahl = anbieter.flatMap { quelle -> listOf(1, 2, 4).map { eintrag(quelle, it) } }.take(10).map {
+            SharedRecipe(recipeId = 0L, title = it.title, sourceUrl = it.url)
+        }
+        val gespeichert = runde(ziel = 3).copy(source = RoundSource.GESPEICHERT)
+
+        val karten = useCase()(gespeichert, auswahl)
+
+        assertEquals(auswahl.map { it.title }, karten.map { it.title }, "in der Reihenfolge, in der sie gefielen")
+        assertTrue(testScheduler.currentTime <= 10_000L, "dauerte ${testScheduler.currentTime} ms")
     }
 
     @Test

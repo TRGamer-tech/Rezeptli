@@ -2,7 +2,7 @@ package ch.rezeptli.app.domain.usecase
 
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
-import ch.rezeptli.app.domain.deck.DeckEntry
+import ch.rezeptli.app.domain.deck.UrlKey
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.RecipeFilter
 import ch.rezeptli.app.domain.multiplayer.PairingError
@@ -21,10 +21,14 @@ import ch.rezeptli.app.domain.profile.LanguageRegion
 import ch.rezeptli.app.domain.repository.PairingRepository
 import ch.rezeptli.app.domain.repository.RecipeRepository
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -33,15 +37,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /**
  * Fragt den Stand der Runde regelmaessig ab.
  *
- * Abgefragt wird nur, solange jemand hinschaut - der Flow endet, sobald niemand mehr
- * sammelt. Das Intervall ist bewusst gemuetlich: Es geht darum zu merken, dass jemand
- * beigetreten ist oder das Ziel erreicht wurde, nicht um Millisekunden. Kennt das Geraet
- * den Stand schon, antwortet der Dienst nur mit "unveraendert".
+ * Zuegig nur, solange jemand hinschaut ([watched]). Liegt die App im Hintergrund oder ist ein
+ * anderer Tab offen, geht es gemaechlicher weiter - so kommen die eigenen Karten auch dann in den
+ * Stapel, wenn die andere Person startet, waehrend man ihr gerade den Code schickt. Nach zehn
+ * Minuten ruht es ganz, bis wieder jemand hinschaut: Eine vergessene Runde soll nicht die halbe
+ * Nacht lang Akku und Dienst beschaeftigen.
+ *
+ * Kennt das Geraet den Stand schon, antwortet der Dienst nur mit "unveraendert". Antwortet er gar
+ * nicht, wird der Abstand groesser.
  *
  * Anders als frueher wird ein Fehler nicht verschluckt: Wer wartet, soll erfahren, dass
  * die Verbindung weg ist - und dass die Runde nicht mehr existiert, statt ewig zu warten.
@@ -55,11 +64,18 @@ class ObserveRoundUseCase @Inject constructor(
 ) {
     data class Known(val revision: Int?, val round: Int)
 
-    operator fun invoke(code: String, known: () -> Known): Flow<RoundPoll> = flow {
+    operator fun invoke(
+        code: String,
+        watched: StateFlow<Boolean> = MutableStateFlow(true),
+        known: () -> Known,
+    ): Flow<RoundPoll> = flow {
+        var failures = 0
+        var unwatchedPolls = 0
         while (true) {
             val bekannt = known()
             when (val result = pairingRepository.roundState(code, bekannt.revision, bekannt.round)) {
                 is PairingResult.Success -> {
+                    failures = 0
                     val state = result.value
                     emit(if (state == null) RoundPoll.Quiet else RoundPoll.Changed(state))
                     // Ist die Runde zu Ende, aendert sich nichts mehr - dann hoert das
@@ -68,17 +84,40 @@ class ObserveRoundUseCase @Inject constructor(
                 }
 
                 is PairingResult.Failure -> {
+                    failures += 1
                     emit(RoundPoll.Problem(result.error))
                     // Die Runde gibt es nicht mehr, oder die App ist zu alt: Weiterfragen aendert daran nichts.
                     if (result.error in FATAL) return@flow
                 }
             }
-            delay(POLL_INTERVAL_MS)
+
+            if (watched.value) {
+                unwatchedPolls = 0
+                delay(pauseAfter(failures))
+            } else {
+                unwatchedPolls += 1
+                // Wer zurueckkommt, wartet nicht auf den naechsten langsamen Takt.
+                if (unwatchedPolls < UNWATCHED_POLLS) {
+                    withTimeoutOrNull(UNWATCHED_INTERVAL_MS) { watched.first { it } }
+                } else {
+                    watched.first { it }
+                }
+            }
         }
     }
 
+    /** Ein einzelner Aussetzer aendert nichts; danach verdoppelt sich die Pause bis auf zehn Sekunden. */
+    private fun pauseAfter(failures: Int): Long = POLL_INTERVAL_MS shl (failures - 1).coerceIn(0, MAX_DOUBLINGS)
+
     private companion object {
         const val POLL_INTERVAL_MS = 2_500L
+        const val MAX_DOUBLINGS = 2
+
+        /** Langsam genug fuer den Akku, schnell genug fuer die Minute, die der Dienst auf Karten wartet. */
+        const val UNWATCHED_INTERVAL_MS = 15_000L
+
+        /** Zehn Minuten. */
+        const val UNWATCHED_POLLS = 40
         val FATAL = setOf(PairingError.UNKNOWN_CODE, PairingError.EXPIRED, PairingError.OUTDATED)
     }
 }
@@ -110,14 +149,20 @@ class BuildRoundContributionUseCase @Inject constructor(
      * [selection] sind Karten, die gerade in einer eigenen Wischrunde gefallen haben - sie
      * kommen mit in den Stapel, auch wenn sie noch nicht gespeichert sind.
      */
-    suspend operator fun invoke(round: RoundState, selection: List<SharedRecipe> = emptyList()): List<RoundOffer> {
+    suspend operator fun invoke(
+        round: RoundState,
+        selection: List<SharedRecipe> = emptyList(),
+    ): List<RoundOffer> = coroutineScope {
         val rules = CardRules(course = round.course, filter = round.restrictions)
-        val chosen = fromSelection(selection, rules)
+        val slots = PageSlots()
+        // Zugleich, nicht nacheinander: Der Dienst wartet eine Minute auf diesen Beitrag, und
+        // jede der beiden Pruefungen darf davon die Haelfte brauchen.
+        val chosen = async { fromSelection(selection, rules, slots) }
         val rest = when (round.source) {
             RoundSource.GESPEICHERT -> saved(rules)
-            RoundSource.NEU -> fresh(rules, missing = round.target - round.matchCount)
+            RoundSource.NEU -> fresh(rules, missing = round.target - round.matchCount, slots)
         }
-        return (chosen + rest).distinctBy { it.key }.take(MAX_OFFERS)
+        (chosen.await() + rest).distinctBy { it.key }.take(MAX_OFFERS)
     }
 
     /**
@@ -147,7 +192,7 @@ class BuildRoundContributionUseCase @Inject constructor(
      * soll Auswahl haben. Schneller wird das Laden deshalb nicht ueber weniger Karten,
      * sondern ueber die Art, wie geprueft wird.
      */
-    private suspend fun fresh(rules: CardRules, missing: Int): List<RoundOffer> {
+    private suspend fun fresh(rules: CardRules, missing: Int, slots: PageSlots): List<RoundOffer> {
         val wanted = CuratedDeckBuilder.deckSizeFor(missing.coerceAtLeast(1))
         val drawn = buildDeck(
             size = wanted * if (rules.needsPage) DRAW_FACTOR_CHECKED else DRAW_FACTOR,
@@ -157,19 +202,19 @@ class BuildRoundContributionUseCase @Inject constructor(
             rules = rules,
         )
 
-        val passing = if (rules.needsPage) {
-            checked(drawn, rules, wanted)
-        } else {
-            // Ohne Bild keine Karte - anders als allein gibt es hier kein Nachladen im Hintergrund.
-            drawn.filter { it.imageUrl != null }.take(wanted)
-        }
-        return passing.map { entry ->
+        val offers = drawn.map { entry ->
             RoundOffer(
                 key = RoundKeys.forUrl(entry.url),
                 title = entry.title,
                 sourceUrl = entry.url,
                 imageUrl = entry.imageUrl,
             )
+        }
+        return if (rules.needsPage) {
+            checked(offers, rules, wanted, slots, needsImage = true)
+        } else {
+            // Ohne Bild keine Karte - anders als allein gibt es hier kein Nachladen im Hintergrund.
+            offers.filter { it.imageUrl != null }.take(wanted)
         }
     }
 
@@ -189,31 +234,32 @@ class BuildRoundContributionUseCase @Inject constructor(
      * Die Zeitgrenze bleibt als Notbremse: Lieber ein kleinerer Stapel als zwei Leute, die
      * auf einen Ladebalken schauen.
      */
-    private suspend fun checked(entries: List<DeckEntry>, rules: CardRules, wanted: Int): List<DeckEntry> {
-        val passing = mutableMapOf<Int, DeckEntry>()
+    private suspend fun checked(
+        offers: List<RoundOffer>,
+        rules: CardRules,
+        wanted: Int,
+        slots: PageSlots,
+        needsImage: Boolean,
+    ): List<RoundOffer> {
+        val passing = mutableMapOf<Int, RoundOffer>()
         val lock = Mutex()
-        val overall = Semaphore(CHECK_PARALLEL)
-        val perSource = entries.map { it.sourceId }.distinct().associateWith { Semaphore(CHECK_PER_SOURCE) }
 
         withTimeoutOrNull(CHECK_BUDGET_MS) {
             coroutineScope {
                 val checks = this
-                entries.forEachIndexed { index, entry ->
+                offers.forEachIndexed { index, offer ->
+                    val url = offer.sourceUrl ?: return@forEachIndexed
                     launch {
-                        // Erst der Platz beim Anbieter, dann der allgemeine: Sonst wuerden Karten
-                        // eines traegen Anbieters die allgemeinen Plaetze belegen, waehrend sie warten.
-                        perSource.getValue(entry.sourceId).withPermit {
-                            overall.withPermit {
-                                val check = withTimeoutOrNull(PAGE_TIMEOUT_MS) { checkCard(entry.url, rules) }
-                                val image = entry.imageUrl ?: check?.imageUrl
-                                if (check?.allowed == true && image != null) {
-                                    val enough = lock.withLock {
-                                        passing[index] = entry.copy(imageUrl = image)
-                                        passing.size >= wanted
-                                    }
-                                    // Genug beisammen: Was noch unterwegs ist, braucht niemand mehr.
-                                    if (enough) checks.coroutineContext.cancelChildren()
+                        slots.use(url) {
+                            val check = withTimeoutOrNull(PAGE_TIMEOUT_MS) { checkCard(url, rules) }
+                            val image = offer.imageUrl ?: check?.imageUrl
+                            if (check?.allowed == true && (image != null || !needsImage)) {
+                                val enough = lock.withLock {
+                                    passing[index] = offer.copy(imageUrl = image)
+                                    passing.size >= wanted
                                 }
+                                // Genug beisammen: Was noch unterwegs ist, braucht niemand mehr.
+                                if (enough) checks.coroutineContext.cancelChildren()
                             }
                         }
                     }
@@ -229,23 +275,45 @@ class BuildRoundContributionUseCase @Inject constructor(
      * Karten aus der eigenen Wischrunde. Sie haben dort nur die eigenen Vorlieben bestanden -
      * hier muessen sie auch zu denen der anderen Person passen.
      */
-    private suspend fun fromSelection(selection: List<SharedRecipe>, rules: CardRules): List<RoundOffer> =
-        selection.mapNotNull { card ->
-            val url = card.sourceUrl ?: return@mapNotNull null
-            val allowed = if (rules.needsPage) {
-                withTimeoutOrNull(PAGE_TIMEOUT_MS) { checkCard(url, rules) }?.allowed == true
-            } else {
-                rules.allows(classifier.classifyTitle(card.title))
+    private suspend fun fromSelection(
+        selection: List<SharedRecipe>,
+        rules: CardRules,
+        slots: PageSlots,
+    ): List<RoundOffer> {
+        val offers = selection.mapNotNull { card ->
+            card.sourceUrl?.let { url ->
+                RoundOffer(
+                    key = RoundKeys.forUrl(url),
+                    title = card.title,
+                    sourceUrl = url,
+                    imageUrl = card.imageUrl,
+                    prepTimeMinutes = card.prepTimeMinutes,
+                )
             }
-            if (!allowed) return@mapNotNull null
-            RoundOffer(
-                key = RoundKeys.forUrl(url),
-                title = card.title,
-                sourceUrl = url,
-                imageUrl = card.imageUrl,
-                prepTimeMinutes = card.prepTimeMinutes,
-            )
         }
+        return if (rules.needsPage) {
+            checked(offers, rules, wanted = offers.size, slots, needsImage = false)
+        } else {
+            offers.filter { rules.allows(classifier.classifyTitle(it.title)) }
+        }
+    }
+
+    /**
+     * Die Plaetze fuer gleichzeitige Seitenabrufe - EIN Vorrat fuer den ganzen Beitrag, damit je
+     * Anbieter auch dann hoechstens [CHECK_PER_SOURCE] laufen, wenn die eigene Auswahl und neue
+     * Karten zugleich geprueft werden.
+     */
+    private class PageSlots {
+        private val overall = Semaphore(CHECK_PARALLEL)
+        private val perSource = ConcurrentHashMap<String, Semaphore>()
+
+        suspend fun use(url: String, block: suspend () -> Unit) {
+            val source = perSource.getOrPut(UrlKey.of(url).substringBefore('/')) { Semaphore(CHECK_PER_SOURCE) }
+            // Erst der Platz beim Anbieter, dann der allgemeine: Sonst wuerden Karten eines
+            // traegen Anbieters die allgemeinen Plaetze belegen, waehrend sie warten.
+            source.withPermit { overall.withPermit { block() } }
+        }
+    }
 
     private fun Recipe.toOffer(): RoundOffer = RoundOffer(
         // Ein selbst erfasstes Rezept hat keine Adresse - es wird am Titel wiedererkannt. So
