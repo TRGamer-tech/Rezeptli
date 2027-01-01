@@ -15,7 +15,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -47,7 +47,7 @@ async function dienstStarten() {
         logLevel: "silent",
     });
 
-    const mf = new Miniflare({
+    const mf = new Miniflare(convertV4MiniflareOptions({
         modules: true,
         script: gebaut.outputFiles[0].text,
         compatibilityDate: "2025-01-01",
@@ -55,7 +55,7 @@ async function dienstStarten() {
         // Die Frist fuer fehlende Beitraege dauert im Betrieb eine Minute - so lange wartet
         // hier niemand. Alle anderen Ablaeufe sind in Millisekunden durch und merken nichts davon.
         bindings: { SAMMEL_FRIST_MS: String(FRIST_MS) },
-    });
+    }));
 
     // Die Migrationen in ihrer Reihenfolge - so, wie wrangler sie auch anwendet.
     const db = await mf.getD1Database("DB");
