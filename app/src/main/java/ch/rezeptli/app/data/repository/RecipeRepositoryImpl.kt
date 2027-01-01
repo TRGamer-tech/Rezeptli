@@ -102,6 +102,10 @@ class RecipeRepositoryImpl @Inject constructor(
         RecipeMatcher.byUrl(stored(), url)
     }
 
+    override suspend fun findIdsBySourceUrl(urls: Collection<String>): Map<String, Long> = withContext(ioDispatcher) {
+        if (urls.isEmpty()) emptyMap() else RecipeMatcher.byUrls(stored(), urls)
+    }
+
     override suspend fun findHandwrittenIdByTitle(title: String): Long? = withContext(ioDispatcher) {
         RecipeMatcher.byTitle(stored(), title)
     }

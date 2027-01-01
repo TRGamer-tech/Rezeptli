@@ -57,6 +57,14 @@ interface RecipeRepository {
     suspend fun findIdBySourceUrl(url: String): Long?
 
     /**
+     * Dasselbe fuer viele Adressen - die Sammlung wird dafuer nur einmal gelesen. Im Ergebnis
+     * stehen nur die Adressen, zu denen es schon ein Rezept gibt.
+     */
+    suspend fun findIdsBySourceUrl(urls: Collection<String>): Map<String, Long> = buildMap {
+        urls.forEach { url -> findIdBySourceUrl(url)?.let { put(url, it) } }
+    }
+
+    /**
      * Die ID eines selbst erfassten Rezepts (ohne Adresse) mit diesem Titel - ohne Ruecksicht
      * auf Gross- und Kleinschreibung. Ein Rezept ohne Adresse laesst sich an nichts anderem
      * wiedererkennen.

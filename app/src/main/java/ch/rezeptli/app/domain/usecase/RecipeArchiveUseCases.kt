@@ -158,6 +158,10 @@ class ImportRecipesUseCase @Inject constructor(
         val knownAddresses = own.mapNotNullTo(mutableSetOf()) { it.sourceUrl?.let(UrlKey::of) }
         val knownDishes = own.filter { it.sourceUrl == null }.mapTo(mutableSetOf(), ::fingerprint)
 
+        // Was nur im Wochenplan steht, erkennt man ebenfalls an der Adresse. Nachgesehen wird einmal
+        // fuer alle: Jedes Rezept einzeln nachzuschlagen hiess, die Sammlung jedes Mal neu zu lesen.
+        val stored = repository.findIdsBySourceUrl(recipes.mapNotNull { it.sourceUrl })
+
         var imported = 0
         var skipped = 0
         recipes.forEach { recipe ->
@@ -168,7 +172,7 @@ class ImportRecipesUseCase @Inject constructor(
                 fingerprint(recipe) in knownDishes
             }
             // Stand das Rezept bisher nur im Wochenplan, kommt es in die Sammlung, statt doppelt zu entstehen.
-            val planOnly = if (isKnown || address == null) null else repository.findIdBySourceUrl(address)
+            val planOnly = if (isKnown || address == null) null else stored[address]
 
             when {
                 isKnown -> skipped += 1

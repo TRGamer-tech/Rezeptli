@@ -3,6 +3,7 @@ package ch.rezeptli.app.domain.repository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import kotlin.random.Random
 
 /**
  * "Gibt es dieses Rezept schon?" - die eine Stelle, an der das entschieden wird.
@@ -71,5 +72,26 @@ class RecipeMatcherTest {
         val doppelt = listOf(gratin.copy(id = 8L), gratin.copy(id = 3L))
 
         assertEquals(3L, RecipeMatcher.byTitle(doppelt, "Omas Gratin"))
+    }
+
+    @Test
+    fun `viele Adressen auf einmal ergeben dasselbe wie einzeln gefragt`() {
+        val random = Random(20270101)
+
+        fun adresse(): String {
+            val vorn = listOf("https://", "http://", "https://www.", "HTTPS://WWW.", "").random(random)
+            return vorn + "seite${random.nextInt(4)}.ch/rezept-${random.nextInt(40)}" +
+                listOf("", "/", "?a=1", "#x").random(random)
+        }
+        repeat(300) {
+            val gespeichert = List(random.nextInt(0, 60)) { index ->
+                val url = if (random.nextInt(5) == 0) null else adresse()
+                StoredRecipe(index + 1L, "Titel", url, inCollection = random.nextBoolean())
+            }.shuffled(random)
+            val gesucht = List(40) { if (random.nextInt(12) == 0) " " else adresse() }
+
+            val einzeln = gesucht.mapNotNull { url -> RecipeMatcher.byUrl(gespeichert, url)?.let { url to it } }.toMap()
+            assertEquals(einzeln, RecipeMatcher.byUrls(gespeichert, gesucht))
+        }
     }
 }
