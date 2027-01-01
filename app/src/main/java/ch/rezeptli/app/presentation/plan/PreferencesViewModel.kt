@@ -126,12 +126,10 @@ class PreferencesViewModel @Inject constructor(
 
     fun onResetConfirm() {
         dialogVisible.value = false
-        change {
-            profileRepository.clear()
-            // Das Onboarding gilt weiterhin als gesehen - sonst startet es beim
-            // naechsten Start ungefragt neu, obwohl niemand danach gefragt hat.
-            profileRepository.update { it.copy(onboardingCompleted = true) }
-        }
+        // Das Onboarding gilt weiterhin als gesehen - sonst startet es beim naechsten Start
+        // ungefragt neu, obwohl niemand danach gefragt hat. Beides in einem Zug: Dazwischen
+        // gaelte es einen Moment lang als offen.
+        edit { UserProfile(onboardingCompleted = true) }
     }
 
     private fun edit(transform: (UserProfile) -> UserProfile) = change { profileRepository.update(transform) }

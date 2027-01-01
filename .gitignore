@@ -5,6 +5,7 @@
 .DS_Store
 /build
 /app/build
+/rauchtest/build
 /captures
 .externalNativeBuild
 .cxx

@@ -17,6 +17,7 @@ on:
           - fehler-pruefen
           - bilder-pruefen
           - quellen-nachpruefen
+          - start-messen
       marke:
         description: 'Marke der Vorabversion, z. B. v1.0.0-beta.1 (leer = aus Versionsnummer und Laufnummer)'
         type: string
@@ -263,12 +264,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  publish-apk:
-    name: Debug-APK veröffentlichen
+  rauchtest:
+    name: Rauchtest der verteilten APK (Android ${{ matrix.android }})
     runs-on: ubuntu-latest
-    # Laeuft bewusst nur auf Zuruf: bei jedem Push waere ein Release blosses Rauschen.
-    if: github.event_name == 'workflow_dispatch' && inputs.aufgabe == 'apk'
-    needs: build
+    timeout-minutes: 30
+    env:
+      # Auf Zuruf traegt die APK die Laufnummer, denn dann wird genau diese Datei
+      # veroeffentlicht. Sonst bleibt es bei 1 (Begruendung in app/build.gradle.kts).
+      REZEPTLI_BUILD_NUMBER: ${{ github.event_name == 'workflow_dispatch' && github.run_number || '' }}
+      # Die Pruefung mit Netz ruft echte Rezeptseiten ab. Das tut sie nur, bevor eine APK erscheint.
+      NETZ: ${{ (inputs.aufgabe == 'apk' || inputs.aufgabe == 'vorabversion') && 'ja' || 'nein' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Das aelteste Android, das die App unterstuetzt, und das, auf das sie zielt.
+          - api: 26
+            android: 8
+          - api: 35
+            android: 15
 
     steps:
       - name: Checkout
@@ -290,25 +304,138 @@ jobs:
       - name: Gradle einrichten
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Debug-APK bauen
-        env:
-          # Die Laufnummer steigt mit jedem Lauf - damit nimmt Android die neue APK als
-          # Update der installierten an, statt eine Neuinstallation zu verlangen.
-          REZEPTLI_BUILD_NUMBER: ${{ github.run_number }}
-        run: ./gradlew assembleDebug --console=plain
+      - name: Verteilte APK und Rauchtest bauen
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleVerteilung --console=plain 2>&1 | tee /tmp/rauch.log
+          cp app/build/outputs/apk/verteilung/app-verteilung.apk /tmp/rezeptli.apk
+          # Dieselbe APK fuer den Emulator, der einen anderen Prozessor hat als ein Telefon.
+          ./gradlew :app:assembleVerteilung :rauchtest:assembleVerteilung -Prezeptli.emulator --console=plain 2>&1 | tee -a /tmp/rauch.log
+
+      - name: Geprüft wird, was verteilt wird
+        run: |
+          tools/pruefe-unterschrift.sh /tmp/rezeptli.apk
+          tools/gleiche-apk.py /tmp/rezeptli.apk app/build/outputs/apk/verteilung/app-verteilung.apk
+
+      - name: KVM freigeben
+        run: |
+          # Ohne Hardware-Beschleunigung braucht der Emulator ein Vielfaches der Zeit.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Rauchtest
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Zur Zeile mit der Bash siehe den Job darueber.
+          script: bash -c 'set -o pipefail; ./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator -Pandroid.testInstrumentationRunnerArguments.netz=$NETZ --console=plain 2>&1 | tee -a /tmp/rauch.log'
+
+      - name: Fehler zusammenfassen
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for pfad in glob.glob("rauchtest/build/outputs/androidTest-results/**/*.xml", recursive=True):
+              for fall in ET.parse(pfad).getroot().iter("testcase"):
+                  for fehler in list(fall.iter("failure")) + list(fall.iter("error")):
+                      print(f"{fall.get('classname')}.{fall.get('name')}\n{(fehler.text or '')[:6000]}")
+          PY
+          grep -E "^e: |^ERROR|Missing class|FAILED" /tmp/rauch.log | head -30 || true
+
+      - name: APK hochladen
+        # Nur einmal, und nur aus dem Lauf, der mit ihr bestanden hat.
+        if: matrix.api == 35
+        uses: actions/upload-artifact@v5
+        with:
+          name: rezeptli-apk
+          path: /tmp/rezeptli.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  start-messen:
+    name: Startzeit messen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Nur auf Zuruf: Zahlen von einem Emulator taugen zum Vergleich zweier Builds im selben
+    # Lauf, nicht als Grenzwert, an dem ein Push scheitern duerfte.
+    if: github.event_name == 'workflow_dispatch' && inputs.aufgabe == 'start-messen'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK einrichten
+        uses: android-actions/setup-android@v3
+        with:
+          # Das Paket "tools" gibt es in den neuen cmdline-tools nicht mehr; der Standard
+          # (tools + platform-tools) liess den Schritt abstuerzen. Gradle holt, was es braucht.
+          packages: ''
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Beide APKs bauen
+        run: ./gradlew :app:assembleDebug :app:assembleVerteilung -Prezeptli.emulator --console=plain
+
+      - name: KVM freigeben
+        run: |
+          # Ohne Hardware-Beschleunigung braucht der Emulator ein Vielfaches der Zeit.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Messen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash -c 'set -o pipefail; tools/start-messen.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/verteilung/app-verteilung.apk | tee -a "$GITHUB_STEP_SUMMARY"'
+
+  publish-apk:
+    name: APK veröffentlichen
+    runs-on: ubuntu-latest
+    # Laeuft bewusst nur auf Zuruf: bei jedem Push waere ein Release blosses Rauschen.
+    if: github.event_name == 'workflow_dispatch' && inputs.aufgabe == 'apk'
+    # Erst wenn alles gruen ist: Frueher genuegte der Build, und eine APK konnte erscheinen,
+    # waehrend die Geraetetests noch liefen oder schon gescheitert waren.
+    needs: [build, instrumented, rauchtest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # Nicht neu bauen: Veroeffentlicht wird die Datei, mit der der Rauchtest bestanden hat.
+      - name: Geprüfte APK holen
+        uses: actions/download-artifact@v5
+        with:
+          name: rezeptli-apk
+          path: geprueft
 
       - name: APK benennen
         id: apk
         run: |
           version="$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)"
           target="rezeptli-${version}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$target"
+          cp geprueft/rezeptli.apk "$target"
           echo "name=$target" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           sha256sum "$target"
-
-      - name: Unterschrift prüfen
-        run: tools/pruefe-unterschrift.sh "${{ steps.apk.outputs.name }}"
 
       - name: Release veröffentlichen
         env:
@@ -321,10 +448,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           notes=$(cat <<NOTES
-          **Debug-Build zum Ausprobieren - kein fertiges Release.**
+          **Testbuild zum Ausprobieren - kein fertiges Release.**
 
-          Diese APK ist mit dem Test-Schlüssel des Projekts signiert und nicht optimiert.
-          Sie ist zum Testen gedacht, nicht zur Weitergabe.
+          Diese APK ist gebaut wie ein Release, also gekürzt und optimiert, aber mit dem
+          Test-Schlüssel des Projekts signiert. Sie ist zum Testen gedacht, nicht zur Weitergabe.
 
           - Version: \`$VERSION\`, Build \`$BUILD\`
           - Paketname: \`ch.rezeptli.app.debug\` (läuft parallel zu einem späteren Release-Build)
@@ -396,32 +523,18 @@ jobs:
     # Anders als der rollende Debug-Build bekommt eine Vorabversion eine eigene
     # Marke und bleibt stehen: Man kann spaeter sagen, was drin war.
     if: github.event_name == 'workflow_dispatch' && inputs.aufgabe == 'vorabversion'
-    needs: build
+    needs: [build, instrumented, rauchtest]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: JDK 17 einrichten
-        uses: actions/setup-java@v5
+      # Nicht neu bauen: Veroeffentlicht wird die Datei, mit der der Rauchtest bestanden hat.
+      - name: Geprüfte APK holen
+        uses: actions/download-artifact@v5
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Android SDK einrichten
-        uses: android-actions/setup-android@v3
-        with:
-          # Das Paket "tools" gibt es in den neuen cmdline-tools nicht mehr; der Standard
-          # (tools + platform-tools) liess den Schritt abstuerzen. Gradle holt, was es braucht.
-          packages: ''
-
-      - name: Gradle einrichten
-        uses: gradle/actions/setup-gradle@v5
-
-      - name: Debug-APK bauen
-        env:
-          REZEPTLI_BUILD_NUMBER: ${{ github.run_number }}
-        run: ./gradlew assembleDebug --console=plain
+          name: rezeptli-apk
+          path: geprueft
 
       - name: Marke und Datei bestimmen
         id: stand
@@ -431,7 +544,7 @@ jobs:
           version="$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)"
           marke="${GEWUENSCHT:-v${version}-beta.${GITHUB_RUN_NUMBER}}"
           datei="rezeptli-${marke}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$datei"
+          cp geprueft/rezeptli.apk "$datei"
 
           {
             echo "marke=$marke"
@@ -450,8 +563,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           notes=$(cat <<NOTES
-          **Vorabversion zum Ausprobieren.** Mit dem Test-Schlüssel des Projekts signiert und
-          nicht optimiert - zum Testen gedacht, nicht zur Weitergabe.
+          **Vorabversion zum Ausprobieren.** Gebaut wie ein Release, aber mit dem Test-Schlüssel
+          des Projekts signiert - zum Testen gedacht, nicht zur Weitergabe.
 
           - Version: \`$VERSION\`
           - Paketname: \`ch.rezeptli.app.debug\` (läuft parallel zu einem späteren Release-Build)

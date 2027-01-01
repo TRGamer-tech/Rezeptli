@@ -14,12 +14,12 @@ class FakeUserProfileRepository(
 
     override val profile: Flow<UserProfile> = state
 
+    /** Jeder Stand, der je gespeichert war - auch einer, der gleich wieder ueberholt wurde. */
+    val history: MutableList<UserProfile> = mutableListOf()
+
     override suspend fun update(transform: (UserProfile) -> UserProfile) {
         state.update(transform)
-    }
-
-    override suspend fun clear() {
-        state.value = UserProfile.EMPTY
+        history += state.value
     }
 
     /** Nur fuer Tests: der aktuelle Stand ohne Umweg ueber den Flow. */

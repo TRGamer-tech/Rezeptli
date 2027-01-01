@@ -13,6 +13,9 @@ plugins {
 // in den Pruef-Jobs bleibt es bei 1, damit der Build-Cache nicht bei jedem Lauf verfaellt.
 val buildNumber = System.getenv("REZEPTLI_BUILD_NUMBER")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
 
+// Nur fuer den Rauchtest: dieselbe APK, aber mit der Bibliothek fuer den Prozessor des Emulators.
+val forEmulator = providers.gradleProperty("rezeptli.emulator").isPresent
+
 android {
     namespace = "ch.rezeptli.app"
     compileSdk = 35
@@ -72,6 +75,20 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // Was auf die Telefone kommt. Bis Build 223 war das der Debug-Build, und den fuehrt
+        // Android absichtlich langsam aus: ohne vorab uebersetzten Code, mit allen Haken fuer
+        // den Debugger - und mit jedem ungenutzten Symbol aus den Bibliotheken im Gepaeck.
+        // Diese Variante ist gebaut wie ein Release, traegt aber Paketname, Versionszusatz und
+        // Unterschrift des Debug-Builds. Sie laesst sich deshalb einfach ueber die installierte
+        // App installieren (docs/adr/0017).
+        create("verteilung") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFile("proguard-verteilung.pro")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -112,6 +129,20 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+        }
+    }
+}
+
+// Neun Zehntel der APK waren die Uebersetzungsbibliothek von ML Kit: viermal dieselbe, fuer vier
+// Prozessoren, ungepackt. Zwei davon gibt es nur in Emulatoren auf dem PC. Auf ein Telefon
+// kommen die beiden ARM-Fassungen, und sie liegen gepackt in der Datei, die man herunterlaedt.
+androidComponents {
+    onVariants(selector().withBuildType("verteilung")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging
+            .set(true)
+        if (!forEmulator) {
+            variant.packaging.jniLibs.excludes
+                .addAll("lib/x86/**", "lib/x86_64/**")
         }
     }
 }

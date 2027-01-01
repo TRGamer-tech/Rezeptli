@@ -9,7 +9,4 @@ interface UserProfileRepository {
     val profile: Flow<UserProfile>
 
     suspend fun update(transform: (UserProfile) -> UserProfile)
-
-    /** Setzt alle Angaben zurueck - inklusive des Hinweises, dass das Onboarding lief. */
-    suspend fun clear()
 }
