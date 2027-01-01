@@ -22,7 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -92,18 +95,36 @@ fun zeigtLeiste(route: String?): Boolean = TabZiel.entries.any { it.route == rou
  *
  * Ein Tab-Wechsel soll keinen Stapel aufbauen: Zurueck fuehrt vom Tab immer auf den Start,
  * nicht durch die Wechselhistorie.
+ *
+ * Ein Tab bekommt zurueck, was in ihm offen war - nur der Plan nicht. Er liegt unter allen
+ * anderen, und was ueber ihm lag, legt die Navigation unter seinem Namen ab. Ihn
+ * "wiederherzustellen" holte genau den Bildschirm zurueck, den man gerade verlassen wollte: Nach
+ * einem geteilten Rezept oder einem gescheiterten Bau tat der Tab "Plan" darum gar nichts.
  */
 fun NavHostController.openTab(ziel: TabZiel) {
     navigate(ziel.route) {
         popUpTo(Destinations.PLAN) { saveState = true }
         launchSingleTop = true
-        restoreState = true
+        restoreState = ziel != TabZiel.PLAN
     }
 }
 
 /**
+ * Fuehrt nach dem Speichern eines Imports in die Sammlung.
+ *
+ * Der Import ist damit erledigt und faellt vom Stapel - auch wenn er ueber "Teilen" kam und unter
+ * ihm weder die Sammlung liegt noch, vor der Einrichtung, der Plan. Sonst laege er unter der Liste,
+ * und "Zurueck" boete das schon gespeicherte Rezept noch einmal zum Speichern an.
+ */
+fun NavHostController.openRecipesAfterImport() {
+    popBackStack(Destinations.RECIPE_IMPORT, inclusive = true)
+    navigate(Destinations.RECIPE_LIST) { popUpTo(Destinations.PLAN) }
+}
+
+/**
  * [openShoppingItems] steht als Zahl am Einkaufswagen - so sieht man von ueberall, ob noch
- * etwas zu besorgen ist.
+ * etwas zu besorgen ist. Vorgelesen wird sie als Zustand des Tabs: Was am Symbol haengt, laesst
+ * Material weg, sobald ein Tab beschriftet ist.
  */
 @Composable
 fun RezeptliBottomBar(
@@ -113,6 +134,7 @@ fun RezeptliBottomBar(
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val aktuell = backStackEntry?.destination?.route
+    val offenVorgelesen = pluralStringResource(R.plurals.shopping_open_badge, openShoppingItems, openShoppingItems)
 
     NavigationBar(
         modifier = modifier,
@@ -121,11 +143,12 @@ fun RezeptliBottomBar(
     ) {
         TabZiel.entries.forEach { ziel ->
             val ausgewaehlt = aktuell == ziel.route
+            val offen = if (ziel == TabZiel.EINKAUF) openShoppingItems else 0
             NavigationBarItem(
+                modifier = if (offen > 0) Modifier.semantics { stateDescription = offenVorgelesen } else Modifier,
                 selected = ausgewaehlt,
                 onClick = { if (aktuell != ziel.route) navController.openTab(ziel) },
                 icon = {
-                    val offen = if (ziel == TabZiel.EINKAUF) openShoppingItems else 0
                     BadgedBox(
                         badge = {
                             if (offen > 0) {

@@ -241,11 +241,7 @@ fun RezeptliNavHost(
             ) {
                 RecipeImportRoute(
                     onBack = { navController.popBackStack() },
-                    onSaved = {
-                        navController.navigate(Destinations.RECIPE_LIST) {
-                            popUpTo(Destinations.RECIPE_LIST) { inclusive = true }
-                        }
-                    },
+                    onSaved = { navController.openRecipesAfterImport() },
                 )
             }
 

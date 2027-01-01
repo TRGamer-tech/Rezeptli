@@ -146,7 +146,11 @@
     <string name="shopping_clear">Liste leeren</string>
     <string name="shopping_clear_title">Ganze Liste leeren?</string>
     <string name="shopping_clear_message">Alle Posten werden entfernt, auch die noch offenen.</string>
-    <string name="shopping_open_badge">%1$d offene Posten auf der Einkaufsliste</string>
+    <!-- Wird vorgelesen: Am Tab "Einkauf" steht nur die Zahl. -->
+    <plurals name="shopping_open_badge">
+        <item quantity="one">%1$d offener Posten auf der Einkaufsliste</item>
+        <item quantity="other">%1$d offene Posten auf der Einkaufsliste</item>
+    </plurals>
     <string name="results_add_to_shopping">Zutaten auf die Einkaufsliste</string>
     <string name="results_added_to_shopping">Zutaten übernommen – die Liste hat jetzt %1$d Posten</string>
 
