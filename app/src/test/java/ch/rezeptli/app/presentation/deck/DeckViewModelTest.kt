@@ -1032,14 +1032,14 @@ class DeckViewModelTest {
 
     @Test
     fun `was sich nicht speichern laesst, gilt nicht als behalten`() = runTest {
-        // Drei Tage in der Beize - laenger als einen Tag darf ein Rezept nicht dauern.
+        // Eine Seite, die ihr Rezept nicht benennt - ohne Titel laesst es sich nicht speichern.
         val lachs = karte("Gebeizter Lachs")
         val suppe = karte("Linsensuppe")
         val (adresse, beize) = seite(lachs, "800 g Lachsfilet")
         val rezepte = FakeRecipeRepository()
         val web = FakeWebRecipeRepository(
             pool = pool(lachs, suppe),
-            recipeByUrl = mapOf(adresse to beize.copy(totalMinutes = 3 * 24 * 60), seite(suppe, "300 g Linsen")),
+            recipeByUrl = mapOf(adresse to beize.copy(title = " "), seite(suppe, "300 g Linsen")),
         )
         val viewModel = createViewModel(webRepository = web, recipeRepository = rezepte)
         viewModel.mag(lachs, suppe)

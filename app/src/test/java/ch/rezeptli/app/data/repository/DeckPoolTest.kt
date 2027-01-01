@@ -1,12 +1,12 @@
 package ch.rezeptli.app.data.repository
 
-import ch.rezeptli.app.data.web.PageFetcher
-import ch.rezeptli.app.data.web.PrebuiltIndex
-import ch.rezeptli.app.data.web.RecipeSource
 import ch.rezeptli.app.data.web.SampleEntry
-import ch.rezeptli.app.data.web.SitemapEntry
 import ch.rezeptli.app.data.web.StructuredRecipeExtractor
+import ch.rezeptli.app.domain.timer.MonotonicClock
+import ch.rezeptli.app.fake.FakePageFetcher
+import ch.rezeptli.app.fake.FakePrebuiltIndex
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -15,29 +15,24 @@ import org.junit.jupiter.api.Test
 
 /** Der Vorrat des Wischstapels haengt an der Stapeldatei: dieselbe Datei, derselbe Vorrat. */
 class DeckPoolTest {
-    private var datei = listOf(karte("zuerst"))
+    private val index = FakePrebuiltIndex(sample = listOf(karte("zuerst")))
 
     private val repository = WebRecipeRepositoryImpl(
         searcher = mockk(),
-        prebuiltIndex = object : PrebuiltIndex {
-            override suspend fun deckSample(): List<SampleEntry> = datei
-
-            override suspend fun entriesFor(sourceId: String): List<SitemapEntry>? = null
-        },
-        fetcher = object : PageFetcher {
-            override suspend fun fetch(url: String, source: RecipeSource?): String = error("nicht gefragt")
-        },
+        prebuiltIndex = index,
+        fetcher = FakePageFetcher(),
         extractor = StructuredRecipeExtractor(),
         ioDispatcher = Dispatchers.Unconfined,
+        scope = CoroutineScope(Dispatchers.Unconfined),
+        clock = MonotonicClock { 0L },
     )
 
-    private fun karte(name: String) =
-        SampleEntry(
-            url = "https://www.gutekueche.ch/$name-rezept-1",
-            title = name,
-            imageUrl = null,
-            sourceId = "gutekueche",
-        )
+    private fun karte(name: String) = SampleEntry(
+        url = "https://www.gutekueche.ch/$name-rezept-1",
+        title = name,
+        imageUrl = null,
+        sourceId = "gutekueche",
+    )
 
     @Test
     fun `solange dieselbe Datei gilt, wird der Vorrat nicht neu gebaut`() = runTest {
@@ -47,15 +42,10 @@ class DeckPoolTest {
     @Test
     fun `eine neue Datei ergibt einen neuen Vorrat`() = runTest {
         repository.deckPool()
-        datei = listOf(karte("danach"))
+        index.sample = listOf(karte("danach"))
 
-        assertEquals(
-            listOf("danach"),
-            repository
-                .deckPool()
-                .entriesBySource
-                .getValue("gutekueche")
-                .map { it.title },
-        )
+        val karten = repository.deckPool().entriesBySource.getValue("gutekueche")
+
+        assertEquals(listOf("danach"), karten.map { it.title })
     }
 }
