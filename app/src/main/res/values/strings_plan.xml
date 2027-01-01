@@ -47,6 +47,7 @@
     <string name="bauen_fehler_keine_rezepte_text">Ohne Verbindung kann Rezeptli keinen Plan bauen. Prüfe dein Netz und versuch es noch einmal.</string>
     <string name="bauen_fehler_passt_nichts_titel">Nichts passt dazu</string>
     <string name="bauen_fehler_passt_nichts_text">Mit deiner Ernährung, deinen Abneigungen, Unverträglichkeiten und Geräten gab es keine passenden Rezepte. Lockere eine der Angaben in den Vorlieben.</string>
+    <string name="bauen_fehler_nicht_gespeichert_titel">Nicht gespeichert</string>
     <string name="bauen_nochmal">Nochmal versuchen</string>
     <string name="bauen_vorlieben">Vorlieben ändern</string>
     <string name="bauen_ohne_plan">Ohne Plan weiter</string>
@@ -416,4 +417,5 @@
     </plurals>
     <string name="herkunft_gespeichert">Gespeichert</string>
     <string name="herkunft_gekocht">%1$d-mal gekocht</string>
+    <string name="nicht_gespeichert">Dein Telefon konnte das nicht speichern. Vielleicht ist kein Platz mehr frei.</string>
 </resources>

@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.deck
 
+import android.database.sqlite.SQLiteFullException
 import ch.rezeptli.app.domain.deck.CuratedDeckBuilder
 import ch.rezeptli.app.domain.deck.DeckEntry
 import ch.rezeptli.app.domain.deck.DeckTitles
@@ -956,6 +957,123 @@ class DeckViewModelTest {
 
         viewModel.onPlanLiked()
         assertEquals(1, viewModel.uiState.value.outcome.askToReplace)
+    }
+
+    /** Eine Runde, in der genau [karten] gefallen haben, in dieser Reihenfolge. */
+    private fun DeckViewModel.mag(vararg karten: DeckEntry) {
+        onTargetChange(karten.size)
+        onStart()
+        karten.forEach { wischen(it.title, liked = true) }
+    }
+
+    @Test
+    fun `eine traege Seite haelt die anderen Rezepte nicht auf`() = runTest {
+        val suppe = karte("Linsensuppe")
+        val curry = karte("Gemüsecurry")
+        val rezepte = FakeRecipeRepository()
+        val web = FakeWebRecipeRepository(
+            pool = pool(suppe, curry),
+            recipeByUrl = mapOf(seite(suppe, "300 g Linsen"), seite(curry, "400 g Kichererbsen")),
+        ).apply { latencyMs = { url -> if (url == suppe.url) 60_000L else 0L } }
+        val viewModel = createViewModel(webRepository = web, recipeRepository = rezepte)
+        viewModel.mag(suppe, curry)
+
+        viewModel.onKeepLiked()
+
+        // Wer jetzt die App verlaesst, behaelt wenigstens das Curry.
+        assertEquals(listOf("Gemüsecurry"), rezepte.all().map { it.title })
+        assertEquals(1, viewModel.uiState.value.outcome.kept)
+        assertTrue(viewModel.uiState.value.isSaving)
+        assertTrue(viewModel.uiState.value.hasUnusedFinds, "Die Suppe ginge noch verloren")
+
+        mainDispatcher.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, rezepte.all().size)
+        assertEquals(2, viewModel.uiState.value.outcome.kept)
+        assertEquals(0, viewModel.uiState.value.outcome.notLoaded)
+        assertFalse(viewModel.uiState.value.isSaving)
+    }
+
+    @Test
+    fun `vier Seiten werden zugleich geholt - eingeplant wird in der Reihenfolge des Wischens`() = runTest {
+        val karten = (1..6).map { karte("Gericht $it") }
+        val rezepte = FakeRecipeRepository()
+        val plan = FakePlanRepository()
+        val web = FakeWebRecipeRepository(
+            pool = pool(*karten.toTypedArray()),
+            recipeByUrl = karten.associate { seite(it, "400 g Kartoffeln") },
+        ).apply {
+            // Was zuerst gefallen hat, antwortet zuletzt: nach sechs Sekunden, fuenf, vier ...
+            latencyMs = { url -> (karten.size - karten.indexOfFirst { it.url == url }) * 1_000L }
+        }
+        val viewModel = createViewModel(
+            webRepository = web,
+            recipeRepository = rezepte,
+            planRepository = plan,
+            profile = UserProfile(
+                country = Country.SCHWEIZ,
+                cookDays = Weekday.entries.toSet(),
+                mealSlots = setOf(MealSlot.ABEND),
+            ),
+        )
+        viewModel.mag(*karten.toTypedArray())
+        val uhr = mainDispatcher.testDispatcher.scheduler
+        val beginn = uhr.currentTime
+
+        viewModel.onPlanLiked()
+        uhr.advanceUntilIdle()
+
+        assertEquals(4, web.peakLoads)
+        assertEquals(6_000L, uhr.currentTime - beginn, "Nacheinander waeren es 21 Sekunden")
+        assertEquals(
+            karten.map { it.title },
+            plan.currentPlan().map { rezepte.getRecipe(it.recipeId)?.title },
+        )
+    }
+
+    @Test
+    fun `was sich nicht speichern laesst, gilt nicht als behalten`() = runTest {
+        // Drei Tage in der Beize - laenger als einen Tag darf ein Rezept nicht dauern.
+        val lachs = karte("Gebeizter Lachs")
+        val suppe = karte("Linsensuppe")
+        val (adresse, beize) = seite(lachs, "800 g Lachsfilet")
+        val rezepte = FakeRecipeRepository()
+        val web = FakeWebRecipeRepository(
+            pool = pool(lachs, suppe),
+            recipeByUrl = mapOf(adresse to beize.copy(totalMinutes = 3 * 24 * 60), seite(suppe, "300 g Linsen")),
+        )
+        val viewModel = createViewModel(webRepository = web, recipeRepository = rezepte)
+        viewModel.mag(lachs, suppe)
+
+        viewModel.onKeepLiked()
+
+        assertEquals(listOf("Linsensuppe"), rezepte.all().map { it.title })
+        assertEquals(1, viewModel.uiState.value.outcome.kept)
+        assertEquals(1, viewModel.uiState.value.outcome.notLoaded)
+    }
+
+    @Test
+    fun `ist das Telefon voll, stuerzt nichts ab, und ein zweiter Anlauf geht`() = runTest {
+        val suppe = karte("Linsensuppe")
+        val rezepte = FakeRecipeRepository().apply { saveError = SQLiteFullException("database or disk is full") }
+        val web = FakeWebRecipeRepository(
+            pool = pool(suppe),
+            recipeByUrl = mapOf(seite(suppe, "300 g Linsen")),
+        )
+        val viewModel = createViewModel(webRepository = web, recipeRepository = rezepte)
+        viewModel.mag(suppe)
+
+        viewModel.onKeepLiked()
+        assertTrue(viewModel.uiState.value.outcome.notSaved)
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertTrue(viewModel.uiState.value.hasUnusedFinds)
+        viewModel.onPlanLiked()
+        assertTrue(viewModel.uiState.value.outcome.notSaved)
+        assertFalse(viewModel.uiState.value.isSaving)
+
+        rezepte.saveError = null
+        viewModel.onKeepLiked()
+        assertEquals(1, viewModel.uiState.value.outcome.kept)
+        assertFalse(viewModel.uiState.value.outcome.notSaved, "Die Meldung gilt nur, bis es klappt")
     }
 
     @Test

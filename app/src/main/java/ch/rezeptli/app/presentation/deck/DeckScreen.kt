@@ -664,6 +664,14 @@ private fun ResultActions(uiState: DeckUiState, onKeep: () -> Unit, onPlan: () -
         )
     }
 
+    if (outcome.notSaved) {
+        Text(
+            text = stringResource(R.string.nicht_gespeichert),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+
     outcome.planned?.let { plan ->
         OutcomeNote(plan.added, R.plurals.zuzweit_plan_dazu)
         OutcomeNote(plan.replaced, R.plurals.zuzweit_plan_ersetzt)

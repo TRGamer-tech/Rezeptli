@@ -24,16 +24,21 @@ import ch.rezeptli.app.domain.repository.WebRecipeRepository
 import ch.rezeptli.app.domain.usecase.BuildOwnDeckUseCase
 import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
+import ch.rezeptli.app.domain.usecase.SaveRecipeResult
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
 import ch.rezeptli.app.domain.usecase.WebImportOutcome
+import ch.rezeptli.app.presentation.common.isDeviceFailure
 import ch.rezeptli.app.presentation.swipe.CardInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -120,8 +125,12 @@ data class DeckUiState(
     /** In den Wochenplan gehoeren Mahlzeiten - eine Runde nur mit Getraenken bietet das nicht an. */
     val canPlan: Boolean get() = liked.isNotEmpty() && course != CourseChoice.GETRAENKE
 
-    /** Geht beim Verlassen etwas verloren? Nicht mehr, sobald mit der Ausbeute etwas geschehen ist. */
-    val hasUnusedFinds: Boolean get() = step == DeckStep.FERTIG && liked.isNotEmpty() && !outcome.isUsed
+    /**
+     * Geht beim Verlassen etwas verloren? Nicht mehr, sobald mit der Ausbeute etwas geschehen ist -
+     * es sei denn, es wird noch geholt: Was noch unterwegs ist, kaeme dann nie an.
+     */
+    val hasUnusedFinds: Boolean
+        get() = step == DeckStep.FERTIG && liked.isNotEmpty() && (isSaving || !outcome.isUsed)
 
     /** Wie viel vom Ziel geschafft ist - fuer den Fortschrittsbalken. Ohne Ziel unbenutzt. */
     val progress: Float get() = when (val ziel = target) {
@@ -147,6 +156,8 @@ data class DeckOutcome(
     val notLoaded: Int = 0,
     /** So viele Gerichte fanden keinen freien Platz - die Frage, ob sie etwas ersetzen sollen, ist offen. */
     val askToReplace: Int = 0,
+    /** Das Telefon liess das letzte Speichern nicht zu, meistens, weil kein Platz mehr frei ist. */
+    val notSaved: Boolean = false,
 ) {
     /** So viele stehen im Wochenplan - neu dazugekommen oder schon vorher dort. */
     val inPlan: Int get() = planned?.let { it.placed + it.alreadyPlanned } ?: 0
@@ -317,6 +328,7 @@ class DeckViewModel @Inject constructor(
         runde += 1
         verlauf.clear()
         eingeplant.clear()
+        behalten.clear()
         ohnePlatz = emptyMap()
         vorratLeer = false
         nachschubLaeuft = false
@@ -433,23 +445,35 @@ class DeckViewModel @Inject constructor(
     }
 
     /**
-     * Holt die gemochten Rezepte wirklich und legt sie in die Sammlung.
+     * Holt die gemochten Rezepte wirklich und legt sie in die Sammlung - jedes, sobald seine Seite
+     * da ist. Wuerde erst am Ende gespeichert, hielte eine traege Seite alle anderen auf, und wer
+     * derweil die App verlaesst, haette nichts.
      *
      * Erst hier wird pro Rezept eine Seite geladen. Waehrend des Wischens waere das
      * verschwendet: Die meisten Karten werden abgelehnt.
      */
     fun onKeepLiked() = nutzen { runde ->
-        val neue = _uiState.value.likedNew
-        val geholt = holen(neue)
-        geholt.values.forEach { rezept ->
-            // Steht das Rezept schon auf dem Geraet, etwa im Plan, gehoert es ab jetzt zur Sammlung.
-            val schonDa = rezept.id != 0L
-            if (schonDa) recipeRepository.setInCollection(rezept.id, inCollection = true) else saveRecipe(rezept)
+        val offen = _uiState.value.likedNew.filterNot { it.url in behalten }
+        holen(offen).collect { (karte, rezept) ->
+            val gespeichert = rezept != null && inSammlung(rezept)
+            if (!gespeichert || runde != this.runde) return@collect
+            behalten += karte.url
+            _uiState.update { it.copy(outcome = it.outcome.copy(kept = behalten.size)) }
         }
         if (runde != this.runde) return@nutzen
-        _uiState.update {
-            it.copy(outcome = it.outcome.copy(kept = geholt.size, notLoaded = neue.size - geholt.size))
+        // Ob die Seite nicht antwortet oder ihr Rezept sich nicht speichern laesst: Es fehlt.
+        val fehlt = offen.count { it.url !in behalten }
+        _uiState.update { it.copy(outcome = it.outcome.copy(notLoaded = fehlt)) }
+    }
+
+    /** `false`, wenn sich [rezept] nicht speichern laesst - etwa, weil es keinen Titel hat. */
+    private suspend fun inSammlung(rezept: Recipe): Boolean {
+        // Steht das Rezept schon auf dem Geraet, etwa im Plan, gehoert es ab jetzt zur Sammlung.
+        if (rezept.id != 0L) {
+            recipeRepository.setInCollection(rezept.id, inCollection = true)
+            return true
         }
+        return saveRecipe(rezept) is SaveRecipeResult.Saved
     }
 
     /**
@@ -461,7 +485,9 @@ class DeckViewModel @Inject constructor(
      */
     fun onPlanLiked() = nutzen { runde ->
         val offen = _uiState.value.liked.filterNot { it.url in eingeplant }
-        val geholt = holen(offen)
+        val da = holen(offen).toList().toMap()
+        // In der Reihenfolge des Wischens, nicht des Eintreffens: Sie sagt, was zuerst an die Reihe kommt.
+        val geholt = offen.mapNotNull { karte -> da[karte]?.let { karte.url to it } }.toMap()
         if (runde == this.runde) {
             _uiState.update { it.copy(outcome = it.outcome.copy(notLoaded = offen.size - geholt.size)) }
         }
@@ -510,33 +536,57 @@ class DeckViewModel @Inject constructor(
     /** Gerichte, die in der Woche keinen Platz fanden - fuer die Frage, ob sie etwas ersetzen sollen. */
     private var ohnePlatz: Map<String, Recipe> = emptyMap()
 
-    /** Fuehrt eine Aktion mit der Ausbeute aus - immer nur eine zur Zeit. */
+    /** Karten dieser Runde, deren Rezept schon in der Sammlung steht ([DeckEntry.url]). */
+    private val behalten = mutableSetOf<String>()
+
+    /**
+     * Fuehrt eine Aktion mit der Ausbeute aus - immer nur eine zur Zeit.
+     *
+     * Ist auf dem Telefon kein Platz mehr, steht das danach da, und der Knopf laesst sich wieder
+     * druecken. Was bis dahin gespeichert war, bleibt.
+     */
     private fun nutzen(aktion: suspend (runde: Int) -> Unit) {
         if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true, toFetch = 0, fetched = 0) }
+        _uiState.update {
+            it.copy(isSaving = true, toFetch = 0, fetched = 0, outcome = it.outcome.copy(notSaved = false))
+        }
         val meineRunde = runde
         viewModelScope.launch {
-            aktion(meineRunde)
-            if (meineRunde == runde) _uiState.update { it.copy(isSaving = false) }
+            try {
+                aktion(meineRunde)
+            } catch (e: Exception) {
+                if (!e.isDeviceFailure()) throw e
+                if (meineRunde == runde) _uiState.update { it.copy(outcome = it.outcome.copy(notSaved = true)) }
+            } finally {
+                if (meineRunde == runde) _uiState.update { it.copy(isSaving = false) }
+            }
         }
     }
 
     /**
-     * Die ganzen Rezepte zu [karten] - vom Geraet, wenn sie schon da sind, sonst von ihrer Seite.
-     * Was sich nicht holen liess, fehlt im Ergebnis.
+     * Die ganzen Rezepte zu [karten], jedes, sobald es da ist - oder `null`, wenn es sich nicht
+     * holen liess.
+     *
+     * Mehrere Seiten zugleich: Gewartet wird fast nur auf fremde Rechner. Aber nicht beliebig
+     * viele, sie sollen nicht ueberrannt werden.
      */
-    private suspend fun holen(karten: List<DeckEntry>): Map<String, Recipe> = buildMap {
+    private fun holen(karten: List<DeckEntry>): Flow<Pair<DeckEntry, Recipe?>> = channelFlow {
         _uiState.update { it.copy(toFetch = karten.count { karte -> !karte.isOwn }) }
+        val schranke = Semaphore(PARALLEL_FETCHES)
         karten.forEach { karte ->
-            val bekannt = karte.own?.recipeId ?: recipeRepository.findIdBySourceUrl(karte.url)
-            val rezept = if (bekannt != null) {
-                recipeRepository.getRecipe(bekannt)
-            } else {
-                (loadWebRecipe(karte.url) as? WebImportOutcome.Loaded)?.recipe
+            launch {
+                val rezept = schranke.withPermit { rezeptZu(karte) }
+                if (!karte.isOwn) _uiState.update { it.copy(fetched = it.fetched + 1) }
+                send(karte to rezept)
             }
-            if (rezept != null) put(karte.url, rezept)
-            if (!karte.isOwn) _uiState.update { it.copy(fetched = it.fetched + 1) }
         }
+    }
+
+    /** Das Rezept zu einer Karte - vom Geraet, wenn es schon dort ist, sonst von seiner Seite. */
+    private suspend fun rezeptZu(karte: DeckEntry): Recipe? {
+        val bekannt = karte.own?.recipeId ?: recipeRepository.findIdBySourceUrl(karte.url)
+        if (bekannt != null) return recipeRepository.getRecipe(bekannt)
+        return (loadWebRecipe(karte.url) as? WebImportOutcome.Loaded)?.recipe
     }
 
     /**
@@ -767,5 +817,8 @@ class DeckViewModel @Inject constructor(
 
         /** So viele Rezeptseiten werden gleichzeitig geladen. */
         const val PARALLEL_CHECKS = 3
+
+        /** So viele sind es, wenn am Ende die Ausbeute geholt wird - dann wartet jemand darauf. */
+        const val PARALLEL_FETCHES = 4
     }
 }

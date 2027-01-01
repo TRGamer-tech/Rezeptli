@@ -88,7 +88,11 @@ class FakeRecipeRepository(
         return matchesQuery && matchesTags && matchesTime && matchesCooked
     }
 
+    /** Gesetzt verhaelt sich das Speichern wie auf einem Telefon ohne freien Platz. */
+    var saveError: Exception? = null
+
     override suspend fun saveRecipe(recipe: Recipe): Long {
+        saveError?.let { throw it }
         val id = if (recipe.id == 0L) nextId++ else recipe.id
         val stored = recipe.copy(id = id)
         savedRecipes.add(stored)
