@@ -44,9 +44,11 @@ class TimerAlerts @Inject constructor(
     fun watch() {
         scope.launch {
             timer.state
-                .map { it.mode() }
+                // Das Ende gehoert dazu: Wird ein Timer gestoppt und sofort ein neuer gestellt, sieht es
+                // hier sonst aus, als liefe immer noch derselbe - und der neue bliebe ohne Dienst.
+                .map { it.mode() to it?.endsAt }
                 .distinctUntilChanged()
-                .collect { mode ->
+                .collect { (mode, _) ->
                     when (mode) {
                         Mode.RUNNING -> {
                             ringer.stop()

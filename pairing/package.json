@@ -4,6 +4,9 @@
   "private": true,
   "description": "Pairing-Dienst fuer den Mehrspieler-Modus von Rezeptli",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "dev": "wrangler dev",
@@ -13,10 +16,10 @@
     "test": "python3 tests/treffer_test.py && node tests/ablauf_test.mjs"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250109.0",
-    "esbuild": "0.17.19",
-    "miniflare": "3.20250718.3",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
     "typescript": "^5.7.2",
-    "wrangler": "^3.99.0"
+    "wrangler": "^4.177.0"
   }
 }

@@ -45,6 +45,9 @@ class CookingTimerService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var isForeground = false
 
+    /** Der letzte Start, der hier angekommen ist - siehe [leave]. */
+    private var lastStartId = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -62,6 +65,7 @@ class CookingTimerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_STOP) timer.stop()
         show(timer.state.value)
         // Stirbt die App, ist auch der Timer weg - ein neu gestarteter Dienst haette nichts zu zeigen.
@@ -121,13 +125,20 @@ class CookingTimerService : Service() {
         false
     }
 
+    /**
+     * Beendet den Dienst - aber nur, wenn nicht schon wieder ein Start unterwegs ist.
+     *
+     * Wer einen Timer stoppt und sofort den naechsten stellt, startet den Dienst, waehrend er noch
+     * geht. Bedingungslos beendet, kaeme er nicht mehr dazu, die verlangte Mitteilung zu zeigen, und
+     * Android beendet dafuer die ganze App. So bleibt er, und der neue Start uebernimmt.
+     */
     private fun leave(keepNotification: Boolean) {
         releaseWakeLock()
         if (isForeground) {
             stopForeground(if (keepNotification) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
             isForeground = false
         }
-        stopSelf()
+        stopSelf(lastStartId)
     }
 
     /**

@@ -15,7 +15,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -37,9 +37,35 @@ function pruefe(bedingung, beschreibung, anhang) {
     console.log(`bestanden: ${beschreibung}`);
 }
 
-async function dienstStarten() {
+/** Zaehlt mit, wie viele Zeilen der Datenbank eine Anfrage liest - danach rechnet Cloudflare ab. */
+const ZEILENZAEHLER = `
+import dienst from "../src/index";
+export default {
+    async fetch(request, env) {
+        let gelesen = 0;
+        const merke = (ergebnis) => { gelesen += ergebnis.meta.rows_read; return ergebnis; };
+        const huelle = (anweisung) => ({
+            anweisung,
+            bind: (...werte) => huelle(anweisung.bind(...werte)),
+            all: async () => merke(await anweisung.all()),
+            run: async () => merke(await anweisung.run()),
+            first: async () => merke(await anweisung.all()).results[0] ?? null,
+        });
+        const DB = {
+            prepare: (sql) => huelle(env.DB.prepare(sql)),
+            batch: async (liste) => (await env.DB.batch(liste.map((eintrag) => eintrag.anweisung))).map(merke),
+        };
+        const antwort = await dienst.fetch(request, { ...env, DB });
+        return new Response(antwort.body, { status: antwort.status, headers: { "x-gelesen": String(gelesen) } });
+    },
+};`;
+
+/** Startet den Dienst - mit einer eigenen, leeren Datenbank. */
+async function dienstStarten({ quelle = null, bremsen = {} } = {}) {
     const gebaut = await build({
-        entryPoints: [join(WURZEL, "src", "index.ts")],
+        ...(quelle === null
+            ? { entryPoints: [join(WURZEL, "src", "index.ts")] }
+            : { stdin: { contents: quelle, resolveDir: join(WURZEL, "tests"), loader: "ts" } }),
         bundle: true,
         format: "esm",
         target: "es2022",
@@ -47,15 +73,20 @@ async function dienstStarten() {
         logLevel: "silent",
     });
 
-    const mf = new Miniflare({
-        modules: true,
-        script: gebaut.outputFiles[0].text,
-        compatibilityDate: "2025-01-01",
-        d1Databases: { DB: "pruefung" },
-        // Die Frist fuer fehlende Beitraege dauert im Betrieb eine Minute - so lange wartet
-        // hier niemand. Alle anderen Ablaeufe sind in Millisekunden durch und merken nichts davon.
-        bindings: { SAMMEL_FRIST_MS: String(FRIST_MS) },
-    });
+    const mf = new Miniflare(
+        convertV4MiniflareOptions({
+            modules: true,
+            script: gebaut.outputFiles[0].text,
+            compatibilityDate: "2025-01-01",
+            d1Databases: { DB: "pruefung" },
+            ratelimits: bremsen,
+            // Woher eine Anfrage kommt, sagt im Betrieb Cloudflare - hier der Test.
+            stripCfConnectingIp: false,
+            // Die Frist fuer fehlende Beitraege dauert im Betrieb eine Minute - so lange wartet
+            // hier niemand. Alle anderen Ablaeufe sind in Millisekunden durch und merken nichts davon.
+            bindings: { SAMMEL_FRIST_MS: String(FRIST_MS) },
+        }),
+    );
 
     // Die Migrationen in ihrer Reihenfolge - so, wie wrangler sie auch anwendet.
     const db = await mf.getD1Database("DB");
@@ -72,12 +103,12 @@ async function dienstStarten() {
     return { mf, db };
 }
 
-/** Eine Anfrage an den Dienst; die Antwort kommt als { status, daten } zurueck. */
-function anfragen(mf) {
-    return async (methode, pfad, rumpf) => {
+/** Eine Anfrage an den Dienst; die Antwort kommt als { status, daten, gelesen } zurueck. */
+function anfragen(mf, { danach = async () => {}, kopf = {} } = {}) {
+    return async (methode, pfad, rumpf, eigenerKopf = {}) => {
         const antwort = await mf.dispatchFetch(`http://dienst${pfad}`, {
             method: methode,
-            headers: rumpf === undefined ? {} : { "content-type": "application/json" },
+            headers: { ...(rumpf === undefined ? {} : { "content-type": "application/json" }), ...kopf, ...eigenerKopf },
             body: rumpf === undefined ? undefined : JSON.stringify(rumpf),
         });
         const textinhalt = await antwort.text();
@@ -87,8 +118,40 @@ function anfragen(mf) {
         } catch {
             daten = textinhalt;
         }
-        return { status: antwort.status, daten };
+        await danach(`${methode} ${pfad}`);
+        return { status: antwort.status, daten, gelesen: Number(antwort.headers.get("x-gelesen")) };
     };
+}
+
+let zaehlerGeprueft = 0;
+
+/**
+ * Stimmen die mitgefuehrten Zaehler mit dem ueberein, was wirklich in der Datenbank steht?
+ *
+ * Geprueft nach JEDER Anfrage aller Ablaeufe: Ein Zaehler, der um eins daneben liegt, liesse eine
+ * Runde zu frueh enden oder nie.
+ */
+async function zaehlerPruefen(db, anfrage) {
+    const { results } = await db
+        .prepare(
+            "SELECT z.code, z.karten, z.treffer, z.stand_nr, z.zaehler_stand, t.teilnehmer_id, t.entschieden, " +
+                "(SELECT COUNT(*) FROM rezepte r WHERE r.code = z.code AND r.runde = z.runde) AS karten_echt, " +
+                "(SELECT COUNT(*) FROM (SELECT 1 FROM stimmen s WHERE s.code = z.code AND s.mag = 1 GROUP BY s.rezept_id " +
+                "HAVING COUNT(*) >= (SELECT COUNT(*) FROM teilnehmer p WHERE p.code = z.code))) AS treffer_echt, " +
+                "(SELECT COUNT(*) FROM stimmen s JOIN rezepte r ON r.code = s.code AND r.rezept_id = s.rezept_id " +
+                "WHERE s.code = z.code AND s.teilnehmer_id = t.teilnehmer_id AND r.runde = z.runde) AS entschieden_echt " +
+                "FROM sitzungen z JOIN teilnehmer t ON t.code = z.code WHERE z.version = 2",
+        )
+        .all();
+    for (const zeile of results) {
+        const stimmt =
+            zeile.zaehler_stand === zeile.stand_nr &&
+            zeile.karten === zeile.karten_echt &&
+            zeile.treffer === zeile.treffer_echt &&
+            zeile.entschieden === zeile.entschieden_echt;
+        if (!stimmt) pruefe(false, `nach "${anfrage}" stimmen die Zähler nicht mehr`, zeile);
+        zaehlerGeprueft += 1;
+    }
 }
 
 const ANNA = "anna-0123456789";
@@ -764,9 +827,321 @@ async function eingabenAbsichern(ruf) {
     pruefe(gesund.daten.bereit === true && gesund.daten.fassungen.includes(2), "der Dienst nennt die Fassungen, die er spricht");
 }
 
+/**
+ * Eine ganze Runde mit genau den Anfragen, die eine schon installierte App schickt.
+ *
+ * Der Dienst wird mit jeder Aenderung sofort veroeffentlicht, die Apps auf den Telefonen nicht.
+ * Die Anfragen stehen hier deshalb ausgeschrieben, wie Fassung 1.2.0 sie baut (PairingApi.kt) - wer
+ * den Dienst aendert, aendert sie nicht mit. Und jede Antwort muss alles enthalten, was sie liest.
+ */
+async function installierteApp(ruf) {
+    console.log("\n-- Eine installierte App (1.2.0) spielt eine ganze Runde --");
+    const felder = {
+        version: "number", code: "string", verfaelltAm: "number", standNr: "number", zustand: "string", gastgeber: "boolean",
+        teilnehmer: "number", ziel: "number", art: "string", quelle: "string", runde: "number", einschraenkungen: "object",
+        beigetragen: "boolean", wartetAuf: "number", karten: "number", entschieden: "number", andereFertig: "boolean",
+        trefferAnzahl: "number",
+    };
+    const fehlend = [];
+    const gelesen = (antwort) => {
+        for (const [feld, art] of Object.entries(felder)) {
+            if (typeof antwort.daten[feld] !== art) fehlend.push(`${feld} bei ${antwort.daten.zustand}`);
+        }
+        for (const feld of ["endeGrund", "fristRestMs"]) if (!(feld in antwort.daten)) fehlend.push(feld);
+        return antwort.daten;
+    };
+    const ohne = { ernaehrung: [], unvertraeglich: [], ohne: [], eigene: [] };
+    const post = async (code, aktion, rumpf) => gelesen(await ruf("POST", `/v2/sitzung/${code}/${aktion}`, rumpf));
+    const nachfragen = (code, person, runde, standNr) =>
+        ruf("GET", `/v2/sitzung/${code}?teilnehmer=${person}&runde=${runde}&stand=${standNr}`);
+
+    const { code } = gelesen(await ruf("POST", "/v2/sitzung", { teilnehmer: ANNA, einschraenkungen: { ...ohne, unvertraeglich: ["NUESSE"] } }));
+    let beat = await post(code, "beitreten", { teilnehmer: BEAT, einschraenkungen: { ...ohne, ohne: ["FISCH"] }, kenntRunde: -1 });
+    pruefe(
+        beat.einschraenkungen.unvertraeglich.join() === "NUESSE" && beat.einschraenkungen.ohne.join() === "FISCH",
+        "die Angaben beider gelten",
+    );
+    await post(code, "einstellungen", { teilnehmer: ANNA, ziel: 2, art: "essen", quelle: "gespeichert" });
+    await post(code, "start", { teilnehmer: ANNA, kenntRunde: -1 });
+    await post(code, "beitrag", {
+        teilnehmer: ANNA,
+        runde: 0,
+        kenntRunde: -1,
+        rezepte: [
+            { schluessel: "u0011223344556677", titel: "Rösti", quelleUrl: "https://a.example/roesti", bildUrl: "https://a.example/r.jpg", zubereitungszeit: 40 },
+            { schluessel: "t8899aabbccddeeff", titel: "Omas Gratin" },
+        ],
+    });
+    beat = await post(code, "beitrag", {
+        teilnehmer: BEAT,
+        runde: 0,
+        kenntRunde: -1,
+        rezepte: [{ schluessel: "u7766554433221100", titel: "Risotto", quelleUrl: "https://b.example/risotto" }],
+    });
+    const karten = beat.stapel;
+    pruefe(beat.zustand === "laeuft" && karten.length === 3 && Array.isArray(beat.stimmen), "der Stapel kommt mit dem letzten Beitrag");
+    pruefe(
+        karten.every((k) => ["rezeptId", "titel", "quelleUrl", "bildUrl", "zubereitungszeit", "schluessel", "vonMir"].every((feld) => feld in k)),
+        "jede Karte hat alle Felder",
+    );
+
+    const wisch = (person, karte, mag) => post(code, "stimmen", { teilnehmer: person, kenntRunde: 0, stimmen: [{ rezeptId: karte.rezeptId, mag }] });
+    let anna;
+    for (const [nummer, eintrag] of karten.entries()) {
+        anna = await wisch(ANNA, eintrag, true);
+        if (nummer === 0) {
+            pruefe((await wisch(BEAT, eintrag, true)).trefferAnzahl === 1, "der gemeinsame Treffer zählt sofort");
+            pruefe((await wisch(BEAT, eintrag, null)).trefferAnzahl === 0, "zurückgenommen ist zurückgenommen");
+        }
+        await wisch(BEAT, eintrag, nummer === 1);
+    }
+    const ruhig = await nachfragen(code, ANNA, 0, (await stand(ruf, code, ANNA)).daten.standNr);
+    pruefe(ruhig.daten.unveraendert === true, "ohne Neues kommt nur 'unverändert'");
+    pruefe(anna.zustand === "laeuft", "wer zuerst durch ist, wartet");
+
+    let frage = gelesen(await nachfragen(code, ANNA, 0, anna.standNr));
+    pruefe(frage.zustand === "frage" && frage.treffer.length === 1, "nach dem Stapel kommt die Frage, mit dem bisherigen Treffer");
+    frage = await post(code, "weiter", { teilnehmer: ANNA, kenntRunde: 0 });
+    pruefe(frage.zustand === "sammeln" && frage.runde === 1 && frage.karten === 0 && frage.entschieden === 0, "weiter geht es mit einer neuen Runde");
+
+    await post(code, "beitrag", { teilnehmer: ANNA, runde: 1, kenntRunde: 0, rezepte: [{ schluessel: "u1", titel: "Curry", quelleUrl: "https://c.example/curry" }] });
+    beat = await post(code, "beitrag", { teilnehmer: BEAT, runde: 1, kenntRunde: 0, rezepte: [] });
+    await wisch(ANNA, beat.stapel[0], true);
+    const ende = await post(code, "stimmen", { teilnehmer: BEAT, kenntRunde: 1, stimmen: [{ rezeptId: beat.stapel[0].rezeptId, mag: true }] });
+    pruefe(ende.zustand === "beendet" && ende.endeGrund === "ziel" && ende.treffer.length === 2, "beim Ziel ist Schluss", ende);
+
+    const gratin = ende.treffer.find((treffer) => treffer.quelleUrl === null);
+    pruefe(gratin === undefined || gratin.inhalt === false, "Treffer sagen, ob ihr Inhalt bereitliegt");
+    gelesen(await ruf("POST", `/v2/sitzung/${code}/beenden`, { teilnehmer: BEAT, kenntRunde: -1 }));
+    pruefe(fehlend.length === 0, "jede Antwort enthält alle Felder, die eine installierte App liest", fehlend);
+}
+
+/**
+ * Zwischen Migration und Veroeffentlichung schreibt noch der bisherige Dienst - er kennt die
+ * Zaehler nicht. Seine Stimmen stehen hier als die Anweisungen, die er ausfuehrt.
+ */
+async function uebergang(ruf, db) {
+    console.log("\n-- Der bisherige Dienst schreibt noch, der neue uebernimmt --");
+    const alteStimme = async (code, person, rezeptId, mag) => {
+        await db
+            .prepare(
+                "INSERT INTO stimmen (code, teilnehmer_id, rezept_id, mag, entschieden_am) VALUES (?1, ?2, ?3, ?4, 1) " +
+                    "ON CONFLICT (code, teilnehmer_id, rezept_id) DO UPDATE SET mag = excluded.mag",
+            )
+            .bind(code, person, rezeptId, mag ? 1 : 0)
+            .run();
+        await db.prepare("UPDATE sitzungen SET stand_nr = stand_nr + 1 WHERE code = ?1").bind(code).run();
+    };
+    const beginnen = async (ziel, anzahl) => {
+        const { code } = await lobby(ruf);
+        await ruf("POST", `/v2/sitzung/${code}/einstellungen`, { teilnehmer: ANNA, ziel });
+        await ruf("POST", `/v2/sitzung/${code}/start`, { teilnehmer: ANNA });
+        await ruf("POST", `/v2/sitzung/${code}/beitrag`, {
+            teilnehmer: ANNA,
+            runde: 0,
+            rezepte: Array.from({ length: anzahl }, (_, nummer) => karte(`u${nummer}`, `Gericht ${nummer}`)),
+        });
+        const laeuft = await ruf("POST", `/v2/sitzung/${code}/beitrag`, { teilnehmer: BEAT, runde: 0, kenntRunde: -1, rezepte: [] });
+        // Wie eine Sitzung, die schon vor der Migration lief: Gezaehlt hat noch niemand.
+        await db.prepare("UPDATE sitzungen SET karten = 0, treffer = 0, zaehler_stand = NULL WHERE code = ?1").bind(code).run();
+        return { code, karten: laeuft.daten.stapel.map((eintrag) => eintrag.rezeptId) };
+    };
+
+    const eins = await beginnen(2, 3);
+    await alteStimme(eins.code, ANNA, eins.karten[0], true);
+    await alteStimme(eins.code, BEAT, eins.karten[0], true);
+    await alteStimme(eins.code, ANNA, eins.karten[1], true);
+    const zweiter = await stimme(ruf, eins.code, BEAT, [{ rezeptId: eins.karten[1], mag: true }]);
+    pruefe(
+        zweiter.daten.zustand === "beendet" && zweiter.daten.endeGrund === "ziel" && zweiter.daten.trefferAnzahl === 2,
+        "ein Treffer aus der Zeit des bisherigen Dienstes zählt beim Ziel mit",
+        zweiter.daten,
+    );
+
+    const zwei = await beginnen(3, 2);
+    for (const kennung of zwei.karten) await alteStimme(zwei.code, ANNA, kennung, true);
+    await alteStimme(zwei.code, BEAT, zwei.karten[0], false);
+    const nachgefragt = await stand(ruf, zwei.code, ANNA);
+    pruefe(
+        nachgefragt.daten.karten === 2 && nachgefragt.daten.entschieden === 2 && nachgefragt.daten.trefferAnzahl === 0,
+        "schon das erste Nachfragen zählt einmal nach",
+        nachgefragt.daten,
+    );
+    const letzte = await stimme(ruf, zwei.code, BEAT, [{ rezeptId: zwei.karten[1], mag: false }]);
+    pruefe(letzte.daten.zustand === "frage", "und der Stapel gilt als durch, sobald die letzte Karte entschieden ist", letzte.daten);
+}
+
+async function angabenNachtragen(ruf) {
+    console.log("\n-- In der Lobby faellt auf, dass eine Angabe fehlt --");
+    const { code } = await lobby(ruf, { ohne: ["FISCH"] }, { ernaehrung: ["VEGETARISCH"] });
+    const zurueck = (person, unvertraeglich, mehr = {}) =>
+        ruf("POST", `/v2/sitzung/${code}/beitreten`, { teilnehmer: person, einschraenkungen: { unvertraeglich }, kenntRunde: -1, ...mehr });
+
+    const still = await zurueck(BEAT, ["NUESSE"]);
+    pruefe(still.daten.einschraenkungen.unvertraeglich.length === 0, "wer bloss zurückkehrt, ändert nichts - auch nicht aus Versehen");
+
+    const nachgetragen = await zurueck(BEAT, ["NUESSE"], { angabenErgaenzen: true });
+    const angaben = nachgetragen.daten.einschraenkungen;
+    pruefe(
+        nachgetragen.status === 200 &&
+            angaben.unvertraeglich.join() === "NUESSE" && angaben.ohne.join() === "FISCH" && angaben.ernaehrung.join() === "VEGETARISCH",
+        "nachgetragene Angaben kommen zu denen beider dazu",
+        angaben,
+    );
+    const beiAnna = await stand(ruf, code, ANNA);
+    pruefe(beiAnna.daten.einschraenkungen.unvertraeglich.join() === "NUESSE", "und die andere Person sieht sie");
+
+    const fremd = await ruf("POST", `/v2/sitzung/${code}/beitreten`, { teilnehmer: CEM, einschraenkungen: { ohne: ["KAESE"] }, angabenErgaenzen: true });
+    pruefe(fremd.status === 409, "nachtragen kann nur, wer dabei ist");
+
+    // Beide im selben Augenblick: Keine Angabe darf die andere verdraengen.
+    const gleich = await ruf("POST", "/v2/sitzung", { teilnehmer: ANNA, einschraenkungen: {} });
+    const pfad = `/v2/sitzung/${gleich.daten.code}/beitreten`;
+    await Promise.all([
+        ruf("POST", pfad, { teilnehmer: ANNA, einschraenkungen: { unvertraeglich: ["NUESSE"] }, angabenErgaenzen: true }),
+        ruf("POST", pfad, { teilnehmer: BEAT, einschraenkungen: { unvertraeglich: ["GLUTEN"] } }),
+    ]);
+    const danach = (await stand(ruf, gleich.daten.code, ANNA)).daten;
+    pruefe(
+        danach.teilnehmer === 2 && [...danach.einschraenkungen.unvertraeglich].sort().join() === "GLUTEN,NUESSE",
+        "tragen beide im selben Augenblick etwas ein, gilt beides",
+        danach,
+    );
+
+    await ruf("POST", `/v2/sitzung/${code}/start`, { teilnehmer: ANNA });
+    const zuSpaet = await zurueck(ANNA, ["LAKTOSE"], { angabenErgaenzen: true });
+    pruefe(
+        zuSpaet.status === 200 && zuSpaet.daten.einschraenkungen.unvertraeglich.join() === "NUESSE",
+        "nach dem Start steht fest, was gilt - die App erkennt es an der Antwort",
+    );
+}
+
+/** Abgelaufenes muss weg sein, wenn die Datenschutzseite es sagt. */
+async function aufraeumen(ruf, mf, db) {
+    console.log("\n-- Aufraeumen --");
+    const offen = await lobby(ruf);
+    const alt = await lobby(ruf);
+    const verfall = alt.eroeffnet.daten.verfaelltAm - Date.now();
+    const takt = readFileSync(join(WURZEL, "wrangler.toml"), "utf-8").match(/crons = \["(.*)"\]/)[1];
+    pruefe(takt === "0 * * * *" && verfall <= 11 * 60 * 60 * 1000, "elf Stunden Laufzeit und stündliches Löschen: nach zwölf Stunden ist alles weg");
+
+    await db.prepare("UPDATE sitzungen SET verfaellt_am = ?2 WHERE code = ?1").bind(alt.code, Date.now() - 1).run();
+    const abgelaufen = await ruf("GET", `/v2/sitzung/${alt.code}?teilnehmer=${ANNA}`);
+    pruefe(abgelaufen.status === 410, "eine abgelaufene Runde gibt niemand mehr heraus");
+
+    await (await mf.getWorker()).scheduled({ cron: takt });
+    const uebrig = await db
+        .prepare("SELECT (SELECT COUNT(*) FROM sitzungen WHERE code = ?1) + (SELECT COUNT(*) FROM teilnehmer WHERE code = ?1) AS alt, (SELECT COUNT(*) FROM sitzungen WHERE code = ?2) AS offen")
+        .bind(alt.code, offen.code)
+        .first();
+    pruefe(uebrig.alt === 0 && uebrig.offen === 1, "gelöscht wird, was abgelaufen ist - laufende Runden bleiben", uebrig);
+}
+
+async function grenzen() {
+    console.log("\n-- Grenzen --");
+    const grenze = (limit) => ({ namespace_id: String(limit), simple: { limit, period: 60 } });
+    const { mf } = await dienstStarten({ bremsen: { BREMSE_EROEFFNEN: grenze(20), BREMSE: grenze(60) } });
+    try {
+        const ruf = anfragen(mf, { kopf: { "cf-connecting-ip": "192.0.2.7" } });
+
+        // Ein ganzer Abend hinter einem Anschluss: Wischen und Nachfragen werden nie gebremst.
+        const { code } = await lobby(ruf);
+        await ruf("POST", `/v2/sitzung/${code}/start`, { teilnehmer: ANNA });
+        const viele = Array.from({ length: 150 }, (_, nummer) => karte(`u${nummer}`, `Gericht ${nummer}`));
+        await ruf("POST", `/v2/sitzung/${code}/beitrag`, { teilnehmer: ANNA, runde: 0, rezepte: viele });
+        const laeuft = await ruf("POST", `/v2/sitzung/${code}/beitrag`, { teilnehmer: BEAT, runde: 0, kenntRunde: -1, rezepte: [] });
+        const antworten = [];
+        for (const [nummer, eintrag] of laeuft.daten.stapel.entries()) {
+            antworten.push(await stimme(ruf, code, ANNA, [{ rezeptId: eintrag.rezeptId, mag: nummer % 2 === 0 }]));
+            antworten.push(await stimme(ruf, code, BEAT, [{ rezeptId: eintrag.rezeptId, mag: nummer % 2 === 1 }]));
+            antworten.push(await stand(ruf, code, ANNA));
+        }
+        pruefe(antworten.length === 450 && antworten.every((a) => a.status === 200), "ein Abend mit 450 Anfragen in einer Minute läuft ungebremst");
+
+        // Zwei Telefone, deren Beitrag immer wieder scheitert, wiederholen ihn alle zweieinhalb Sekunden.
+        const zurueck = [];
+        for (let mal = 0; mal < 48; mal += 1) zurueck.push((await ruf("POST", `/v2/sitzung/${code}/beitreten`, { teilnehmer: BEAT })).status);
+        pruefe(zurueck.every((status) => status === 200), "auch hartnäckiges Wiederholen beider Telefone bleibt darunter");
+
+        const eroeffnen = (adresse) => ruf("POST", "/v2/sitzung", { teilnehmer: ANNA }, { "cf-connecting-ip": adresse });
+        const flut = [];
+        for (let mal = 0; mal < 30; mal += 1) flut.push((await eroeffnen("198.51.100.9")).status);
+        pruefe(flut.includes(429) && flut.slice(0, 20).every((status) => status === 201), "wer Runden am Laufband eröffnet, wird gebremst", flut);
+        pruefe((await eroeffnen("198.51.100.10")).status === 201, "ein anderer Anschluss merkt davon nichts");
+
+        const sechs = [];
+        for (let mal = 0; mal < 30; mal += 1) sechs.push((await eroeffnen(`2001:db8:0:7::${(mal + 1).toString(16)}`)).status);
+        pruefe(sechs.includes(429), "wer bei IPv6 die Adresse wechselt, bleibt derselbe Anschluss", sechs);
+        pruefe((await eroeffnen("2001:db8:0:8::1")).status === 201, "der Anschluss daneben ist ein anderer");
+
+        // Der Rumpf: eine volle Sammlung mit langen Adressen geht durch, ein Vielfaches davon nicht.
+        const lang = "x".repeat(480);
+        const voll = Array.from({ length: 500 }, (_, nummer) =>
+            karte(`v${nummer}`, "Ä".repeat(200), { quelleUrl: `https://a.example/${lang}`, bildUrl: `https://a.example/${lang}` }),
+        );
+        const zweite = await lobby(ruf);
+        await ruf("POST", `/v2/sitzung/${zweite.code}/start`, { teilnehmer: ANNA });
+        const angenommen = await ruf("POST", `/v2/sitzung/${zweite.code}/beitrag`, { teilnehmer: ANNA, runde: 0, rezepte: voll });
+        pruefe(angenommen.status === 200 && angenommen.daten.karten === 500, "fünfhundert Karten mit langen Adressen passen hinein");
+        const zuGross = await ruf("POST", `/v2/sitzung/${zweite.code}/beitrag`, { teilnehmer: BEAT, runde: 0, rezepte: [...voll, ...voll, ...voll] });
+        pruefe(zuGross.status === 413, "ein übergrosser Beitrag wird abgewiesen, bevor er gelesen ist");
+
+        const ohneLaenge = await mf.dispatchFetch("http://dienst/v2/sitzung", {
+            method: "POST",
+            duplex: "half",
+            body: new ReadableStream({
+                start(strom) {
+                    const stueck = new TextEncoder().encode(" ".repeat(64 * 1024));
+                    for (let mal = 0; mal < 40; mal += 1) strom.enqueue(stueck);
+                    strom.close();
+                },
+            }),
+        });
+        pruefe(ohneLaenge.status === 413, "auch wenn die Länge nicht dabeisteht");
+        await ohneLaenge.text();
+    } finally {
+        await mf.dispose();
+    }
+}
+
+/** Gezaehlt wird, was Cloudflare verrechnet: gelesene Zeilen. Der Stapel darf dabei keine Rolle spielen. */
+async function kosten() {
+    console.log("\n-- Was eine Stimme kostet --");
+    const { mf } = await dienstStarten({ quelle: ZEILENZAEHLER });
+    try {
+        const ruf = anfragen(mf);
+        const { code } = await lobby(ruf);
+        await ruf("POST", `/v2/sitzung/${code}/start`, { teilnehmer: ANNA });
+        const sammlung = (praefix) => Array.from({ length: 300 }, (_, nummer) => karte(`${praefix}${nummer}`, `Gericht ${nummer}`));
+        await ruf("POST", `/v2/sitzung/${code}/beitrag`, { teilnehmer: ANNA, runde: 0, rezepte: sammlung("a") });
+        const laeuft = await ruf("POST", `/v2/sitzung/${code}/beitrag`, { teilnehmer: BEAT, runde: 0, kenntRunde: -1, rezepte: sammlung("b") });
+        const kennungen = laeuft.daten.stapel.map((eintrag) => eintrag.rezeptId);
+        for (let anfang = 0; anfang < 500; anfang += 100) {
+            const teil = kennungen.slice(anfang, anfang + 100);
+            await stimme(ruf, code, ANNA, teil.map((rezeptId) => ({ rezeptId, mag: true })));
+            await stimme(ruf, code, BEAT, teil.map((rezeptId) => ({ rezeptId, mag: false })));
+        }
+
+        // Wie die App: Sie nennt die Runde, deren Stapel sie schon hat.
+        const wisch = await ruf("POST", `/v2/sitzung/${code}/stimmen`, {
+            teilnehmer: ANNA,
+            kenntRunde: 0,
+            stimmen: [{ rezeptId: kennungen[500], mag: true }],
+        });
+        pruefe(wisch.daten.karten === 600 && wisch.daten.entschieden === 501, "mitten in einem Stapel mit sechshundert Karten");
+        pruefe(wisch.gelesen <= 60, `eine Stimme liest höchstens sechzig Zeilen (${wisch.gelesen})`);
+        const neues = await stand(ruf, code, BEAT, "&runde=0&stand=1");
+        pruefe(neues.gelesen <= 12, `Nachfragen mit Neuigkeiten höchstens zwölf (${neues.gelesen})`);
+        const ruhig = await stand(ruf, code, BEAT, `&runde=0&stand=${neues.daten.standNr}`);
+        pruefe(ruhig.daten.unveraendert === true && ruhig.gelesen <= 2, `ohne Neuigkeiten zwei (${ruhig.gelesen})`);
+    } finally {
+        await mf.dispose();
+    }
+}
+
 async function main() {
     const { mf, db } = await dienstStarten();
-    const ruf = anfragen(mf);
+    const ruf = anfragen(mf, { danach: (anfrage) => zaehlerPruefen(db, anfrage) });
     try {
         const alterCode = await fassungEins(ruf);
         await fassungenMischen(ruf, alterCode);
@@ -778,11 +1153,19 @@ async function main() {
         await verlassenUndSchliessen(ruf, db);
         await fristFuerFehlendeBeitraege(ruf);
         await selbstErfassteTreffer(ruf, db);
+        await installierteApp(ruf);
+        await angabenNachtragen(ruf);
         await eingabenAbsichern(ruf);
-        console.log(`\nAlle ${bestanden} Prüfungen bestanden.`);
+        pruefe(zaehlerGeprueft > 1000, `nach jeder Anfrage stimmen die Zähler mit der Datenbank überein (${zaehlerGeprueft} Vergleiche)`);
+        // Ab hier schreibt der Test selbst an den Zaehlern vorbei.
+        await uebergang(anfragen(mf), db);
+        await aufraeumen(anfragen(mf), mf, db);
     } finally {
         await mf.dispose();
     }
+    await grenzen();
+    await kosten();
+    console.log(`\nAlle ${bestanden} Prüfungen bestanden.`);
 }
 
 main().catch((grund) => {

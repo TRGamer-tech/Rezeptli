@@ -17,9 +17,30 @@ database_name = "rezeptli-pairing"
 database_id = "30df9d9a-950e-4856-a0f5-efa3ba3615eb"
 migrations_dir = "migrations"
 
-# Einmal taeglich abgelaufene Sitzungen loeschen.
+# Stuendlich abgelaufene Sitzungen loeschen. Zusammen mit der Laufzeit (SITZUNG_STUNDEN in
+# src/basis.ts: elf Stunden) ist eine Runde damit spaetestens nach zwoelf Stunden weg - so, wie
+# es die App vor dem Start und die Datenschutzseite sagen. Ein Test haelt beides zusammen.
 [triggers]
-crons = ["0 4 * * *"]
+crons = ["0 * * * *"]
 
 [observability]
 enabled = true
+
+# Keine Protokolle einzelner Aufrufe: Darin stuenden tagelang die Netzadresse des Telefons und
+# der Code der Runde. Fehler des Dienstes werden weiterhin festgehalten.
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+# Bremsen gegen Missbrauch, je Anschluss und Minute (siehe `gebremst` in src/basis.ts). Die App
+# wiederholt einen gescheiterten Beitrag alle zweieinhalb Sekunden - zwei Telefone hinter
+# demselben Anschluss kommen damit auf achtundvierzig in der Minute, also unter die sechzig.
+[[ratelimits]]
+name = "BREMSE_EROEFFNEN"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "BREMSE"
+namespace_id = "1002"
+simple = { limit = 60, period = 60 }

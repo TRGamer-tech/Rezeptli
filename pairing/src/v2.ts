@@ -19,8 +19,8 @@
  * passen - deshalb sehen beide exakt denselben Stapel, und niemand muss still
  * ueberspringen, was die andere Person ausgeschlossen hat.
  *
- * Der Dienst kennt weiterhin keine Namen und keine Konten, und nach zwoelf Stunden ist
- * alles weg.
+ * Der Dienst kennt weiterhin keine Namen und keine Konten, und spaetestens nach zwoelf
+ * Stunden ist alles weg.
  */
 
 import {
@@ -29,6 +29,7 @@ import {
     type Env,
     fehler,
     ganzzahl,
+    gebremst,
     jetzt,
     MAX_ADRESSE_LAENGE,
     MAX_TITEL_LAENGE,
@@ -40,17 +41,25 @@ import {
 } from "./basis";
 import {
     BEITRAG_VERMERKEN,
+    ENTSCHEIDUNGEN_ABZIEHEN,
+    ENTSCHEIDUNGEN_AUF_NULL,
+    ENTSCHEIDUNGEN_DAZUZAEHLEN,
+    ENTSCHEIDUNGEN_NACHZAEHLEN,
     FRIST_ABGELAUFEN,
     FRIST_STARTEN,
     INHALT_SPEICHERN,
     KARTE_EINFUEGEN,
+    KARTEN_ZAEHLEN,
     NICHTS_MEHR_DA,
     OHNE_GESPEICHERTE_WEITER,
-    STAND_ZAHLEN,
+    SITZUNG_NACHZAEHLEN,
+    STAND_WEITER,
     STAPEL_DURCH,
     STAPEL_STEHT,
     STIMME_SPEICHERN,
     STIMME_ZURUECKNEHMEN,
+    TREFFER_ABZIEHEN,
+    TREFFER_DAZUZAEHLEN,
     TREFFER_LISTE,
     ZIEL_ERREICHT,
 } from "./queries";
@@ -70,6 +79,9 @@ const MAX_BEITRAG = 500;
 const KARTEN_JE_ZUG = 80;
 const MAX_ZIEL = 20;
 const MAX_STIMMEN_JE_ANFRAGE = 200;
+
+/** So oft wird ein Beitritt wiederholt, wenn sich die Angaben im selben Augenblick geaendert haben. */
+const MAX_ANLAEUFE = 4;
 
 /** Grenzen fuer das, was nicht auf den Tisch darf - grosszuegig, aber nicht beliebig. */
 const MAX_ANGABEN = 40;
@@ -117,6 +129,17 @@ interface Sitzung {
     ende_grund: string | null;
     stand_nr: number;
     beitrag_seit: number | null;
+    /** Karten der laufenden Runde und gemeinsame Treffer - gueltig, wenn [zaehler_stand] zu [stand_nr] passt. */
+    karten: number;
+    treffer: number;
+    zaehler_stand: number | null;
+}
+
+interface Person {
+    teilnehmer_id: string;
+    beitrag_runde: number;
+    /** Wie viele Karten der laufenden Runde diese Person schon entschieden hat. */
+    entschieden: number;
 }
 
 /** Was fuer die Runde nicht auf den Tisch darf - die Angaben aller, vereinigt. */
@@ -246,13 +269,29 @@ function adresse(wert: unknown): string | null {
 
 // --------------------------------------------------------------------------- Sitzung laden
 
-async function laden(env: Env, code: string): Promise<Sitzung | null> {
-    return env.DB.prepare(
-        "SELECT code, gastgeber, verfaellt_am, max_teilnehmer, version, zustand, ziel, art, quelle, runde, " +
-            "einschraenkungen, ende_grund, stand_nr, beitrag_seit FROM sitzungen WHERE code = ?1",
-    )
-        .bind(code)
-        .first<Sitzung>();
+const SITZUNG_LESEN =
+    "SELECT code, gastgeber, verfaellt_am, max_teilnehmer, version, zustand, ziel, art, quelle, runde, " +
+    "einschraenkungen, ende_grund, stand_nr, beitrag_seit, karten, treffer, zaehler_stand " +
+    "FROM sitzungen WHERE code = ?1";
+const STAND_WEITERZAEHLEN = `UPDATE sitzungen SET ${STAND_WEITER} WHERE code = ?1`;
+const PERSONEN_LESEN =
+    "SELECT teilnehmer_id, beitrag_runde, entschieden FROM teilnehmer WHERE code = ?1 ORDER BY beigetreten_am";
+
+/** Sitzung und Beteiligte, zusammen in einem Umlauf gelesen - so passen sie zueinander. */
+async function lesen(env: Env, code: string): Promise<{ sitzung: Sitzung | null; personen: Person[] }> {
+    const [zeilen, personen] = await env.DB.batch([
+        env.DB.prepare(SITZUNG_LESEN).bind(code),
+        env.DB.prepare(PERSONEN_LESEN).bind(code),
+    ]);
+    return { sitzung: (zeilen.results[0] as Sitzung | undefined) ?? null, personen: personen.results as Person[] };
+}
+
+/** Warum es mit dieser Sitzung nicht weitergeht - `null`, wenn alles in Ordnung ist. */
+function hindernis(sitzung: Sitzung | null): Response | null {
+    if (sitzung === null) return fehler("sitzung unbekannt", 404);
+    if (sitzung.verfaellt_am < jetzt()) return fehler("sitzung abgelaufen", 410);
+    if (sitzung.version !== FASSUNG) return veraltet();
+    return null;
 }
 
 /**
@@ -268,17 +307,39 @@ async function ladenFuer(
 ): Promise<{ sitzung: Sitzung } | { abbruch: Response }> {
     if (kennung === null) return { abbruch: fehler("teilnehmer fehlt", 400) };
 
-    const sitzung = await laden(env, code);
-    if (sitzung === null) return { abbruch: fehler("sitzung unbekannt", 404) };
-    if (sitzung.verfaellt_am < jetzt()) return { abbruch: fehler("sitzung abgelaufen", 410) };
-    if (sitzung.version !== FASSUNG) return { abbruch: veraltet() };
+    // Die haeufigste Anfrage ist das stille Nachfragen. Es soll einen Umlauf und zwei Zeilen kosten.
+    const [zeilen, dabei] = await env.DB.batch([
+        env.DB.prepare(SITZUNG_LESEN).bind(code),
+        env.DB.prepare("SELECT 1 FROM teilnehmer WHERE code = ?1 AND teilnehmer_id = ?2").bind(code, kennung),
+    ]);
+    const sitzung = (zeilen.results[0] as Sitzung | undefined) ?? null;
+    const abbruch = hindernis(sitzung);
+    if (abbruch !== null) return { abbruch };
+    if (dabei.results.length === 0) return { abbruch: fehler("nicht Teil dieser Sitzung", 403) };
 
-    const dabei = await env.DB.prepare("SELECT 1 FROM teilnehmer WHERE code = ?1 AND teilnehmer_id = ?2")
-        .bind(code, kennung)
-        .first();
-    if (dabei === null) return { abbruch: fehler("nicht Teil dieser Sitzung", 403) };
+    return { sitzung: sitzung as Sitzung };
+}
 
-    return { sitzung };
+// --------------------------------------------------------------------------- Zaehler
+
+/**
+ * Gehoeren die Zaehler zu diesem Stand?
+ *
+ * Normalerweise immer: Jede Aenderung fuehrt sie mit. Nur was der bisherige Dienst geschrieben
+ * hat - zwischen Migration und Veroeffentlichung -, kennt sie nicht.
+ */
+function zaehlerGelten(sitzung: Sitzung): boolean {
+    return sitzung.zaehler_stand === sitzung.stand_nr;
+}
+
+/** Zaehlt einmal von Grund auf nach und holt die Entscheidungen nach, die daran haengen. */
+async function nachzaehlen(env: Env, code: string): Promise<void> {
+    await env.DB.batch([
+        env.DB.prepare(ENTSCHEIDUNGEN_NACHZAEHLEN).bind(code),
+        env.DB.prepare(SITZUNG_NACHZAEHLEN).bind(code),
+        env.DB.prepare(ZIEL_ERREICHT).bind(code),
+        env.DB.prepare(STAPEL_DURCH).bind(code),
+    ]);
 }
 
 // --------------------------------------------------------------------------- Stand
@@ -316,10 +377,12 @@ async function fristPruefen(env: Env, sitzung: Sitzung): Promise<boolean> {
     const code = sitzung.code;
     await env.DB.batch([
         env.DB.prepare(FRIST_ABGELAUFEN).bind(code, stichzeit),
+        // Vielleicht lag vom fehlenden Beitrag schon ein Teil da.
+        env.DB.prepare(KARTEN_ZAEHLEN).bind(code),
         env.DB.prepare(STAPEL_STEHT).bind(code),
         env.DB.prepare(OHNE_GESPEICHERTE_WEITER).bind(code),
         env.DB.prepare(NICHTS_MEHR_DA).bind(code),
-        env.DB.prepare("UPDATE sitzungen SET stand_nr = stand_nr + 1 WHERE code = ?1").bind(code),
+        env.DB.prepare(STAND_WEITERZAEHLEN).bind(code),
     ]);
     return true;
 }
@@ -333,21 +396,18 @@ async function fristPruefen(env: Env, sitzung: Sitzung): Promise<boolean> {
  * Geraet nach einem Unterbruch genau dort fort, wo es war.
  */
 async function standBauen(env: Env, code: string, kennung: string, kenntRunde: number | null): Promise<Response> {
-    const sitzung = await laden(env, code);
+    let gelesen = await lesen(env, code);
+    if (gelesen.sitzung !== null && !zaehlerGelten(gelesen.sitzung)) {
+        await nachzaehlen(env, code);
+        gelesen = await lesen(env, code);
+    }
+    const { sitzung, personen } = gelesen;
     if (sitzung === null) return fehler("sitzung unbekannt", 404);
 
-    const teilnehmende = await env.DB.prepare(
-        "SELECT teilnehmer_id, beitrag_runde FROM teilnehmer WHERE code = ?1 ORDER BY beigetreten_am",
-    )
-        .bind(code)
-        .all<{ teilnehmer_id: string; beitrag_runde: number }>();
-    const anzahl = teilnehmende.results.length;
-    const ich = teilnehmende.results.find((zeile) => zeile.teilnehmer_id === kennung);
-
-    const zahlen = await env.DB.prepare(STAND_ZAHLEN)
-        .bind(code, sitzung.runde, kennung)
-        .first<{ karten: number; entschieden: number; andere: number; treffer: number }>();
-    const karten = zahlen?.karten ?? 0;
+    const anzahl = personen.length;
+    const ich = personen.find((person) => person.teilnehmer_id === kennung);
+    const andere = personen.reduce((summe, person) => summe + (person === ich ? 0 : person.entschieden), 0);
+    const karten = sitzung.karten;
 
     const stand: Record<string, unknown> = {
         version: FASSUNG,
@@ -363,11 +423,11 @@ async function standBauen(env: Env, code: string, kennung: string, kenntRunde: n
         runde: sitzung.runde,
         einschraenkungen: gespeicherteEinschraenkungen(sitzung),
         beigetragen: (ich?.beitrag_runde ?? -1) >= sitzung.runde,
-        wartetAuf: teilnehmende.results.filter((zeile) => zeile.beitrag_runde < sitzung.runde).length,
+        wartetAuf: personen.filter((person) => person.beitrag_runde < sitzung.runde).length,
         karten,
-        entschieden: zahlen?.entschieden ?? 0,
-        andereFertig: karten > 0 && anzahl > 1 && (zahlen?.andere ?? 0) >= karten * (anzahl - 1),
-        trefferAnzahl: zahlen?.treffer ?? 0,
+        entschieden: ich?.entschieden ?? 0,
+        andereFertig: karten > 0 && anzahl > 1 && andere >= karten * (anzahl - 1),
+        trefferAnzahl: sitzung.treffer,
         endeGrund: sitzung.ende_grund,
         // Wie lange noch auf fehlende Beitraege gewartet wird - als Rest, nicht als Uhrzeit:
         // Die Uhren zweier Telefone und des Dienstes gehen nie gleich.
@@ -434,7 +494,7 @@ async function anlegen(request: Request, env: Env): Promise<Response> {
         await env.DB.batch([
             env.DB.prepare(
                 "INSERT INTO sitzungen (code, erstellt_am, verfaellt_am, gastgeber, max_teilnehmer, version, " +
-                    "zustand, einschraenkungen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'lobby', ?7)",
+                    "zustand, einschraenkungen, zaehler_stand) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'lobby', ?7, 0)",
             ).bind(code, zeitpunkt, verfall, kennung, TEILNEHMER, FASSUNG, angaben),
             env.DB.prepare("INSERT INTO teilnehmer (code, teilnehmer_id, beigetreten_am) VALUES (?1, ?2, ?3)").bind(
                 code,
@@ -454,42 +514,73 @@ async function anlegen(request: Request, env: Env): Promise<Response> {
  * Neu dazukommen kann man nur in der Lobby: Sobald gesammelt wird, steht fest, wessen
  * Wuensche gelten und wessen Rezepte in den Stapel kommen. Wer schon dabei ist, darf
  * jederzeit wieder herein (das Netz bricht ab, die App wird geschlossen).
+ *
+ * Wer zurueckkehrt und dabei `angabenErgaenzen` mitschickt, traegt Angaben nach - in der Lobby
+ * faellt auf, dass die Nuesse fehlen. Nur auf ausdruecklichen Wunsch: Die App schickt beim
+ * Zurueckkehren immer Angaben mit, auch solche, die jemand fuer diese Runde gerade abgewaehlt hatte.
  */
 async function beitreten(code: string, rumpf: Record<string, unknown>, env: Env): Promise<Response> {
     const kennung = teilnehmerId(rumpf.teilnehmer);
     if (kennung === null) return fehler("teilnehmer fehlt", 400);
+    const mitgebracht = einschraenkungenLesen(rumpf.einschraenkungen);
 
-    const sitzung = await laden(env, code);
-    if (sitzung === null) return fehler("sitzung unbekannt", 404);
-    if (sitzung.verfaellt_am < jetzt()) return fehler("sitzung abgelaufen", 410);
-    if (sitzung.version !== FASSUNG) return veraltet();
+    let dabei = false;
+    for (let anlauf = 0; anlauf < MAX_ANLAEUFE && !dabei; anlauf += 1) {
+        const gelesen = await lesen(env, code);
+        const abbruch = hindernis(gelesen.sitzung);
+        if (abbruch !== null) return abbruch;
+        const sitzung = gelesen.sitzung as Sitzung;
+        const inDerLobby = sitzung.zustand === "lobby";
 
-    const bekannt = await env.DB.prepare("SELECT 1 FROM teilnehmer WHERE code = ?1 AND teilnehmer_id = ?2")
-        .bind(code, kennung)
-        .first();
+        if (gelesen.personen.some((person) => person.teilnehmer_id === kennung)) {
+            dabei = true;
+            if (rumpf.angabenErgaenzen === true && inDerLobby) {
+                const ergaenzt = await env.DB.prepare(ANGABEN_SPEICHERN)
+                    .bind(code, angabenDazu(sitzung, mitgebracht), sitzung.einschraenkungen)
+                    .run();
+                dabei = (ergaenzt.meta.changes ?? 0) > 0;
+            }
+            continue;
+        }
 
-    if (bekannt === null) {
-        const zusammen = zusammenlegen(gespeicherteEinschraenkungen(sitzung), einschraenkungenLesen(rumpf.einschraenkungen));
+        if (!inDerLobby) return fehler("runde laeuft schon", 409);
+        if (gelesen.personen.length >= Math.min(sitzung.max_teilnehmer, TEILNEHMER)) {
+            return fehler("sitzung ist voll", 409);
+        }
 
-        // Platz und Zustand werden in der Anweisung selbst geprueft: Zwei Leute, die im selben
-        // Augenblick beitreten, koennen so nicht beide den letzten Platz bekommen.
+        // Platz, Zustand und Angaben werden in der Anweisung selbst geprueft: Zwei Leute, die im
+        // selben Augenblick beitreten, koennen so nicht beide den letzten Platz bekommen - und
+        // wer dazukommt, ueberschreibt nicht, was die andere Person gerade nachgetragen hat.
         const [eintritt] = await env.DB.batch([
             env.DB.prepare(
                 "INSERT INTO teilnehmer (code, teilnehmer_id, beigetreten_am) SELECT ?1, ?2, ?3 " +
                     "WHERE (SELECT COUNT(*) FROM teilnehmer WHERE code = ?1) < ?4 " +
-                    "AND (SELECT zustand FROM sitzungen WHERE code = ?1) = 'lobby'",
-            ).bind(code, kennung, jetzt(), Math.min(sitzung.max_teilnehmer, TEILNEHMER)),
+                    "AND EXISTS (SELECT 1 FROM sitzungen WHERE code = ?1 AND zustand = 'lobby' AND einschraenkungen = ?5)",
+            ).bind(
+                code,
+                kennung,
+                jetzt(),
+                Math.min(sitzung.max_teilnehmer, TEILNEHMER),
+                sitzung.einschraenkungen,
+            ),
             env.DB.prepare(
-                "UPDATE sitzungen SET einschraenkungen = ?2, stand_nr = stand_nr + 1 WHERE code = ?1 " +
-                    "AND EXISTS (SELECT 1 FROM teilnehmer WHERE code = ?1 AND teilnehmer_id = ?3)",
-            ).bind(code, JSON.stringify(zusammen), kennung),
+                `${ANGABEN_SPEICHERN} AND EXISTS (SELECT 1 FROM teilnehmer WHERE code = ?1 AND teilnehmer_id = ?4)`,
+            ).bind(code, angabenDazu(sitzung, mitgebracht), sitzung.einschraenkungen, kennung),
         ]);
-        if ((eintritt.meta.changes ?? 0) === 0) {
-            return fehler(sitzung.zustand === "lobby" ? "sitzung ist voll" : "runde laeuft schon", 409);
-        }
+        dabei = (eintritt.meta.changes ?? 0) > 0;
     }
 
+    if (!dabei) return fehler("sitzung ist voll", 409);
     return standBauen(env, code, kennung, ganzzahl(rumpf.kenntRunde));
+}
+
+/** Legt neue Angaben ab - nur in der Lobby und nur, wenn sie sich seit dem Lesen nicht geaendert haben. */
+const ANGABEN_SPEICHERN =
+    `UPDATE sitzungen SET einschraenkungen = ?2, ${STAND_WEITER} ` +
+    "WHERE code = ?1 AND zustand = 'lobby' AND einschraenkungen = ?3";
+
+function angabenDazu(sitzung: Sitzung, mitgebracht: Einschraenkungen): string {
+    return JSON.stringify(zusammenlegen(gespeicherteEinschraenkungen(sitzung), mitgebracht));
 }
 
 /** Legt fest, was gesucht wird. Nur wer eroeffnet hat, und nur vor dem Start. */
@@ -504,7 +595,7 @@ async function einstellen(sitzung: Sitzung, kennung: string, rumpf: Record<strin
     if (quelle !== null && !QUELLEN.includes(quelle)) return fehler("quelle unbekannt", 400);
 
     await env.DB.prepare(
-        "UPDATE sitzungen SET ziel = ?2, art = ?3, quelle = ?4, stand_nr = stand_nr + 1 " +
+        `UPDATE sitzungen SET ziel = ?2, art = ?3, quelle = ?4, ${STAND_WEITER} ` +
             "WHERE code = ?1 AND zustand = 'lobby'",
     )
         .bind(sitzung.code, ziel ?? sitzung.ziel, art ?? sitzung.art, quelle ?? sitzung.quelle)
@@ -517,7 +608,7 @@ async function starten(sitzung: Sitzung, kennung: string, rumpf: Record<string, 
     if (sitzung.gastgeber !== kennung) return fehler("nur wer eroeffnet hat, startet", 403);
 
     const ergebnis = await env.DB.prepare(
-        "UPDATE sitzungen SET zustand = 'sammeln', runde = 0, beitrag_seit = NULL, stand_nr = stand_nr + 1 " +
+        `UPDATE sitzungen SET zustand = 'sammeln', runde = 0, beitrag_seit = NULL, ${STAND_WEITER} ` +
             "WHERE code = ?1 AND zustand = 'lobby' AND (SELECT COUNT(*) FROM teilnehmer WHERE code = ?1) >= ?2",
     )
         .bind(sitzung.code, TEILNEHMER)
@@ -540,11 +631,20 @@ async function starten(sitzung: Sitzung, kennung: string, rumpf: Record<string, 
  * Ein verspaeteter oder doppelter Beitrag aendert nichts; die Antwort ist dann einfach der
  * aktuelle Stand, an dem sich das Geraet neu ausrichtet.
  */
-async function beitragen(sitzung: Sitzung, kennung: string, rumpf: Record<string, unknown>, env: Env): Promise<Response> {
+async function beitragen(
+    request: Request,
+    sitzung: Sitzung,
+    kennung: string,
+    rumpf: Record<string, unknown>,
+    env: Env,
+): Promise<Response> {
     const runde = ganzzahl(rumpf.runde);
     if (runde === null) return fehler("runde fehlt", 400);
 
     if (sitzung.zustand === "sammeln" && runde === sitzung.runde) {
+        const abbruch = await gebremst(env.BREMSE, request, "beitragen");
+        if (abbruch !== null) return abbruch;
+
         const karten = kartenLesen(rumpf.rezepte);
         const versatz = sitzung.gastgeber === kennung ? 0 : 1;
         const code = sitzung.code;
@@ -575,10 +675,11 @@ async function beitragen(sitzung: Sitzung, kennung: string, rumpf: Record<string
             ...letzterZug,
             env.DB.prepare(BEITRAG_VERMERKEN).bind(code, kennung, runde),
             env.DB.prepare(FRIST_STARTEN).bind(code, jetzt()),
+            env.DB.prepare(KARTEN_ZAEHLEN).bind(code),
             env.DB.prepare(STAPEL_STEHT).bind(code),
             env.DB.prepare(OHNE_GESPEICHERTE_WEITER).bind(code),
             env.DB.prepare(NICHTS_MEHR_DA).bind(code),
-            env.DB.prepare("UPDATE sitzungen SET stand_nr = stand_nr + 1 WHERE code = ?1").bind(code),
+            env.DB.prepare(STAND_WEITERZAEHLEN).bind(code),
         ]);
     }
     return standBauen(env, sitzung.code, kennung, ganzzahl(rumpf.kenntRunde));
@@ -596,6 +697,7 @@ async function abstimmen(sitzung: Sitzung, kennung: string, rumpf: Record<string
     const code = sitzung.code;
     const zeitpunkt = jetzt();
     const anweisungen: D1PreparedStatement[] = [];
+    const karten = new Set<number>();
     for (const eintrag of rumpf.stimmen.slice(0, MAX_STIMMEN_JE_ANFRAGE)) {
         if (typeof eintrag !== "object" || eintrag === null) continue;
         const roh = eintrag as Record<string, unknown>;
@@ -609,15 +711,24 @@ async function abstimmen(sitzung: Sitzung, kennung: string, rumpf: Record<string
             anweisungen.push(
                 env.DB.prepare(STIMME_SPEICHERN).bind(code, kennung, rezeptId, roh.mag ? 1 : 0, zeitpunkt + anweisungen.length),
             );
+        } else {
+            continue;
         }
+        karten.add(rezeptId);
     }
 
     if (anweisungen.length > 0) {
+        if (!zaehlerGelten(sitzung)) await nachzaehlen(env, code);
+        const kennungen = JSON.stringify([...karten]);
         await env.DB.batch([
+            env.DB.prepare(ENTSCHEIDUNGEN_ABZIEHEN).bind(code, kennung, kennungen),
+            env.DB.prepare(TREFFER_ABZIEHEN).bind(code, kennungen),
             ...anweisungen,
+            env.DB.prepare(ENTSCHEIDUNGEN_DAZUZAEHLEN).bind(code, kennung, kennungen),
+            env.DB.prepare(TREFFER_DAZUZAEHLEN).bind(code, kennungen),
             env.DB.prepare(ZIEL_ERREICHT).bind(code),
             env.DB.prepare(STAPEL_DURCH).bind(code),
-            env.DB.prepare("UPDATE sitzungen SET stand_nr = stand_nr + 1 WHERE code = ?1").bind(code),
+            env.DB.prepare(STAND_WEITERZAEHLEN).bind(code),
         ]);
     }
     return standBauen(env, code, kennung, ganzzahl(rumpf.kenntRunde));
@@ -627,12 +738,13 @@ async function abstimmen(sitzung: Sitzung, kennung: string, rumpf: Record<string
 async function weitermachen(sitzung: Sitzung, kennung: string, rumpf: Record<string, unknown>, env: Env): Promise<Response> {
     if (sitzung.gastgeber !== kennung) return fehler("nur wer eroeffnet hat, entscheidet das", 403);
 
-    await env.DB.prepare(
-        "UPDATE sitzungen SET zustand = 'sammeln', runde = runde + 1, quelle = 'neu', beitrag_seit = NULL, " +
-            "stand_nr = stand_nr + 1 WHERE code = ?1 AND zustand = 'frage'",
-    )
-        .bind(sitzung.code)
-        .run();
+    await env.DB.batch([
+        env.DB.prepare(
+            "UPDATE sitzungen SET zustand = 'sammeln', runde = runde + 1, quelle = 'neu', karten = 0, " +
+                `beitrag_seit = NULL, ${STAND_WEITER} WHERE code = ?1 AND zustand = 'frage'`,
+        ).bind(sitzung.code),
+        env.DB.prepare(ENTSCHEIDUNGEN_AUF_NULL).bind(sitzung.code),
+    ]);
     return standBauen(env, sitzung.code, kennung, ganzzahl(rumpf.kenntRunde));
 }
 
@@ -645,7 +757,7 @@ async function weitermachen(sitzung: Sitzung, kennung: string, rumpf: Record<str
 async function beenden(sitzung: Sitzung, kennung: string, rumpf: Record<string, unknown>, env: Env): Promise<Response> {
     const grund = sitzung.gastgeber === kennung ? "gastgeber" : "verlassen";
     await env.DB.prepare(
-        "UPDATE sitzungen SET zustand = 'beendet', ende_grund = ?2, stand_nr = stand_nr + 1 " +
+        `UPDATE sitzungen SET zustand = 'beendet', ende_grund = ?2, ${STAND_WEITER} ` +
             "WHERE code = ?1 AND zustand != 'beendet'",
     )
         .bind(sitzung.code, grund)
@@ -740,7 +852,7 @@ async function inhaltSpeichern(sitzung: Sitzung, kennung: string, rumpf: Record<
     const [gespeichert] = await env.DB.batch([
         env.DB.prepare(INHALT_SPEICHERN).bind(code, rezeptId, gepackt, kennung),
         env.DB.prepare(
-            "UPDATE sitzungen SET stand_nr = stand_nr + 1 WHERE code = ?1 " +
+            `${STAND_WEITERZAEHLEN} ` +
                 "AND EXISTS (SELECT 1 FROM inhalte WHERE code = ?1 AND rezept_id = ?2)",
         ).bind(code, rezeptId),
     ]);
@@ -780,7 +892,8 @@ export async function v2(request: Request, env: Env): Promise<Response | null> {
     const url = new URL(request.url);
 
     if (url.pathname === "/v2/sitzung") {
-        return request.method === "POST" ? anlegen(request, env) : fehler("nicht gefunden", 404);
+        if (request.method !== "POST") return fehler("nicht gefunden", 404);
+        return (await gebremst(env.BREMSE_EROEFFNEN, request, "eroeffnen")) ?? anlegen(request, env);
     }
 
     const teile = PFAD.exec(url.pathname);
@@ -819,7 +932,9 @@ export async function v2(request: Request, env: Env): Promise<Response | null> {
 
     const rumpf = await rumpfLesen(request);
     if (rumpf === null) return fehler("ungueltige Anfrage", 400);
-    if (aktion === "beitreten") return beitreten(code, rumpf, env);
+    if (aktion === "beitreten") {
+        return (await gebremst(env.BREMSE, request, "beitreten")) ?? beitreten(code, rumpf, env);
+    }
 
     const kennung = teilnehmerId(rumpf.teilnehmer);
     const geladen = await ladenFuer(env, code, kennung);
@@ -833,7 +948,7 @@ export async function v2(request: Request, env: Env): Promise<Response | null> {
         case "start":
             return starten(sitzung, ich, rumpf, env);
         case "beitrag":
-            return beitragen(sitzung, ich, rumpf, env);
+            return beitragen(request, sitzung, ich, rumpf, env);
         case "stimmen":
             return abstimmen(sitzung, ich, rumpf, env);
         case "weiter":
