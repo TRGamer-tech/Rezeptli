@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.multiplayer.PairingError
@@ -151,6 +152,8 @@ data class MultiplayerActions(
     val onListDismiss: () -> Unit = {},
     val onAddToShoppingList: (Int) -> Unit = {},
     val onNewRound: () -> Unit = {},
+    /** Die Runde beim Dienst sofort loeschen - nur wer sie eroeffnet hat. */
+    val onDelete: () -> Unit = {},
     /** Fertig mit den Treffern: hinaus aus der gemeinsamen Runde. */
     val onDone: () -> Unit = {},
     val onDismissError: () -> Unit = {},
@@ -175,10 +178,22 @@ fun MultiplayerRoute(
     // Mitten in einer Runde fuehrt "Zurueck" nicht einfach hinaus - ein versehentlicher
     // Wisch vom Rand haette sonst die ganze Runde gekostet.
     BackHandler(enabled = laeuft) { verlassenFragen = true }
+    // Bei den Treffern ist "Zurueck" dasselbe wie "Fertig": Erst damit ist die Runde vergessen.
+    BackHandler(enabled = uiState.step == MultiplayerStep.TREFFER) {
+        viewModel.onLeave()
+        onBack()
+    }
+
+    // Zuegig nachgefragt wird nur, solange jemand hinschaut.
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVisibilityChange(visible = true)
+        onStopOrDispose { viewModel.onVisibilityChange(visible = false) }
+    }
 
     if (verlassenFragen) {
         LeaveDialog(
             code = uiState.code,
+            isHost = uiState.isHost,
             onPause = {
                 verlassenFragen = false
                 viewModel.onLeave()
@@ -191,6 +206,10 @@ fun MultiplayerRoute(
                 val nichtsZuZeigen = uiState.step == MultiplayerStep.LOBBY
                 viewModel.onEndRound()
                 if (nichtsZuZeigen) onBack()
+            },
+            onDelete = {
+                verlassenFragen = false
+                viewModel.onDeleteRound()
             },
             onDismiss = { verlassenFragen = false },
         )
@@ -241,6 +260,7 @@ fun MultiplayerRoute(
             onAddToShoppingList = viewModel::onAddToShoppingList,
             onAddToPlan = viewModel::onAddToPlan,
             onNewRound = viewModel::onNewRound,
+            onDelete = viewModel::onDeleteRound,
             onDone = {
                 viewModel.onLeave()
                 onBack()
@@ -377,6 +397,7 @@ private fun StartStep(uiState: MultiplayerUiState, actions: MultiplayerActions) 
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (uiState.isDeleted) ResultNote(stringResource(R.string.zuzweit_geloescht))
         uiState.resumableCode?.let { code ->
             ResumeCard(code = code, isBusy = uiState.isBusy, onResume = actions.onResume)
         }
@@ -610,11 +631,33 @@ private fun ResumeCard(code: String, isBusy: Boolean, onResume: () -> Unit) {
 }
 
 @Composable
-private fun LeaveDialog(code: String, onPause: () -> Unit, onEnd: () -> Unit, onDismiss: () -> Unit) {
+private fun LeaveDialog(
+    code: String,
+    isHost: Boolean,
+    onPause: () -> Unit,
+    onEnd: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.zuzweit_verlassen_titel)) },
-        text = { Text(stringResource(R.string.zuzweit_verlassen_text, code)) },
+        text = {
+            Column(
+                // Mit grosser Schrift ist der Text laenger als ein kleiner Bildschirm.
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.zuzweit_verlassen_text, code))
+                // Loeschen nimmt der Dienst nur von der Person an, die eroeffnet hat.
+                if (isHost) {
+                    Text(stringResource(R.string.zuzweit_verlassen_loeschen))
+                    BouncyTextButton(onClick = onDelete) {
+                        Text(stringResource(R.string.zuzweit_loeschen), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
         confirmButton = {
             BouncyTextButton(onClick = onDismiss) { Text(stringResource(R.string.zuzweit_weiterwischen)) }
         },
@@ -1131,6 +1174,7 @@ private fun MatchesStep(uiState: MultiplayerUiState, actions: MultiplayerActions
                     .fillMaxWidth()
                     .heightIn(min = 52.dp),
             ) { Text(stringResource(R.string.zuzweit_fertig)) }
+            DeleteRound(uiState = uiState, onDelete = actions.onDelete)
         }
         return
     }
@@ -1292,6 +1336,8 @@ private fun MatchActions(uiState: MultiplayerUiState, actions: MultiplayerAction
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
         ) { Text(stringResource(R.string.zuzweit_neue_runde)) }
+
+        DeleteRound(uiState = uiState, onDelete = actions.onDelete)
     }
 
     if (stand.askToReplace > 0) {
@@ -1346,6 +1392,49 @@ private fun DoneButton(used: Boolean, enabled: Boolean, onClick: () -> Unit) {
         BouncyFilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier) {
             Text(stringResource(R.string.zuzweit_fertig))
         }
+    }
+}
+
+/**
+ * "Runde sofort loeschen" - nur fuer die Person, die eroeffnet hat; von niemand anderem nimmt der
+ * Dienst es an.
+ *
+ * Die Rueckfrage sagt, was dabei verloren geht: Die andere Person kann danach nicht mehr
+ * uebernehmen, was sie noch nicht uebernommen hat.
+ */
+@Composable
+private fun DeleteRound(uiState: MultiplayerUiState, onDelete: () -> Unit) {
+    var fragt by remember { mutableStateOf(false) }
+
+    when {
+        uiState.isDeleted -> ResultNote(stringResource(R.string.zuzweit_geloescht))
+
+        uiState.isHost -> BouncyTextButton(
+            onClick = { fragt = true },
+            enabled = !uiState.isBusy && !uiState.import.isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) { Text(stringResource(R.string.zuzweit_loeschen), color = MaterialTheme.colorScheme.error) }
+    }
+
+    if (fragt) {
+        AlertDialog(
+            onDismissRequest = { fragt = false },
+            title = { Text(stringResource(R.string.zuzweit_loeschen_titel)) },
+            text = { Text(stringResource(R.string.zuzweit_loeschen_text)) },
+            confirmButton = {
+                BouncyTextButton(
+                    onClick = {
+                        fragt = false
+                        onDelete()
+                    },
+                ) { Text(stringResource(R.string.zuzweit_loeschen), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                BouncyTextButton(onClick = { fragt = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 }
 
@@ -1637,6 +1726,8 @@ private fun PairingError.messageRes(): Int = when (this) {
     PairingError.EXPIRED -> R.string.mehrspieler_fehler_abgelaufen
     PairingError.FULL -> R.string.mehrspieler_fehler_voll
     PairingError.OUTDATED -> R.string.mehrspieler_fehler_veraltet
+    PairingError.TOO_LATE -> R.string.zuzweit_fehler_zu_spaet
+    PairingError.NOT_DELETED -> R.string.zuzweit_fehler_nicht_geloescht
     PairingError.UNKNOWN -> R.string.mehrspieler_fehler_unbekannt
 }
 

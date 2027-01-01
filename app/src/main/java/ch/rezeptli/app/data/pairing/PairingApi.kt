@@ -44,10 +44,16 @@ internal object PairingApi {
         put("einschraenkungen", restrictionsJson(restrictions))
     }
 
-    fun joinBody(participantId: String, restrictions: DietaryFilter, knownRound: Int): JsonObject = buildJsonObject {
+    fun joinBody(
+        participantId: String,
+        restrictions: DietaryFilter,
+        knownRound: Int,
+        addRestrictions: Boolean = false,
+    ): JsonObject = buildJsonObject {
         put("teilnehmer", participantId)
         put("einschraenkungen", restrictionsJson(restrictions))
         put("kenntRunde", knownRound)
+        if (addRestrictions) put("angabenErgaenzen", true)
     }
 
     fun settingsBody(participantId: String, target: Int, course: CourseChoice, source: RoundSource): JsonObject =

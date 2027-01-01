@@ -303,6 +303,15 @@ class PairingApiTest {
     }
 
     @Test
+    fun `nachgetragen wird nur auf ausdruecklichen Wunsch`() {
+        val gewoehnlich = PairingApi.joinBody("ich", DietaryFilter(), knownRound = -1)
+        val nachgetragen = PairingApi.joinBody("ich", DietaryFilter(), knownRound = -1, addRestrictions = true)
+
+        assertEquals(setOf("teilnehmer", "einschraenkungen", "kenntRunde"), gewoehnlich.keys)
+        assertEquals("true", nachgetragen["angabenErgaenzen"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `beim Eroeffnen und Beitreten gehen die eigenen Angaben getrennt nach ihrer Bedeutung mit`() {
         val meine = DietaryFilter(
             diets = setOf(Diet.PESCETARISCH),

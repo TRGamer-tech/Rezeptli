@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import ch.rezeptli.app.BuildConfig
 import ch.rezeptli.app.data.local.settingsFile
+import ch.rezeptli.app.data.web.await
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.multiplayer.PairingError
 import ch.rezeptli.app.domain.multiplayer.PairingResult
@@ -32,6 +33,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.io.encoding.Base64
@@ -60,11 +62,12 @@ class PairingRepositoryImpl @Inject constructor(
         code: String,
         restrictions: DietaryFilter,
         knownRound: Int,
+        addRestrictions: Boolean,
     ): PairingResult<RoundState> {
         val cleaned = code.normalizeCode()
         if (cleaned.isEmpty()) return PairingResult.Failure(PairingError.UNKNOWN_CODE)
 
-        val body = PairingApi.joinBody(participantId(), restrictions, knownRound)
+        val body = PairingApi.joinBody(participantId(), restrictions, knownRound, addRestrictions)
         return post("$BASE_URL/sitzung/$cleaned/beitreten", body, PairingApi::stateFrom)
     }
 
@@ -169,23 +172,34 @@ class PairingRepositoryImpl @Inject constructor(
             transform,
         )
 
+    /**
+     * Mit einer Grenze fuer den ganzen Aufruf: Eine Stimme, die im Funkloch haengen blieb, hielt sonst
+     * bis zu einer Dreiviertelminute alle auf, die nach ihr kamen.
+     */
+    private val http by lazy {
+        client
+            .newBuilder()
+            .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
+
     private suspend fun <T> execute(
         request: Request,
         transform: (JsonObject) -> T,
     ): PairingResult<T> = withContext(ioDispatcher) {
         try {
-            val call = client.newCall(request)
-            call.execute().use { response ->
+            http.newCall(request).await { response ->
                 if (!response.isSuccessful) {
-                    return@withContext PairingResult.Failure(PairingApi.errorFor(response.code))
-                }
-                val text = response.body?.string().orEmpty()
-                val parsed = if (text.isBlank()) {
-                    JsonObject(emptyMap())
+                    PairingResult.Failure(PairingApi.errorFor(response.code))
                 } else {
-                    json.parseToJsonElement(text).jsonObject
+                    val text = response.body?.string().orEmpty()
+                    val parsed = if (text.isBlank()) {
+                        JsonObject(emptyMap())
+                    } else {
+                        json.parseToJsonElement(text).jsonObject
+                    }
+                    PairingResult.Success(transform(parsed))
                 }
-                PairingResult.Success(transform(parsed))
             }
         } catch (exception: IOException) {
             PairingResult.Failure(PairingError.NO_CONNECTION)
@@ -205,5 +219,8 @@ class PairingRepositoryImpl @Inject constructor(
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         val PARTICIPANT_KEY = stringPreferencesKey("teilnehmer_kennung")
         const val PARTICIPANT_BYTES = 16
+
+        /** Genug, um auch ueber ein schwaches Netz ein paar hundert Karten abzugeben. */
+        const val CALL_TIMEOUT_SECONDS = 25L
     }
 }

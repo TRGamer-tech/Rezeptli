@@ -106,10 +106,17 @@
 
     <!-- Zu zweit: Filter, Fortsetzen, Verlassen -->
     <string name="zuzweit_fortsetzen_titel">Runde %1$s unterbrochen</string>
-    <string name="zuzweit_fortsetzen_text">Mach dort weiter, wo du aufgehört hast – mit demselben Stapel und deinen bisherigen Entscheidungen.</string>
+    <string name="zuzweit_fortsetzen_text">Mach dort weiter, wo du aufgehört hast – mit demselben Stapel und deinen bisherigen Entscheidungen. Ist sie schon zu Ende, findest du hier eure Treffer.</string>
     <string name="zuzweit_fortsetzen">Runde fortsetzen</string>
     <string name="zuzweit_verlassen_titel">Runde verlassen?</string>
     <string name="zuzweit_verlassen_text">Unterbrechen: Du kannst die Runde %1$s später fortsetzen.\n\nBeenden: Die Runde endet für euch beide. Was ihr bis dahin gemeinsam gefunden habt, bleibt.</string>
+    <string name="zuzweit_verlassen_loeschen">Löschen: Die Runde verschwindet sofort beim Dienst, für euch beide – auch, was ihr schon gefunden habt.</string>
+    <string name="zuzweit_loeschen">Runde sofort löschen</string>
+    <string name="zuzweit_loeschen_titel">Runde jetzt löschen?</string>
+    <string name="zuzweit_loeschen_text">Titel, Stimmen und eure Angaben verschwinden sofort beim Dienst. Was dein Gegenüber noch nicht übernommen hat, lässt sich dort dann nicht mehr holen. Von selbst wird die Runde spätestens nach zwölf Stunden gelöscht.</string>
+    <string name="zuzweit_geloescht">Die Runde ist beim Dienst gelöscht.</string>
+    <string name="zuzweit_fehler_nicht_geloescht">Noch nicht gelöscht: Der Dienst war nicht erreichbar. Versuch es noch einmal – spätestens nach zwölf Stunden verschwindet die Runde von selbst.</string>
+    <string name="zuzweit_fehler_zu_spaet">Die Runde hat schon begonnen: Was du an deinen Angaben geändert hast, gilt hier nicht mehr. Ist es wichtig, macht eine neue Runde auf.</string>
     <string name="zuzweit_weiterwischen">Hierbleiben</string>
     <string name="zuzweit_unterbrechen">Unterbrechen</string>
     <string name="zuzweit_beenden">Beenden</string>

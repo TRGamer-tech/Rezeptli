@@ -1,6 +1,8 @@
 package ch.rezeptli.app.keyboard
 
 import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -177,10 +179,12 @@ class KeyboardSpaceTest {
      * Tippt ins Feld, bis die Tastatur aufgeht, und gibt ihre Oberkante zurueck.
      *
      * Ein Tipp genuegt nicht immer: Gleich nach dem Start kann das Startbild der App noch ueber
-     * dem Fenster liegen und ihn abfangen.
+     * dem Fenster liegen und ihn abfangen. Und manchmal haengt im Emulator die Tastatur selbst -
+     * dann hilft nur, sie neu zu starten.
      */
     private fun oeffneTastatur(feld: SemanticsNodeInteraction): Int {
-        repeat(VERSUCHE) {
+        repeat(VERSUCHE * 2) { versuch ->
+            if (versuch == VERSUCHE) starteTastaturNeu()
             feld.performClick()
             val offen = runCatching {
                 composeTestRule.waitUntil(timeoutMillis = KURZ_MS) { tastatur() > 0 }
@@ -188,6 +192,17 @@ class KeyboardSpaceTest {
             if (offen) return oberkanteDerTastatur()
         }
         return oberkanteDerTastatur()
+    }
+
+    private fun starteTastaturNeu() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val tastatur = Settings.Secure.getString(
+            instrumentation.targetContext.contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD,
+        )
+        val paket = tastatur?.substringBefore('/')?.takeIf { it.isNotBlank() } ?: return
+        instrumentation.uiAutomation.executeShellCommand("am force-stop $paket").close()
+        SystemClock.sleep(NEUSTART_MS)
     }
 
     /** Wartet, bis die Tastatur offen ist und nicht mehr waechst, und gibt ihre Oberkante zurueck. */
@@ -416,6 +431,7 @@ class KeyboardSpaceTest {
         const val WARTEN_MS = 20_000L
         const val KURZ_MS = 4_000L
         const val VERSUCHE = 4
+        const val NEUSTART_MS = 1_500L
         const val RUHE_MS = 5_000L
     }
 }

@@ -8,6 +8,7 @@ import ch.rezeptli.app.domain.multiplayer.ActiveRound
 import ch.rezeptli.app.domain.multiplayer.ActiveRoundRepository
 import ch.rezeptli.app.domain.multiplayer.PairingError
 import ch.rezeptli.app.domain.multiplayer.PairingResult
+import ch.rezeptli.app.domain.multiplayer.RoundCode
 import ch.rezeptli.app.domain.multiplayer.RoundEnd
 import ch.rezeptli.app.domain.multiplayer.RoundOffer
 import ch.rezeptli.app.domain.multiplayer.RoundPhase
@@ -48,19 +49,24 @@ import ch.rezeptli.app.domain.usecase.ObserveRoundUseCase
 import ch.rezeptli.app.domain.usecase.ShareOwnMatchesUseCase
 import ch.rezeptli.app.presentation.swipe.CardInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /** Wo in einer gemeinsamen Runde man gerade steht. */
@@ -124,6 +130,8 @@ data class MultiplayerUiState(
     val matches: List<SharedRecipe> = emptyList(),
     /** Der Dienst ist gerade nicht erreichbar - es wird weiter versucht. */
     val isOffline: Boolean = false,
+    /** Die Runde ist beim Dienst geloescht, auf ausdruecklichen Wunsch. */
+    val isDeleted: Boolean = false,
     /** Die Angaben zur angetippten Karte, solange das Blatt offen ist. */
     val info: CardInfo? = null,
     /**
@@ -305,14 +313,23 @@ class MultiplayerViewModel @Inject constructor(
     private var nextSequence = 0L
     private var isSending = false
 
+    /** Die Runde, wie sie auf dem Geraet gemerkt ist - samt dem, was den Dienst noch nicht erreicht hat. */
+    private var remembered: ActiveRound? = null
+
     /** Die Runde, fuer die gerade Karten zusammengestellt werden. */
     private var contributingRound = NO_ROUND
 
     /** Karten aus einer eigenen Wischrunde - sie kommen mit dem ersten Beitrag in den Stapel. */
     private var selection: List<SharedRecipe> = emptyList()
 
-    /** Unbeantwortete Aenderungen an den Einstellungen - solange gilt, was hier getippt wurde. */
-    private var settingsInFlight = 0
+    /** Hier gewaehlte Einstellungen, von denen der Dienst noch nichts weiss - solange gilt, was hier steht. */
+    private var settingsUnsent = false
+
+    /** Einstellungen gehen nacheinander hinaus: Sonst koennte ein aelterer Tipp den neueren ueberholen. */
+    private var settingsLock = Mutex()
+
+    /** Hat jemand die eigenen Angaben geaendert, seit sie zuletzt an eine Runde gingen? */
+    private var ownChanged = false
 
     /**
      * Zaehlt jedes Betreten und Verlassen einer Runde. Eine Antwort, die fuer eine fruehere
@@ -320,6 +337,9 @@ class MultiplayerViewModel @Inject constructor(
      */
     private var visit = 0
     private var pollJob: Job? = null
+
+    /** Ist der Bildschirm zu sehen? Davon haengt ab, wie oft beim Dienst nachgefragt wird. */
+    private val watched = MutableStateFlow(true)
 
     /** Zaehlt die Frist herunter, bis die Runde auch ohne die fehlenden Karten beginnt. */
     private var waitJob: Job? = null
@@ -355,8 +375,10 @@ class MultiplayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val runde = activeRounds.load()?.takeUnless { it.isExpired(System.currentTimeMillis()) }
-            if (runde == null) activeRounds.clear()
+            val gemerkt = activeRounds.load()
+            val runde = gemerkt?.takeUnless { it.isExpired(System.currentTimeMillis()) }
+            remembered = gemerkt
+            if (runde == null) remember(null)
             _uiState.update { it.copy(resumableCode = runde?.code) }
         }
         // Die Vorlieben werden mitgelesen, nicht nur einmal geholt: Dieser Bildschirm bleibt
@@ -364,7 +386,8 @@ class MultiplayerViewModel @Inject constructor(
         // zurueckkommt, eroeffnete die naechste Runde sonst mit dem alten Stand - und das
         // Gegenueber erfuhr von den Pilzen nichts.
         viewModelScope.launch {
-            profileRepository.profile.distinctUntilChanged().collect { profile ->
+            profileRepository.profile.distinctUntilChanged().collectIndexed { index, profile ->
+                if (index > 0) ownChanged = true
                 _uiState.update { it.copy(own = profile) }
             }
         }
@@ -373,7 +396,9 @@ class MultiplayerViewModel @Inject constructor(
     // ------------------------------------------------------------------ vor der Runde
 
     fun onCodeInputChange(value: String) {
-        _uiState.update { it.copy(codeInput = value.uppercase().take(MAX_CODE_LENGTH), error = null) }
+        // Eingefuegt wird meist die ganze Einladung, nicht bloss der Code.
+        val code = RoundCode.findIn(value) ?: value.uppercase().take(MAX_CODE_LENGTH)
+        _uiState.update { it.copy(codeInput = code, error = null) }
     }
 
     fun onOwnMainDiet(diet: Diet?) = editOwn { ProfileEdits.mainDiet(it, diet) }
@@ -391,6 +416,7 @@ class MultiplayerViewModel @Inject constructor(
     /** Aendert die eigenen Angaben nur fuer diese Runde - gespeichert wird davon nichts. */
     private fun editOwn(change: (UserProfile) -> UserProfile) {
         if (_uiState.value.step != MultiplayerStep.START) return
+        ownChanged = true
         _uiState.update { it.copy(own = change(it.own)) }
     }
 
@@ -423,6 +449,10 @@ class MultiplayerViewModel @Inject constructor(
     /**
      * Setzt eine unterbrochene Runde fort. Der Dienst kennt das Geraet schon und gibt Stand,
      * Stapel und die eigenen bisherigen Entscheidungen zurueck.
+     *
+     * Wurden die eigenen Angaben seither geaendert, kommen sie mit: In der Lobby faellt oft erst
+     * auf, dass die Nuesse fehlen. Ist es dafuer zu spaet, sagt die App es - eine Unvertraeglichkeit
+     * still zu uebergehen waere das Letzte, was sie tun darf.
      */
     fun onResume() {
         if (_uiState.value.isBusy) return
@@ -435,13 +465,23 @@ class MultiplayerViewModel @Inject constructor(
                 return@launch
             }
 
-            when (val result = pairing.joinRound(runde.code, _uiState.value.ownRestrictions)) {
-                is PairingResult.Success -> enter(result.value)
+            val eigene = _uiState.value.ownRestrictions
+            val nachgetragen = ownChanged
+            when (val result = pairing.joinRound(runde.code, eigene, addRestrictions = nachgetragen)) {
+                is PairingResult.Success -> {
+                    // Mit sich selbst zusammengelegt: Der Dienst fuehrt "Rüebli" und "Rueebli" als
+                    // zwei Stichworte, die App als eines - das ist kein Unterschied, der zaehlt.
+                    val gilt = result.value.restrictions.let { it + it }
+                    enter(result.value, runde.unsentVotes)
+                    if (nachgetragen && gilt + eigene != gilt) {
+                        _uiState.update { it.copy(error = PairingError.TOO_LATE) }
+                    }
+                }
 
                 is PairingResult.Failure -> {
                     // Abgelaufen, geloescht oder inzwischen voll: Fortsetzen ist nicht mehr moeglich.
                     if (result.error != PairingError.NO_CONNECTION && result.error != PairingError.UNKNOWN) {
-                        activeRounds.clear()
+                        remember(null)
                         _uiState.update { it.copy(resumableCode = null) }
                     }
                     failBeforeRound(result.error)
@@ -454,21 +494,25 @@ class MultiplayerViewModel @Inject constructor(
         _uiState.update { it.copy(isBusy = false, error = error) }
     }
 
-    /** Betritt eine Runde: merkt sie sich, uebernimmt den Stand und fragt ab jetzt regelmaessig nach. */
-    private fun enter(state: RoundState) {
+    /**
+     * Betritt eine Runde: merkt sie sich, uebernimmt den Stand und fragt ab jetzt regelmaessig nach.
+     *
+     * [unsent] sind Entscheidungen, die beim letzten Mal nicht mehr ankamen. Sie legen sich ueber
+     * das, was der Dienst kennt, und gehen mit dem ersten Nachfragen hinaus.
+     */
+    private fun enter(state: RoundState, unsent: List<SharedVote> = emptyList()) {
         visit += 1
         forgetStack()
         lastState = null
         contributingRound = NO_ROUND
-        settingsInFlight = 0
+        forgetSettings()
+        ownChanged = false
         chosenWeek = null
         overwritePlaces = emptyMap()
         weekReplaced = false
         selection = selectionHolder.take()
+        unsent.forEach(::enqueue)
 
-        viewModelScope.launch {
-            activeRounds.save(ActiveRound(code = state.code, isHost = state.isHost, expiresAt = state.expiresAt))
-        }
         _uiState.update {
             it.copy(
                 codeInput = "",
@@ -476,11 +520,56 @@ class MultiplayerViewModel @Inject constructor(
                 selectionCount = selection.size,
                 matches = emptyList(),
                 end = null,
+                isDeleted = false,
                 import = MatchImport(),
             )
         }
         apply(state)
-        watch(state.code)
+        remember(
+            ActiveRound(
+                code = state.code,
+                isHost = state.isHost,
+                expiresAt = state.expiresAt,
+                unsentVotes = pending.map { it.vote },
+            ),
+        )
+        // An einer fertigen Runde aendert sich nichts mehr.
+        if (state.phase != RoundPhase.BEENDET) watch(state.code)
+    }
+
+    /**
+     * Merkt sich die Runde auf dem Geraet, oder vergisst sie.
+     *
+     * Laeuft auch dann zu Ende, wenn der Bildschirm im selben Augenblick verschwindet - gerade
+     * beim Verlassen kommt es darauf an.
+     */
+    private fun remember(round: ActiveRound?) {
+        if (round == remembered) return
+        remembered = round
+        viewModelScope.launch(NonCancellable) {
+            if (round == null) activeRounds.clear() else activeRounds.save(round)
+        }
+    }
+
+    /**
+     * Vergisst eine fertige Runde, sobald es auf diesem Geraet nichts mehr mit ihr zu tun gibt: Die
+     * Treffer sind untergebracht, und was die andere Person von hier braucht, liegt bereit.
+     *
+     * Sonst stuende nach einem Neustart der App "Runde fortsetzen" da, und beim Verlassen die Frage,
+     * ob man Treffer verwerfen will, die laengst im Plan stehen.
+     */
+    private fun forgetIfSettled() {
+        val state = _uiState.value
+        val stand = state.import
+        val offen = stand.hasProblems ||
+            stand.askToReplace > 0 ||
+            (shareOwnMatches.wanted(state.matches) - shared).isNotEmpty()
+        if (state.step == MultiplayerStep.TREFFER && stand.hasOutcome && !offen) remember(null)
+    }
+
+    /** Haelt fest, was den Dienst noch nicht erreicht hat. Meist ist das nichts, und es wird nichts geschrieben. */
+    private fun rememberUnsent() {
+        remember(remembered?.copy(unsentVotes = pending.map { it.vote }))
     }
 
     // ------------------------------------------------------------------ Lobby
@@ -503,15 +592,37 @@ class MultiplayerViewModel @Inject constructor(
         val after = change(before)
         if (after == before) return
         _uiState.value = after
+        settingsUnsent = true
+        sendSettings()
+    }
 
+    private fun sendSettings() {
         val besuch = visit
-        settingsInFlight += 1
         viewModelScope.launch {
-            val result = pairing.configureRound(after.code, after.target, after.course, after.source)
-            if (besuch != visit) return@launch
-            settingsInFlight -= 1
-            handle(result)
+            val result = deliverSettings() ?: return@launch
+            if (besuch == visit) handle(result)
         }
+    }
+
+    /**
+     * Bringt dem Dienst bei, was auf dem Bildschirm steht. `null`, wenn er es schon weiss.
+     *
+     * Scheitert es, bleibt es offen, und das naechste Nachfragen versucht es wieder. Frueher
+     * ging eine Einstellung dann still verloren: Hier stand "7 Gerichte", gesucht wurden drei.
+     */
+    private suspend fun deliverSettings(): PairingResult<RoundState>? = settingsLock.withLock {
+        if (!settingsUnsent) return null
+        val besuch = visit
+        settingsUnsent = false
+        val state = _uiState.value
+        val result = pairing.configureRound(state.code, state.target, state.course, state.source)
+        if (result is PairingResult.Failure && besuch == visit) settingsUnsent = true
+        result
+    }
+
+    private fun forgetSettings() {
+        settingsUnsent = false
+        settingsLock = Mutex()
     }
 
     /** Schliesst die Lobby: Ab jetzt steuern beide ihre Karten bei. */
@@ -519,7 +630,10 @@ class MultiplayerViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.isHost || state.step != MultiplayerStep.LOBBY || state.isAlone || state.isBusy) return
         _uiState.update { it.copy(isBusy = true) }
-        act { pairing.startRound(state.code) }
+        act {
+            // Es beginnt, was auf dem Bildschirm steht - nicht, was davon schon angekommen ist.
+            deliverSettings().takeIf { it is PairingResult.Failure } ?: pairing.startRound(state.code)
+        }
     }
 
     // ------------------------------------------------------------------ Wischen
@@ -561,6 +675,8 @@ class MultiplayerViewModel @Inject constructor(
     private fun enqueue(vote: SharedVote) {
         pending += Queued(sequence = nextSequence, vote = vote)
         nextSequence += 1
+        // Kann sie nicht gleich hinaus, wird sie gemerkt - die App kann jeden Moment beendet werden.
+        if (isSending || _uiState.value.isOffline) rememberUnsent()
     }
 
     /**
@@ -588,6 +704,8 @@ class MultiplayerViewModel @Inject constructor(
                 val bis = sendung.last().sequence
                 pending.removeAll { it.sequence <= bis }
             }
+            // Nur wenn etwas liegen blieb oder liegen geblieben war: Im Normalfall schreibt das nichts.
+            if (result is PairingResult.Failure || remembered?.unsentVotes?.isNotEmpty() == true) rememberUnsent()
             handle(result)
             if (result is PairingResult.Success) flush()
         }
@@ -627,6 +745,47 @@ class MultiplayerViewModel @Inject constructor(
     }
 
     /**
+     * Loescht die Runde beim Dienst, sofort und fuer beide: Titel, Stimmen, Angaben, hinterlegte
+     * Rezepte. Das kann nur, wer sie eroeffnet hat.
+     *
+     * Stehen die Treffer schon da, bleiben sie auf diesem Bildschirm, bis man ihn verlaesst.
+     */
+    fun onDeleteRound() {
+        val state = _uiState.value
+        if (!state.isHost || state.code.isBlank() || state.isBusy || state.isDeleted) return
+        _uiState.update { it.copy(isBusy = true, error = null) }
+
+        val besuch = visit
+        viewModelScope.launch {
+            val result = pairing.closeRound(state.code)
+            if (besuch != visit) return@launch
+            // Gibt es sie dort nicht mehr, ist das Ziel auch erreicht.
+            val weg = result is PairingResult.Success ||
+                (result as? PairingResult.Failure)?.error in setOf(PairingError.UNKNOWN_CODE, PairingError.EXPIRED)
+            when {
+                // Nicht "keine Verbindung, wird nachgereicht": Geloescht wird nichts von selbst.
+                !weg -> _uiState.update { it.copy(isBusy = false, error = PairingError.NOT_DELETED) }
+
+                _uiState.value.step == MultiplayerStep.TREFFER -> {
+                    sharingJob?.cancel()
+                    remember(null)
+                    _uiState.update { it.copy(isBusy = false, isDeleted = true) }
+                }
+
+                else -> {
+                    leaveRound(resumable = null)
+                    _uiState.update { it.copy(isDeleted = true) }
+                }
+            }
+        }
+    }
+
+    /** Ist der Bildschirm zu sehen? Im Hintergrund und hinter einem anderen Tab nicht. */
+    fun onVisibilityChange(visible: Boolean) {
+        watched.value = visible
+    }
+
+    /**
      * Verlaesst den Bildschirm. Eine laufende Runde bleibt beim Dienst bestehen und laesst
      * sich fortsetzen; ist sie schon zu Ende, wird sie vergessen.
      */
@@ -641,6 +800,12 @@ class MultiplayerViewModel @Inject constructor(
     }
 
     private fun leaveRound(resumable: String?) {
+        // Was noch unterwegs war, reist beim Fortsetzen mit.
+        if (resumable == null) {
+            remember(null)
+        } else if (_uiState.value.isInRound) {
+            rememberUnsent()
+        }
         visit += 1
         pollJob?.cancel()
         waitJob?.cancel()
@@ -649,7 +814,7 @@ class MultiplayerViewModel @Inject constructor(
         forgetStack()
         lastState = null
         contributingRound = NO_ROUND
-        settingsInFlight = 0
+        forgetSettings()
         isSending = false
         shared.clear()
         failedMatches = emptyList()
@@ -657,7 +822,6 @@ class MultiplayerViewModel @Inject constructor(
         chosenWeek = null
         overwritePlaces = emptyMap()
         weekReplaced = false
-        if (resumable == null) viewModelScope.launch { activeRounds.clear() }
 
         _uiState.update {
             MultiplayerUiState(
@@ -697,13 +861,14 @@ class MultiplayerViewModel @Inject constructor(
         when (error) {
             PairingError.UNKNOWN_CODE, PairingError.EXPIRED, PairingError.OUTDATED -> roundLost(error)
             PairingError.NO_CONNECTION -> _uiState.update { it.copy(isBusy = false, isOffline = true) }
-            PairingError.FULL, PairingError.UNKNOWN -> _uiState.update { it.copy(isBusy = false, error = error) }
+            PairingError.FULL, PairingError.TOO_LATE, PairingError.NOT_DELETED, PairingError.UNKNOWN ->
+                _uiState.update { it.copy(isBusy = false, error = error) }
         }
     }
 
     private fun watch(code: String) {
         pollJob?.cancel()
-        pollJob = observeRound(code) {
+        pollJob = observeRound(code, watched) {
             val stand = lastState
             // Fehlt der Stapel der laufenden Runde, muss der Dienst den ganzen Stand schicken -
             // auch wenn sich seit dem letzten Mal nichts geaendert hat.
@@ -726,6 +891,7 @@ class MultiplayerViewModel @Inject constructor(
 
     private fun retry() {
         flush()
+        if (settingsUnsent) sendSettings()
         lastState?.let(::contributeIfNeeded)
     }
 
@@ -757,7 +923,9 @@ class MultiplayerViewModel @Inject constructor(
                 else -> emptyList()
             }
             val entschieden = if (haelt) history.toSet() else emptySet()
-            val eigeneEinstellungen = settingsInFlight > 0
+            // Was hier gewaehlt, aber noch nicht bestaetigt ist, gilt auf diesem Bildschirm weiter.
+            val eigeneEinstellungen =
+                state.phase == RoundPhase.LOBBY && (settingsUnsent || settingsLock.isLocked)
             current.copy(
                 step = stepFor(state, haelt, karten, entschieden),
                 code = state.code,
@@ -789,10 +957,12 @@ class MultiplayerViewModel @Inject constructor(
         when (state.phase) {
             RoundPhase.SAMMELN -> contributeIfNeeded(state)
 
+            // Gemerkt bleibt die Runde, bis die Treffer untergebracht oder verlassen sind: Beendet
+            // Android die App vorher, liegen sie beim Dienst noch da - und nur so kann dieses Geraet
+            // spaeter nachreichen, was der anderen Person von einem selbst erfassten Rezept fehlt.
             RoundPhase.BEENDET -> {
                 pollJob?.cancel()
                 dropPrepared()
-                viewModelScope.launch { activeRounds.clear() }
             }
 
             else -> Unit
@@ -841,7 +1011,10 @@ class MultiplayerViewModel @Inject constructor(
             repeat(SHARE_ATTEMPTS) { anlauf ->
                 if (besuch != visit) return@launch
                 shared += shareOwnMatches(state.code, matches.filter { it.recipeId in offen && it.recipeId !in shared })
-                if (shared.containsAll(offen)) return@launch
+                if (shared.containsAll(offen)) {
+                    forgetIfSettled()
+                    return@launch
+                }
                 delay(SHARE_RETRY_MS * (anlauf + 1))
             }
         }
@@ -857,7 +1030,8 @@ class MultiplayerViewModel @Inject constructor(
      */
     private fun prepareNextRound(state: RoundState) {
         val naechste = state.round + 1
-        if (prepared?.round == naechste) return
+        // Ohne Netz liesse sich keine Seite pruefen - heraus kaeme eine leere Vorbereitung.
+        if (prepared?.round == naechste || _uiState.value.isOffline) return
 
         val unterwegs = state.phase == RoundPhase.LAEUFT &&
             stackRound == state.round &&
@@ -930,7 +1104,8 @@ class MultiplayerViewModel @Inject constructor(
      *
      * Das kann einen Moment dauern (neue Rezepte werden an ihrer Seite geprueft) und laeuft
      * darum im Hintergrund. Scheitert das Abgeben am Netz, versucht es das naechste Nachfragen
-     * erneut.
+     * erneut - mit denselben Karten: Der Dienst wartet nur eine Minute, und neu zu suchen
+     * kostete davon bis zur Haelfte.
      */
     private fun contributeIfNeeded(state: RoundState) {
         if (state.phase != RoundPhase.SAMMELN || state.hasContributed || contributingRound == state.round) return
@@ -938,9 +1113,11 @@ class MultiplayerViewModel @Inject constructor(
         val besuch = visit
 
         viewModelScope.launch {
-            val vorbereitet = prepared?.takeIf { it.round == state.round && state.source == RoundSource.NEU }
-            val offers = vorbereitet?.offers?.await() ?: buildContribution(state, selection)
+            val vorbereitet = prepared?.takeIf { it.round == state.round }?.offers?.await()
+            // Eine leere Vorbereitung heisst meist: Das Netz war weg. Jetzt ist es da.
+            val offers = vorbereitet?.takeIf { it.isNotEmpty() } ?: buildContribution(state, selection)
             if (besuch != visit) return@launch
+            prepared = Prepared(state.round, CompletableDeferred(offers))
 
             val result = pairing.contribute(state.code, state.round, offers, stackRound)
             if (besuch != visit) return@launch
@@ -1088,6 +1265,7 @@ class MultiplayerViewModel @Inject constructor(
                 MatchAction.PLAN -> plan(bereit, probleme)
                 MatchAction.OVERWRITE -> overwrite(bereit, probleme, besuch)
             }
+            if (besuch == visit) forgetIfSettled()
         }
     }
 
@@ -1156,6 +1334,7 @@ class MultiplayerViewModel @Inject constructor(
                     ),
                 )
             }
+            forgetIfSettled()
         }
     }
 

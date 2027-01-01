@@ -67,6 +67,9 @@ class FakePairingRepository(
     /** So viele der naechsten Beitraege scheitern am Netz - alles andere klappt weiter. */
     var failNextContributions = 0
 
+    /** So viele der naechsten Einstellungen scheitern am Netz - alles andere klappt weiter. */
+    var failNextSettings = 0
+
     /** Was die App an Rezeptinhalten hinterlegt hat - nur selbst erfasste Treffer gehoeren hierher. */
     val sharedContents = linkedMapOf<Long, SharedContent>()
 
@@ -191,11 +194,13 @@ class FakePairingRepository(
         code: String,
         restrictions: DietaryFilter,
         knownRound: Int,
+        addRestrictions: Boolean,
     ): PairingResult<RoundState> {
         if (failWith == null && (!exists || code != CODE)) return PairingResult.Failure(PairingError.UNKNOWN_CODE)
         if (failWith == null && !iAmIn && phase != RoundPhase.LOBBY) return PairingResult.Failure(PairingError.FULL)
         return answer(knownRound) {
-            if (!iAmIn) {
+            // Nachtragen geht nur in der Lobby - danach steht fest, was gilt.
+            if (!iAmIn || (addRestrictions && phase == RoundPhase.LOBBY)) {
                 iAmIn = true
                 this.restrictions += restrictions
             }
@@ -207,11 +212,17 @@ class FakePairingRepository(
         target: Int,
         course: CourseChoice,
         source: RoundSource,
-    ): PairingResult<RoundState> = answer(NO_STACK) {
-        if (iAmHost && phase == RoundPhase.LOBBY) {
-            this.target = target
-            this.course = course
-            this.source = source
+    ): PairingResult<RoundState> {
+        if (failNextSettings > 0) {
+            failNextSettings -= 1
+            return PairingResult.Failure(PairingError.NO_CONNECTION)
+        }
+        return answer(NO_STACK) {
+            if (iAmHost && phase == RoundPhase.LOBBY) {
+                this.target = target
+                this.course = course
+                this.source = source
+            }
         }
     }
 
