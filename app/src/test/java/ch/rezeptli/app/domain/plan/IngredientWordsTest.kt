@@ -301,6 +301,7 @@ class IngredientWordsTest {
     @ValueSource(
         strings = [
             "500 g Ghackets", "500 g Ghackts", "500 g Gehacktes halb und halb", "500 g Gehacktes, halb und halb",
+            "4 Hamburger", "4 Hamburger-Patties", "4 Burger-Patties", "500 g Meatballs", "500 g Köttbullar",
         ],
     )
     fun `Hackfleisch ist`(text: String) {
@@ -310,8 +311,7 @@ class IngredientWordsTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(
         strings = [
-            "600 g Voressen", "600 g Ragout", "4 Plätzli", "4 Hamburger", "4 Hamburger-Patties", "4 Burger-Patties",
-            "500 g Meatballs", "500 g Köttbullar", "1 kg Rollbraten", "1 kg Schmorbraten", "1 kg Krustenbraten",
+            "600 g Voressen", "600 g Ragout", "4 Plätzli", "1 kg Rollbraten", "1 kg Schmorbraten", "1 kg Krustenbraten",
             "800 g Nierstück", "2 Markknochen", "2 Markbeine", "500 g Suppenknochen", "1 l Knochenbrühe",
             "2 dl Wildfond", "500 g Wildragout", "500 g Wildpfeffer", "1 Rehschlegel", "800 g Rehschulter",
             "800 g Gämspfeffer", "500 g Straussenfilet", "1 Päckchen Aspikpulver", "1 Päckchen Sulz",
@@ -387,6 +387,14 @@ class IngredientWordsTest {
         assertEquals(setOf(Intolerance.LAKTOSE, Intolerance.NUESSE), bought.allergens)
         assertEquals(DietClass.FLEISCH, recipe("Sonntagsessen", "600 g Ragout", "1 Zwiebel").diet)
         assertEquals(DietClass.VEGAN, recipe("Pilz-Ragout", "600 g Champignons", "1 Zwiebel").diet)
+    }
+
+    @Test
+    fun `ein Patty mit Tierangabe ist nur dieses Tier`() {
+        assertEquals(setOf(Dislike.POULET), line("4 Poulet-Patties").dislikes)
+        assertEquals(setOf(Dislike.RIND), line("4 Burger-Patties vom Rind").dislikes)
+        // Im Titel ist ein Hamburger ein Gericht - aus was, sagen die Zutaten.
+        assertEquals(DietClass.VEGAN, recipe("Hamburger", "1 Dose Kidneybohnen").diet)
     }
 
     @Test

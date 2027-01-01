@@ -48,7 +48,12 @@ class RecipeClassifier @Inject constructor() {
         val meatless = labels.any(MEATLESS_LABELS::matches) ||
             content.has(SUBSTITUTES) ||
             content.plantBased.any(::namesMeat)
-        val animalMentions = if (meatless) emptySet() else mentions
+        val animalMentions = when {
+            meatless -> emptySet()
+            // Steht "vegane Worcestersauce" auf der Liste, meint die Zubereitung dieselbe.
+            content.plantBased.any { FISH.isIn(it) } -> mentions - Mention.FISH
+            else -> mentions
+        }
 
         val listed = animalsIn(content)
         val animals = listed + mentionedAnimals(animalMentions, known = listed)
@@ -140,7 +145,7 @@ class RecipeClassifier @Inject constructor() {
      * Pesto", "200 g Löffelbiscuits"), wird darum mit [lists] gesucht: auf der Zutatenliste, nicht
      * im Titel.
      */
-    private class Content(val ingredients: List<Phrase>, title: Phrase, noted: List<Phrase>) {
+    private class Content(val ingredients: List<Phrase>, val title: Phrase, noted: List<Phrase>) {
         private val listed: List<Phrase> = ingredients + noted
         val everything: List<Phrase> = listed + title
         val real: List<Phrase> = everything.filterNot { PLANT_MARKER.isIn(it) }
@@ -170,7 +175,8 @@ class RecipeClassifier @Inject constructor() {
             if (pork) add(Dislike.SCHWEIN)
             if (lamb) add(Dislike.LAMM)
             if (OFFAL.isIn(phrase)) add(Dislike.INNEREIEN)
-            if (isMinced(phrase) && !poultry && !beef && !pork && !lamb && !FISH.isIn(phrase)) {
+            val isPatty = phrase !== content.title && hasMeatDish(MINCED_AS_INGREDIENT, phrase)
+            if ((isMinced(phrase) || isPatty) && !poultry && !beef && !pork && !lamb && !FISH.isIn(phrase)) {
                 add(Dislike.RIND)
                 add(Dislike.SCHWEIN)
             }
@@ -481,10 +487,14 @@ class RecipeClassifier @Inject constructor() {
          * In Aspik, Marshmallows und Gummibaerchen steckt Gelatine.
          */
         val MEAT_AS_INGREDIENT = lexicon.wordSet(
-            "=ragout, =plätzli, =hamburger, hamburgerpatt*, burgerpatt*, pattie, =patty, aspik, =sulz, marshmallow, " +
-                "gummibär",
-            except = "hamburgerbr, hamburgerbun, hamburgersemmel, hamburgersauce, hamburgergewürz, " +
-                "marshmallow fluff, *gewürz, *gewürzmischung",
+            "=ragout, =plätzli, aspik, =sulz, marshmallow, gummibär",
+            except = "marshmallow fluff, *gewürz, *gewürzmischung",
+        )
+
+        /** Ebenso aus Hackfleisch: "4 Burger-Patties" auf der Liste - nicht aber "4 Hamburger-Brötchen". */
+        val MINCED_AS_INGREDIENT = lexicon.wordSet(
+            "=hamburger, hamburgerpatt*, burgerpatt*, pattie, =patty",
+            except = "hamburgerbr, hamburgerbun, hamburgersemmel, hamburgersauce, *gewürz, *gewürzmischung",
         )
 
         /** Steht eines davon am Schluss der Zutat, ist es eine Wurst: "4 Wiener" - nicht aber "Wiener Boden". */
@@ -522,7 +532,7 @@ class RecipeClassifier @Inject constructor() {
 
         /** Hackfleisch in seinen Schreibweisen - ohne das blosse "gehackt". */
         val MINCED = lexicon.wordSet(
-            "hack*, ghackets, ghackts, faschiert*, =haschee",
+            "hack*, ghackets, ghackts, faschiert*, =haschee, köttbullar, meatball",
             except = "=hacken, =hacke, =hackt, hackbrett",
         )
         const val MINCED_NOUN = "gehacktes"
@@ -567,8 +577,8 @@ class RecipeClassifier @Inject constructor() {
                 "=hase, hasenpfeffer, hasenrücken, hasenkeule, hasenfilet, hasenragout, =gams, gams*, gäms*, " +
                 "pferde*, straussenfilet, bisonfilet, büffelfilet, wildbret, wildragout, wildpfeffer, wildfond, " +
                 "voressen, nierstück, rollbraten, schmorbraten, krustenbraten, markbein, markknochen, " +
-                "suppenknochen, knochenbrühe, knochenbouillon, köttbullar, meatball, bratenfond, bratensauce, " +
-                "bratensosse, bratenjus, =jus, demi glace, gelatine, lungenbraten, cevapcici, sucuk, merguez",
+                "suppenknochen, knochenbrühe, knochenbouillon, bratenfond, bratensauce, bratensosse, bratenjus, " +
+                "=jus, demi glace, gelatine, lungenbraten, cevapcici, sucuk, merguez",
             except = "fruchtfleisch, kürbisfleisch, kokosfleisch, kokosnussfleisch, tomatenfleisch, avocadofleisch, " +
                 "mangofleisch, melonenfleisch, krebsfleisch, krabbenfleisch, muschelfleisch, hummerfleisch, " +
                 "fischfleisch, orangenfleisch, olivenfleisch, pfirsichfleisch, birnenfleisch, apfelfleisch, " +
