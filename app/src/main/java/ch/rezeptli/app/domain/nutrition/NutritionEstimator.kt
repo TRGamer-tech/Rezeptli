@@ -115,6 +115,8 @@ object NutritionEstimator {
      */
     private fun householdMeasure(word: String, food: Food): Double? = when (word) {
         "cl" -> CENTILITRE * food.density
+        // So misst man in Oesterreich: "25 dag Topfen" sind 250 Gramm, nicht 25 Becher.
+        "dag", "dkg" -> DEKAGRAM
         "schuss" -> SPOON_ML * food.density
         "spritzer", "tropfen", "dash" -> DASH
         "handvoll", "hand" -> HANDFUL
@@ -145,6 +147,7 @@ object NutritionEstimator {
     private const val KILO = 1000.0
     private const val DECILITRE = 100.0
     private const val CENTILITRE = 10.0
+    private const val DEKAGRAM = 10.0
     private const val SPOON_ML = 15.0
     private const val TEASPOONS_PER_SPOON = 3.0
     private const val CUP_ML = 240.0

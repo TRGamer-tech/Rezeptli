@@ -118,6 +118,22 @@ class NutritionEstimatorTest {
     }
 
     @Test
+    fun `Dekagramm sind Gewichte und keine Stueckzahlen`() {
+        // "25 dag Topfen" waren 25 Becher: 5625 Kalorien statt 225.
+        assertUngefaehr(kcal("250 g Topfen"), kcal("25 dag Topfen"))
+        assertUngefaehr(kcal("500 g Erdäpfel"), kcal("50 dag Erdäpfel"))
+        assertUngefaehr(kcal("100 g Butter"), kcal("10 dkg Butter"))
+        assertUngefaehr(kcal("200 g Mehl"), kcal("20 dag Mehl"))
+    }
+
+    @Test
+    fun `eine Stange Sellerie ist keine Knolle`() {
+        assertTrue(kcal("2 Selleriestangen") < 20, "${kcal("2 Selleriestangen")}")
+        assertUngefaehr(kcal("3 Stangensellerie"), kcal("3 Stangen Sellerie"))
+        assertTrue(kcal("1 Sellerie") > 100, "die Knolle bleibt eine Knolle")
+    }
+
+    @Test
     fun `Stueckzahlen kennen ihr Gewicht`() {
         assertUngefaehr(83.0, kcal("1 Ei"), spiel = 0.02)
         assertUngefaehr(40.0, kcal("1 Zwiebel"), spiel = 0.01)
