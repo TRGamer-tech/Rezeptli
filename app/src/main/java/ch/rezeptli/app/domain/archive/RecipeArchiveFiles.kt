@@ -17,6 +17,22 @@ import javax.inject.Inject
 data class ArchiveSummary(
     val recipes: Int,
     val photos: Int,
+    /** So viele eigene Fotos fehlen in der Datei - weil sie sich nicht lesen oder nicht verkleinern liessen. */
+    val leftOut: Int = 0,
+)
+
+/**
+ * Wie gross die Fotos in einer neuen Exportdatei hoechstens sind: eines allein und alle zusammen.
+ *
+ * Mehr nimmt das Einlesen nicht an, auch nicht in aelteren Versionen der App. Die eigene Sicherung muss
+ * sich daran halten - sonst ist sie keine: Ein einziges Foto mit 30 Megabyte genuegte, und die ganze
+ * Datei liess sich nie mehr einlesen.
+ */
+data class PhotoLimits(
+    val single: Long = 25L * 1024 * 1024 - 1,
+    val total: Long = 2L * 1024 * 1024 * 1024,
+    /** Haben nicht alle Fotos zusammen Platz, geht jedes verkleinert mit, das groesser ist als das. */
+    val compact: Long = 1_500_000L,
 )
 
 /** Was aus einer Exportdatei gelesen wurde - die Fotos der Rezepte sind dann schon abgelegt. */
@@ -27,13 +43,19 @@ data class ReadArchive(
 )
 
 /** Schreibt die Sammlung als eine Datei: ein ZIP mit den Fotos und `rezepte.json`. */
-class RecipeArchiveWriter @Inject constructor() {
+class RecipeArchiveWriter internal constructor(private val limits: PhotoLimits) {
+    @Inject
+    constructor() : this(PhotoLimits())
+
     /**
      * Schreibt [recipes] und, wenn gewuenscht, die [preferences] nach [out] und schliesst [out].
      *
      * Eigene Fotos wandern als Dateien ins Archiv. Fotos, die im Netz liegen (bei Rezepten aus
      * dem Web), bleiben eine Adresse - sie mitzunehmen hiesse, fremde Bilder zu kopieren.
      * Laesst sich ein Foto nicht lesen, geht das Rezept ohne Foto mit, statt den Export zu kippen.
+     *
+     * Aeltere Versionen der App haben Fotos in voller Groesse abgelegt. Was die [limits] sprengt, geht
+     * verkleinert mit.
      */
     fun write(
         out: OutputStream,
@@ -42,31 +64,39 @@ class RecipeArchiveWriter @Inject constructor() {
         photos: PhotoFiles,
         preferences: ArchivedPreferences? = null,
     ): ArchiveSummary {
+        val own = recipes.mapNotNull { it.ownPhoto() }
+        val isCrowded = own.sumOf(photos::sizeOf) > limits.total
         var photoCount = 0
+        var photoBytes = 0L
         ZipOutputStream(out.buffered()).use { zip ->
             val archived = recipes.mapIndexed { index, recipe ->
-                val photo = recipe.photoUri?.takeIf { it.isNotBlank() }
-                val reference = when {
-                    photo == null -> null
-                    RecipeArchive.isWebAddress(photo) -> photo
-                    else -> photos.open(photo)?.use { input ->
-                        val name = "${RecipeArchive.PHOTO_FOLDER}${index + 1}.jpg"
-                        zip.putNextEntry(ZipEntry(name))
-                        input.copyTo(zip)
-                        zip.closeEntry()
-                        photoCount += 1
-                        name
-                    }
+                val photo = recipe.ownPhoto() ?: return@mapIndexed ArchivedRecipe(recipe, recipe.webPhoto())
+                val left = minOf(limits.single, limits.total - photoBytes)
+                val input = (if (isCrowded) photos.open(photo, minOf(limits.compact, left)) else null)
+                    ?: photos.open(photo, left)
+                val name = input?.use {
+                    val entry = "${RecipeArchive.PHOTO_FOLDER}${index + 1}.jpg"
+                    zip.putNextEntry(ZipEntry(entry))
+                    photoBytes += it.copyTo(zip)
+                    zip.closeEntry()
+                    photoCount += 1
+                    entry
                 }
-                ArchivedRecipe(recipe, reference)
+                ArchivedRecipe(recipe, name)
             }
             // Der Text kommt zuletzt: Erst jetzt steht fest, welche Fotos wirklich dabei sind.
             zip.putNextEntry(ZipEntry(RecipeArchive.JSON_ENTRY))
             zip.write(RecipeArchive.encode(archived, exportedAt, preferences).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
-        return ArchiveSummary(recipes = recipes.size, photos = photoCount)
+        return ArchiveSummary(recipes = recipes.size, photos = photoCount, leftOut = own.size - photoCount)
     }
+
+    private fun Recipe.webPhoto(): String? = photoUri?.takeIf(RecipeArchive::isWebAddress)
+
+    /** Ein Foto, das auf dem Telefon liegt - im Unterschied zu einer Adresse im Netz. */
+    private fun Recipe.ownPhoto(): String? =
+        photoUri?.takeIf { it.isNotBlank() && !RecipeArchive.isWebAddress(it) }
 }
 
 /**
@@ -76,7 +106,10 @@ class RecipeArchiveWriter @Inject constructor() {
  * Pfad benutzt (Fotos bekommen beim Ablegen einen neuen Namen), alles hat eine Obergrenze,
  * und als Foto zaehlt nur, was wie ein Bild anfaengt.
  */
-class RecipeArchiveReader @Inject constructor() {
+class RecipeArchiveReader internal constructor(private val maxPhotoBytes: Long) {
+    @Inject
+    constructor() : this(MAX_PHOTO_BYTES)
+
     /**
      * Liefert, was in [input] steht - die Fotos der Rezepte sind dann schon ueber [photos] abgelegt.
      *
@@ -98,6 +131,7 @@ class RecipeArchiveReader @Inject constructor() {
         }
 
         val saved = mutableMapOf<String, String>()
+        var isComplete = false
         try {
             var text: String? = null
             var photoBytes = 0L
@@ -117,7 +151,7 @@ class RecipeArchiveReader @Inject constructor() {
                             savePhoto(counting, photos)?.let { saved[name] = it }
                             // Ein "Foto" jenseits jeder Kameragroesse ist keines - hier wird abgebrochen
                             // statt weitergelesen: Ein Archiv kann beim Auspacken beliebig gross werden.
-                            if (counting.count >= MAX_PHOTO_BYTES) throw ArchiveException(ArchiveError.TOO_LARGE)
+                            if (counting.count >= maxPhotoBytes) throw ArchiveException(ArchiveError.TOO_LARGE)
                             photoBytes += counting.count
                             if (photoBytes > MAX_PHOTO_BYTES_TOTAL) throw ArchiveException(ArchiveError.TOO_LARGE)
                         }
@@ -137,18 +171,19 @@ class RecipeArchiveReader @Inject constructor() {
             // Fotos, auf die kein Rezept zeigt, haben auf dem Telefon nichts verloren.
             val used = recipes.mapNotNullTo(mutableSetOf()) { it.photoUri }
             saved.values.filterNot { it in used }.forEach(photos::delete)
+            isComplete = true
             return ReadArchive(recipes, content.preferences)
-        } catch (e: ArchiveException) {
-            saved.values.forEach(photos::delete)
-            throw e
+        } catch (_: StorageFullException) {
+            throw ArchiveException(ArchiveError.NO_SPACE)
         } catch (_: IOException) {
             // Abgeschnitten oder beschaedigt: Ein halbes Archiv ist keines.
-            saved.values.forEach(photos::delete)
             throw ArchiveException(ArchiveError.UNREADABLE)
         } catch (_: IllegalArgumentException) {
             // So meldet Java einen Eintrag, dessen Name kein gueltiger Text ist.
-            saved.values.forEach(photos::delete)
             throw ArchiveException(ArchiveError.UNREADABLE)
+        } finally {
+            // Was auch immer schiefging: Fotos ohne Rezept bleiben nicht liegen.
+            if (!isComplete) saved.values.forEach(photos::delete)
         }
     }
 
@@ -160,7 +195,7 @@ class RecipeArchiveReader @Inject constructor() {
         val header = ByteArray(HEADER_SIZE)
         val count = input.readFully(header)
         if (!looksLikeImage(header, count)) return null
-        return photos.save(SequenceInputStream(ByteArrayInputStream(header, 0, count), input), MAX_PHOTO_BYTES)
+        return photos.save(SequenceInputStream(ByteArrayInputStream(header, 0, count), input), maxPhotoBytes)
     }
 
     /** Zaehlt mit, wie viel gelesen wurde - ohne den Strom dahinter zu schliessen. */
@@ -187,8 +222,14 @@ class RecipeArchiveReader @Inject constructor() {
         private const val MAX_JSON_BYTES = 64L * 1024 * 1024
         private const val MAX_PHOTOS = 20_000
 
-        /** Ein Foto vom Telefon ist ein paar Megabyte gross. */
-        const val MAX_PHOTO_BYTES = 25L * 1024 * 1024
+        /**
+         * Ein Foto vom Telefon ist ein paar Megabyte gross, in voller Aufloesung auch einmal vierzig.
+         *
+         * Das ist mehr, als die App selbst hineinschreibt ([PhotoLimits]): Bis Version 1.2 schrieb sie auch
+         * Fotos in die Datei, die sie danach ablehnte. Solche Sicherungen sollen nicht verloren sein - und
+         * abgelegt wird ein grosses Foto ohnehin verkleinert.
+         */
+        private const val MAX_PHOTO_BYTES = 64L * 1024 * 1024
         private const val MAX_PHOTO_BYTES_TOTAL = 2L * 1024 * 1024 * 1024
         private const val MAX_OTHER_BYTES = 64L * 1024 * 1024
 

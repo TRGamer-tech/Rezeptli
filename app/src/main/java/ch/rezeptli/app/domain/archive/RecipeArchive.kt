@@ -48,6 +48,9 @@ enum class ArchiveError {
 
     /** Sie ist in Ordnung, enthaelt aber kein einziges Rezept. */
     EMPTY,
+
+    /** Auf dem Telefon ist zu wenig Platz fuer die Fotos. */
+    NO_SPACE,
 }
 
 class ArchiveException(

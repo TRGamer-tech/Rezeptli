@@ -29,6 +29,8 @@ sealed interface ExportResult {
         val photos: Int,
         /** Stehen auch die Vorlieben in der Datei? */
         val preferences: Boolean = false,
+        /** So viele eigene Fotos fehlen in der Datei. */
+        val missingPhotos: Int = 0,
     ) : ExportResult
 
     /** Die Sammlung ist leer und die Vorlieben sollten nicht mit - es gibt nichts zu sichern. */
@@ -100,6 +102,7 @@ class ExportRecipesUseCase @Inject constructor(
                     recipes = summary.recipes,
                     photos = summary.photos,
                     preferences = preferences != null,
+                    missingPhotos = summary.leftOut,
                 )
             } catch (_: IOException) {
                 // Speicher voll, Karte entfernt: Eine halbe Datei waere schlimmer als keine -

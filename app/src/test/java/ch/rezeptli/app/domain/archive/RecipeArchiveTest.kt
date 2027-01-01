@@ -285,11 +285,13 @@ class RecipeArchiveTest {
     fun `ein uebergrosses Foto bricht das Einlesen ab, statt den Speicher zu fuellen`() {
         val json = """{"format":"rezeptli-rezepte","version":1,"rezepte":[{"titel":"Rösti","foto":"fotos/1.jpg"}]}"""
         // Fast nur Nullen: gepackt winzig, ausgepackt groesser als jedes Foto.
-        val riesig = jpeg + ByteArray(RecipeArchiveReader.MAX_PHOTO_BYTES.toInt())
+        val riesig = jpeg + ByteArray(10_000)
+        val datei = zip("fotos/0.jpg" to jpeg, "fotos/1.jpg" to riesig, "rezepte.json" to json.toByteArray())
         val ziel = FakePhotoFiles()
 
-        val grund =
-            fehler(zip("fotos/0.jpg" to jpeg, "fotos/1.jpg" to riesig, "rezepte.json" to json.toByteArray()), ziel)
+        val grund = assertThrows(ArchiveException::class.java) {
+            RecipeArchiveReader(maxPhotoBytes = 10_000).read(ByteArrayInputStream(datei), ziel)
+        }.error
 
         assertEquals(ArchiveError.TOO_LARGE, grund)
         assertTrue(ziel.files.isEmpty())
@@ -487,5 +489,69 @@ class RecipeArchiveTest {
         assertFalse(RecipeArchiveReader.looksLikeImage("<html><body>".toByteArray()))
         // Zu kurz, um irgendetwas zu sein.
         assertFalse(RecipeArchiveReader.looksLikeImage(byteArrayOf(0xFF.toByte(), 0xD8.toByte()), length = 2))
+    }
+
+    // ------------------------------------------- was die App sichert, muss sie auch einlesen koennen
+
+    /** Winzige Grenzen, damit der Test keine Gigabytes braucht. */
+    private val knapp = PhotoLimits(single = 999, total = 3_000, compact = 300)
+
+    private fun mitFotos(anzahl: Int, bytes: Int): Pair<List<Recipe>, FakePhotoFiles> {
+        val adressen = (1..anzahl).map { "file:///fotos/$it.jpg" }
+        val rezepte = adressen.mapIndexed { i, foto -> Recipe(id = i + 1L, title = "Rezept $i", photoUri = foto) }
+        return rezepte to FakePhotoFiles(adressen.associateWith { jpeg.copyOf(bytes) })
+    }
+
+    private fun sichern(rezepte: List<Recipe>, fotos: FakePhotoFiles): Pair<ArchiveSummary, List<Recipe>> {
+        val out = ByteArrayOutputStream()
+        val bericht = RecipeArchiveWriter(knapp).write(out, rezepte, exportedAt = 1L, photos = fotos)
+        val zurueck = RecipeArchiveReader(maxPhotoBytes = 1_000)
+            .read(ByteArrayInputStream(out.toByteArray()), FakePhotoFiles())
+        return bericht to zurueck.recipes
+    }
+
+    @Test
+    fun `ein zu grosses Foto geht verkleinert mit, statt die Sicherung unlesbar zu machen`() {
+        val (rezepte, fotos) = mitFotos(anzahl = 2, bytes = 1_400)
+        fotos.shrinksTo = 500
+
+        val (bericht, zurueck) = sichern(rezepte, fotos)
+
+        // Frueher sagte der Export "2 Rezepte exportiert" - und das Einlesen lehnte die ganze Datei ab.
+        assertEquals(ArchiveSummary(recipes = 2, photos = 2, leftOut = 0), bericht)
+        assertEquals(2, zurueck.count { it.photoUri != null })
+    }
+
+    @Test
+    fun `laesst sich ein zu grosses Foto nicht verkleinern, fehlt es - und der Bericht sagt es`() {
+        val (rezepte, fotos) = mitFotos(anzahl = 2, bytes = 1_400)
+        fotos.files["file:///fotos/2.jpg"] = jpeg
+
+        val (bericht, zurueck) = sichern(rezepte, fotos)
+
+        assertEquals(ArchiveSummary(recipes = 2, photos = 1, leftOut = 1), bericht)
+        assertEquals(listOf(false, true), zurueck.map { it.photoUri != null })
+    }
+
+    @Test
+    fun `haben nicht alle Fotos Platz, gehen sie kleiner mit - statt dass die letzten fehlen`() {
+        // Jedes fuer sich waere klein genug, zusammen sprengen sie die Grenze.
+        val (rezepte, fotos) = mitFotos(anzahl = 8, bytes = 900)
+        fotos.shrinksTo = 250
+
+        val (bericht, zurueck) = sichern(rezepte, fotos)
+
+        assertEquals(ArchiveSummary(recipes = 8, photos = 8, leftOut = 0), bericht)
+        assertEquals(8, zurueck.count { it.photoUri != null })
+    }
+
+    @Test
+    fun `ist das Telefon voll, bricht das Einlesen ab und laesst nichts zurueck`() {
+        val (rezepte, fotos) = mitFotos(anzahl = 3, bytes = 400)
+        val datei = exportiert(*rezepte.toTypedArray(), fotos = fotos)
+        val voll = FakePhotoFiles().apply { room = 2 }
+
+        assertEquals(ArchiveError.NO_SPACE, fehler(datei, voll))
+        assertTrue(voll.files.isEmpty())
     }
 }

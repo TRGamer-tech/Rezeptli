@@ -32,6 +32,11 @@
     <string name="sichern_fehler_neuer">Diese Datei stammt aus einer neueren Version von Rezeptli. Aktualisiere die App und versuche es noch einmal.</string>
     <string name="sichern_fehler_gross">Diese Datei ist zu gross für eine Rezeptsammlung.</string>
     <string name="sichern_fehler_leer">In dieser Datei stehen weder Rezepte noch Vorlieben.</string>
+    <string name="sichern_fehler_platz">Auf dem Telefon ist zu wenig Platz für die Fotos. Es wurde nichts importiert – schaffe etwas Speicher und versuche es noch einmal.</string>
+    <plurals name="sichern_fotos_fehlen">
+        <item quantity="one">%d Foto liess sich nicht mitnehmen.</item>
+        <item quantity="other">%d Fotos liessen sich nicht mitnehmen.</item>
+    </plurals>
     <plurals name="sichern_exportiert">
         <item quantity="one">%d Rezept exportiert.</item>
         <item quantity="other">%d Rezepte exportiert.</item>
