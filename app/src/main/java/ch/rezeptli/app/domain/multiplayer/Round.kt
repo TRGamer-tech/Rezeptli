@@ -230,6 +230,9 @@ enum class PairingError {
     /** Nachgetragene Angaben kamen zu spaet: Die Runde sucht schon ohne sie. */
     TOO_LATE,
 
+    /** Die Runde liess sich nicht loeschen - sie liegt noch beim Dienst. */
+    NOT_DELETED,
+
     UNKNOWN,
 }
 

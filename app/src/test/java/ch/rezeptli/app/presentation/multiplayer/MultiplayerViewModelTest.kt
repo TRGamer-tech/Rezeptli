@@ -1238,6 +1238,68 @@ class MultiplayerViewModelTest {
         }
     }
 
+    // ------------------------------------------------------------------ sofort loeschen
+
+    @Test
+    fun `wer eroeffnet hat, kann die Runde mittendrin sofort loeschen`() = runTest {
+        mitViewModel { viewModel ->
+            bisZumStapel(viewModel)
+
+            viewModel.onDeleteRound()
+
+            assertTrue(pairing.closed)
+            assertEquals(MultiplayerStep.START, viewModel.state.step)
+            assertTrue(viewModel.state.isDeleted)
+            assertNull(activeRounds.round)
+        }
+    }
+
+    @Test
+    fun `auch nach dem Ende laesst sie sich loeschen - die eigenen Treffer bleiben stehen`() = runTest {
+        mitViewModel { viewModel ->
+            bisZumStapel(viewModel, ziel = 1)
+            val risottoKarte = viewModel.kennung("Risotto")
+            viewModel.onSwiped(risottoKarte, liked = true)
+            pairing.partnerVotes(risottoKarte, liked = true)
+            nachfragen()
+
+            viewModel.onDeleteRound()
+
+            assertTrue(pairing.closed)
+            assertEquals(MultiplayerStep.TREFFER, viewModel.state.step)
+            assertEquals(listOf("Risotto"), viewModel.state.matches.map { it.title })
+            assertTrue(viewModel.state.isDeleted)
+            assertNull(activeRounds.round, "fortsetzen laesst sich nicht mehr, was es nicht mehr gibt")
+        }
+    }
+
+    @Test
+    fun `klappt das Loeschen nicht, steht genau das da - und nicht, dass es nachgereicht wird`() = runTest {
+        mitViewModel { viewModel ->
+            bisZumStapel(viewModel)
+            pairing.failWith = PairingError.NO_CONNECTION
+
+            viewModel.onDeleteRound()
+
+            assertFalse(pairing.closed)
+            assertFalse(viewModel.state.isDeleted)
+            assertEquals(PairingError.NOT_DELETED, viewModel.state.error)
+            assertEquals(MultiplayerStep.WISCHEN, viewModel.state.step)
+        }
+    }
+
+    @Test
+    fun `die eingeladene Person kann nicht loeschen`() = runTest {
+        mitViewModel { viewModel ->
+            beitreten(viewModel)
+
+            viewModel.onDeleteRound()
+
+            assertFalse(pairing.closed)
+            assertEquals(MultiplayerStep.LOBBY, viewModel.state.step)
+        }
+    }
+
     @Test
     fun `gibt es die Runde nicht mehr, fuehrt das zurueck an den Anfang - mit einer Erklaerung`() = runTest {
         mitViewModel { viewModel ->

@@ -130,6 +130,8 @@ data class MultiplayerUiState(
     val matches: List<SharedRecipe> = emptyList(),
     /** Der Dienst ist gerade nicht erreichbar - es wird weiter versucht. */
     val isOffline: Boolean = false,
+    /** Die Runde ist beim Dienst geloescht, auf ausdruecklichen Wunsch. */
+    val isDeleted: Boolean = false,
     /** Die Angaben zur angetippten Karte, solange das Blatt offen ist. */
     val info: CardInfo? = null,
     /**
@@ -518,6 +520,7 @@ class MultiplayerViewModel @Inject constructor(
                 selectionCount = selection.size,
                 matches = emptyList(),
                 end = null,
+                isDeleted = false,
                 import = MatchImport(),
             )
         }
@@ -741,6 +744,42 @@ class MultiplayerViewModel @Inject constructor(
         act { pairing.endRound(state.code) }
     }
 
+    /**
+     * Loescht die Runde beim Dienst, sofort und fuer beide: Titel, Stimmen, Angaben, hinterlegte
+     * Rezepte. Das kann nur, wer sie eroeffnet hat.
+     *
+     * Stehen die Treffer schon da, bleiben sie auf diesem Bildschirm, bis man ihn verlaesst.
+     */
+    fun onDeleteRound() {
+        val state = _uiState.value
+        if (!state.isHost || state.code.isBlank() || state.isBusy || state.isDeleted) return
+        _uiState.update { it.copy(isBusy = true, error = null) }
+
+        val besuch = visit
+        viewModelScope.launch {
+            val result = pairing.closeRound(state.code)
+            if (besuch != visit) return@launch
+            // Gibt es sie dort nicht mehr, ist das Ziel auch erreicht.
+            val weg = result is PairingResult.Success ||
+                (result as? PairingResult.Failure)?.error in setOf(PairingError.UNKNOWN_CODE, PairingError.EXPIRED)
+            when {
+                // Nicht "keine Verbindung, wird nachgereicht": Geloescht wird nichts von selbst.
+                !weg -> _uiState.update { it.copy(isBusy = false, error = PairingError.NOT_DELETED) }
+
+                _uiState.value.step == MultiplayerStep.TREFFER -> {
+                    sharingJob?.cancel()
+                    remember(null)
+                    _uiState.update { it.copy(isBusy = false, isDeleted = true) }
+                }
+
+                else -> {
+                    leaveRound(resumable = null)
+                    _uiState.update { it.copy(isDeleted = true) }
+                }
+            }
+        }
+    }
+
     /** Ist der Bildschirm zu sehen? Im Hintergrund und hinter einem anderen Tab nicht. */
     fun onVisibilityChange(visible: Boolean) {
         watched.value = visible
@@ -822,7 +861,7 @@ class MultiplayerViewModel @Inject constructor(
         when (error) {
             PairingError.UNKNOWN_CODE, PairingError.EXPIRED, PairingError.OUTDATED -> roundLost(error)
             PairingError.NO_CONNECTION -> _uiState.update { it.copy(isBusy = false, isOffline = true) }
-            PairingError.FULL, PairingError.TOO_LATE, PairingError.UNKNOWN ->
+            PairingError.FULL, PairingError.TOO_LATE, PairingError.NOT_DELETED, PairingError.UNKNOWN ->
                 _uiState.update { it.copy(isBusy = false, error = error) }
         }
     }
