@@ -1,6 +1,7 @@
 package ch.rezeptli.app.presentation.cooking
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import app.cash.turbine.test
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.steps.RecipeStep
@@ -51,6 +52,7 @@ class CookingViewModelTest {
 
     private val recipes = FakeRecipeRepository(listOf(risotto))
     private lateinit var timer: CookingTimer
+    private var mitteilungNeu = 0
 
     private fun TestScope.createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf(Destinations.ARG_RECIPE_ID to risotto.id)),
@@ -63,6 +65,7 @@ class CookingViewModelTest {
             markCooked = MarkRecipeCookedUseCase(recipes, FakePlanRepository(), FakePlanMemory()),
             ingredientMatcher = StepIngredientMatcher(),
             cookingTimer = timer,
+            timerNotice = { mitteilungNeu += 1 },
             clock = uhr,
         ).also { runCurrent() }
     }
@@ -309,6 +312,44 @@ class CookingViewModelTest {
             assertEquals(CookingEvent.Finished, awaitItem())
         }
         assertEquals(listOf(risotto.id), recipes.cookedIds)
+    }
+
+    @Test
+    fun `werden Mitteilungen erst erlaubt, wenn der Timer laeuft, kommt seine noch einmal`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onNextStep()
+        viewModel.onStartTimer()
+        assertEquals(0, mitteilungNeu)
+
+        viewModel.onNotificationsAllowed()
+
+        assertEquals(1, mitteilungNeu)
+    }
+
+    /** Raeumt das ViewModel weg, wie es geschieht, wenn jemand die App aus der Uebersicht wischt. */
+    private fun TestScope.wischeWeg(viewModel: CookingViewModel) {
+        ViewModelStore().apply { put("kochen", viewModel) }.clear()
+        runCurrent()
+    }
+
+    @Test
+    fun `wird die App weggewischt, laeuft der Timer weiter - ein abgelaufener verstummt`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onNextStep()
+        viewModel.onStartTimer()
+        warte(60_000)
+
+        wischeWeg(viewModel)
+        assertEquals(19 * 60, timer.state.value?.remainingSeconds)
+
+        val zweites = createViewModel()
+        zweites.onNextStep()
+        zweites.onStartTimer()
+        warte(20 * 60_000)
+        assertTrue(zweites.state.timer!!.isRinging)
+
+        wischeWeg(zweites)
+        assertNull(timer.state.value)
     }
 
     @Test

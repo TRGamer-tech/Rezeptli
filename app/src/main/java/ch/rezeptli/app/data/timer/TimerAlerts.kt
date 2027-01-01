@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import ch.rezeptli.app.di.ApplicationScope
 import ch.rezeptli.app.domain.timer.CookingTimer
+import ch.rezeptli.app.domain.timer.TimerNotice
 import ch.rezeptli.app.domain.timer.TimerState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,7 @@ class TimerAlerts @Inject constructor(
     private val timer: CookingTimer,
     private val ringer: AlarmRinger,
     @ApplicationScope private val scope: CoroutineScope,
-) {
+) : TimerNotice {
     private enum class Mode { NONE, RUNNING, RINGING, SILENT }
 
     private fun TimerState?.mode(): Mode = when {
@@ -68,5 +69,11 @@ class TimerAlerts @Inject constructor(
                     }
                 }
         }
+    }
+
+    /** Der Dienst laeuft schon - noch einmal gestartet, zeigt er bloss seine Mitteilung neu. */
+    override fun showAgain() {
+        val mode = timer.state.value.mode()
+        if (mode == Mode.RUNNING || mode == Mode.RINGING) runCatching { CookingTimerService.start(context) }
     }
 }

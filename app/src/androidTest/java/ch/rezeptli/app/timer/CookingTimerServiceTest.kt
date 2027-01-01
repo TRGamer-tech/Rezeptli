@@ -29,7 +29,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CookingTimerServiceTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val timer = EntryPointAccessors.fromApplication(context, TimerEntryPoint::class.java).cookingTimer()
+    private val app = EntryPointAccessors.fromApplication(context, TimerEntryPoint::class.java)
+    private val timer = app.cookingTimer()
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
     @Before
@@ -97,6 +98,20 @@ class CookingTimerServiceTest {
 
         warteAuf("Der Timer ist gestoppt") { if (timer.state.value == null) Unit else null }
         warteAuf("Die Mitteilung verschwindet mit dem Timer") { if (mitteilung() == null) Unit else null }
+    }
+
+    @Test
+    fun dieMitteilungLaesstSichNochEinmalZeigen() {
+        // Beim allerersten Timer laeuft der Dienst schon, wenn jemand Mitteilungen erlaubt. Dass
+        // Android sie vorher verschluckt hat, laesst sich hier nicht nachstellen: Eine
+        // Berechtigung zu entziehen beendet auch den Test.
+        timer.start(recipeId = 1L, stepPosition = 0, title = "Risotto", minutes = 5)
+        val erste = warteAuf("Die Mitteilung des laufenden Timers erscheint") { mitteilung() }
+
+        app.timerNotice().showAgain()
+
+        warteAuf("Die Mitteilung kommt noch einmal") { mitteilung()?.takeIf { it.postTime > erste.postTime } }
+        assertNotNull("Der Timer laeuft dabei weiter", timer.state.value)
     }
 
     private companion object {

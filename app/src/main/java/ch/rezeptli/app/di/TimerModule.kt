@@ -1,8 +1,10 @@
 package ch.rezeptli.app.di
 
 import android.os.SystemClock
+import ch.rezeptli.app.data.timer.TimerAlerts
 import ch.rezeptli.app.domain.timer.CookingTimer
 import ch.rezeptli.app.domain.timer.MonotonicClock
+import ch.rezeptli.app.domain.timer.TimerNotice
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.EntryPoint
@@ -22,6 +24,9 @@ object TimerModule {
     @Provides
     @Singleton
     fun provideMonotonicClock(): MonotonicClock = MonotonicClock { SystemClock.elapsedRealtime() }
+
+    @Provides
+    fun provideTimerNotice(alerts: TimerAlerts): TimerNotice = alerts
 }
 
 /**
@@ -32,4 +37,6 @@ object TimerModule {
 @InstallIn(SingletonComponent::class)
 interface TimerEntryPoint {
     fun cookingTimer(): CookingTimer
+
+    fun timerNotice(): TimerNotice
 }

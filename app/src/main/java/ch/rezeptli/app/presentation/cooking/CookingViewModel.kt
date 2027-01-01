@@ -9,6 +9,7 @@ import ch.rezeptli.app.domain.steps.RecipeStep
 import ch.rezeptli.app.domain.steps.StepIngredientMatcher
 import ch.rezeptli.app.domain.timer.CookingTimer
 import ch.rezeptli.app.domain.timer.MonotonicClock
+import ch.rezeptli.app.domain.timer.TimerNotice
 import ch.rezeptli.app.domain.timer.TimerState
 import ch.rezeptli.app.domain.usecase.MarkRecipeCookedUseCase
 import ch.rezeptli.app.domain.usecase.ObserveRecipeUseCase
@@ -110,6 +111,7 @@ class CookingViewModel @Inject constructor(
     private val markCooked: MarkRecipeCookedUseCase,
     private val ingredientMatcher: StepIngredientMatcher,
     private val cookingTimer: CookingTimer,
+    private val timerNotice: TimerNotice,
     private val clock: MonotonicClock,
 ) : ViewModel() {
     private val recipeId: Long = savedStateHandle[Destinations.ARG_RECIPE_ID] ?: 0L
@@ -194,6 +196,9 @@ class CookingViewModel @Inject constructor(
         )
     }
 
+    /** Die Frage nach Mitteilungen ist mit Ja beantwortet - der Timer laeuft da schon. */
+    fun onNotificationsAllowed() = timerNotice.showAgain()
+
     /** Eine Minute mehr oder weniger, waehrend der Timer laeuft ([delta] = +1 oder -1). */
     fun onAdjustTimer(delta: Int) {
         if (_uiState.value.timer != null) cookingTimer.adjust(delta)
@@ -247,8 +252,14 @@ class CookingViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Ein abgelaufener Timer verstummt mit dem Kochmodus. Laeuft er noch, fuehrt nur ein Weg hierher,
+     * auf dem niemand gefragt werden konnte: Die App wurde aus der Uebersicht gewischt. Dann bleibt
+     * er - zu sehen und zu stoppen ist er noch ueber seine Mitteilung.
+     */
     override fun onCleared() {
-        cookingTimer.stop(recipeId)
+        val isRunning = cookingTimer.state.value?.isFinished == false
+        if (!isRunning) cookingTimer.stop(recipeId)
         super.onCleared()
     }
 
