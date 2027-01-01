@@ -46,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -93,6 +95,7 @@ import ch.rezeptli.app.presentation.common.label
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
 import ch.rezeptli.app.presentation.common.theme.supportsMaterialYou
+import kotlin.math.roundToInt
 
 /*
  * Die Bausteine, aus denen Einrichtung und Vorlieben bestehen.
@@ -350,6 +353,7 @@ fun DayPicker(
             Weekday.entries.forEach { day ->
                 DayPill(
                     label = day.short,
+                    description = day.label,
                     selected = day in selected,
                     onClick = { onToggle(day) },
                     modifier = Modifier
@@ -399,6 +403,13 @@ fun MealSlotPicker(
     }
 }
 
+/**
+ * Das Wochenbudget - und was das pro Person und Mahlzeit heisst.
+ *
+ * Waehrend des Ziehens gilt, was unter dem Finger liegt; gespeichert wird beim Loslassen. Jeden
+ * Schritt einzeln zu speichern hiesse, auf einem Weg bis zu 58-mal zu schreiben und jedes Mal zu
+ * warten, bis der Betrag von dort zurueckkommt - der Griff liefe dem Finger hinterher.
+ */
 @Composable
 fun BudgetSlider(
     budget: Int,
@@ -409,21 +420,30 @@ fun BudgetSlider(
     modifier: Modifier = Modifier,
 ) {
     val range = UserProfile.MIN_BUDGET..UserProfile.MAX_BUDGET
+    var gewaehlt by remember(budget) { mutableIntStateOf(budget) }
+    val betrag = formatMoney(gewaehlt, currency)
+    val name = stringResource(R.string.setup_budget_titel)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = formatMoney(budget, currency),
+            text = betrag,
             style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
         )
         Slider(
-            value = budget.toFloat(),
-            onValueChange = { onChange((it / BUDGET_STEP).toInt() * BUDGET_STEP) },
+            value = gewaehlt.toFloat(),
+            onValueChange = { gewaehlt = budgetAt(it) },
+            onValueChangeFinished = { if (gewaehlt != budget) onChange(gewaehlt) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = (range.last - range.first) / BUDGET_STEP - 1,
+            // Vorgelesen wird der Betrag - von selbst sagte der Regler "22 Prozent".
+            modifier = Modifier.semantics {
+                contentDescription = name
+                stateDescription = betrag
+            },
         )
-        val perMeal = budget.toDouble() / (persons.coerceAtLeast(1) * meals.coerceAtLeast(1))
+        val perMeal = gewaehlt.toDouble() / (persons.coerceAtLeast(1) * meals.coerceAtLeast(1))
         Text(
             text = stringResource(R.string.setup_budget_pro_mahlzeit, formatMoney(perMeal, currency)),
             style = MaterialTheme.typography.bodyMedium,
@@ -433,6 +453,14 @@ fun BudgetSlider(
         )
     }
 }
+
+/**
+ * Der Betrag zu einer Stellung des Reglers.
+ *
+ * Der Regler rechnet mit Kommazahlen einfacher Genauigkeit, und aus 230 wird dabei 229,99998.
+ * Abgeschnitten waeren das 220 - gerundet wird deshalb, nicht abgeschnitten.
+ */
+internal fun budgetAt(sliderValue: Float): Int = (sliderValue / BUDGET_STEP).roundToInt() * BUDGET_STEP
 
 /**
  * Die Stimmungen als Liste - jede in ihrer eigenen Zeile, immer am selben Ort.
