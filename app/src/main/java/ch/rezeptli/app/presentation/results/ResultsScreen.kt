@@ -43,6 +43,7 @@ import ch.rezeptli.app.presentation.common.components.RecipeListCard
 import ch.rezeptli.app.presentation.common.components.RezeptliLoader
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
 import ch.rezeptli.app.presentation.common.components.entrance
+import ch.rezeptli.app.presentation.common.components.rememberEntranceState
 import kotlinx.coroutines.launch
 
 /** Ergebnis einer Swipe-Session: alles, was es durch die Runde geschafft hat. */
@@ -102,6 +103,7 @@ fun ResultsScreen(
     onAddToShoppingList: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val eintritt = rememberEntranceState()
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -179,7 +181,7 @@ fun ResultsScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier
                             .padding(bottom = 4.dp)
-                            .entrance(0),
+                            .entrance(0, eintritt, "header"),
                     )
                 }
 
@@ -187,7 +189,7 @@ fun ResultsScreen(
                     RecipeListCard(
                         recipe = recipe,
                         onClick = { onRecipeClick(recipe.id) },
-                        modifier = Modifier.entrance(index + 1),
+                        modifier = Modifier.entrance(index + 1, eintritt, recipe.id),
                     )
                 }
             }

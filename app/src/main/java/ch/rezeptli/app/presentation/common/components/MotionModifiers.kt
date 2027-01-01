@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,6 +83,12 @@ fun Modifier.bouncyClickable(
 @Stable
 class EntranceState internal constructor() {
     internal val shown = mutableSetOf<Any>()
+
+    /**
+     * Ob die Liste gerade erst aufgeht. Nur dann erscheinen Eintraege zusammen und kommen darum
+     * nacheinander herein. Vorbei ist es mit dem ersten Bild, das sie zeigt.
+     */
+    internal var isOpening = true
 }
 
 @Composable
@@ -91,7 +98,10 @@ fun rememberEntranceState(): EntranceState = remember { EntranceState() }
  * Laesst einen Eintrag beim ersten Erscheinen aufsteigen und einfedern - die Eintraege
  * einer Liste nacheinander, nach ihrem [index].
  *
- * Mit [state] und [key] passiert das pro Eintrag nur einmal, auch in einer LazyColumn.
+ * Mit [state] und [key] passiert das pro Eintrag nur einmal, auch in einer LazyColumn. Wer erst
+ * spaeter hereingescrollt wird, kommt sofort: Er erscheint allein und hat niemanden vor sich.
+ * Nach seiner Nummer zu warten hiess ab dem neunten 360 ms, und beim Durchblaettern einer langen
+ * Sammlung lief man in leere Flaechen.
  * Bei reduzierter Bewegung steht alles sofort da.
  */
 fun Modifier.entrance(
@@ -103,9 +113,14 @@ fun Modifier.entrance(
     val firstTime = remember(key) { state == null || key == null || state.shown.add(key) }
     if (motion.reduced || !firstTime) return@composed this
 
+    val wait = remember(key) { if (state == null || state.isOpening) motion.staggerDelay(index) else 0 }
     val progress = remember(key) { Animatable(0f) }
     LaunchedEffect(key) {
-        delay(motion.staggerDelay(index).toLong())
+        if (state != null && state.isOpening) {
+            withFrameNanos { }
+            state.isOpening = false
+        }
+        delay(wait.toLong())
         progress.animateTo(1f, motion.bouncy())
     }
     this.graphicsLayer {

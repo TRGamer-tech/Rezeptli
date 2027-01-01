@@ -1187,7 +1187,10 @@ private fun MatchesStep(uiState: MultiplayerUiState, actions: MultiplayerActions
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             item(key = "kopf") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.entrance(0)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.entrance(0, eintritt, "kopf"),
+                ) {
                     Text(
                         stringResource(R.string.mehrspieler_treffer_titel),
                         style = MaterialTheme.typography.headlineMedium,
