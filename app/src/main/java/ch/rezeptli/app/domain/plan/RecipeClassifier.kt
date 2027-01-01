@@ -98,7 +98,7 @@ class RecipeClassifier @Inject constructor() {
             allergens = allergens,
             moods = moodsOf(recipe, allHits, WordHits(lexicon, titleWords.toSet()), diet, text),
             requiredAppliances = appliancesOf(text),
-            lowCarb = !allHits.any(CARBS),
+            lowCarb = isLowCarb(content, title),
             dislikes = dislikesOf(content, animals + fromTheSea, ingredientHits, labels, mentions),
             course = CourseRules.of(titleWords, tagWords, sweet, savory),
             cuisines = CuisineRules.of(titleWords, tagWords),
@@ -114,6 +114,17 @@ class RecipeClassifier @Inject constructor() {
      * jemanden, der keinen Fisch mag) - aber nie, um etwas zuzusagen.
      */
     fun classifyTitle(title: String): RecipeTraits = classify(Recipe(title = title))
+
+    /**
+     * "Low Carb Brot" verspricht es selber - dann entscheiden die Zutaten.
+     *
+     * Treffen muss ein einzelnes Wort, denn als Paar gelesen steckt in "grüner Eistee" der Reis. Die
+     * Ausnahmen gelten auch fuer Paare: "Zucchini-Nudeln" sind keine Nudeln.
+     */
+    private fun isLowCarb(content: Content, title: Phrase): Boolean {
+        val named = if (LOW_CARB.isIn(title)) content.ingredients else content.ingredients + title
+        return named.none { phrase -> CARBS.isIn(phrase) && phrase.words.any(CARBS::matches) }
+    }
 
     /** Nur die Kuechen, die sich dem Titel ansehen lassen - dasselbe wie in [classifyTitle], aber viel schneller. */
     fun cuisinesOf(title: String): Set<Cuisine> = CuisineRules.of(withoutNegated(words(title)), tags = emptySet())
@@ -818,27 +829,24 @@ class RecipeClassifier @Inject constructor() {
                 "hoisin, ponzu, ketjap, kecap, gochujang",
         )
 
-        val CARBS = lexicon.wordParts(
-            "nudel",
-            "pasta",
-            "spaghetti",
-            "penne",
-            "reis",
-            "kartoffel",
-            "brot",
-            "mehl",
-            "zucker",
-            "couscous",
-            "bulgur",
-            "teig",
-            "gnocchi",
-            "polenta",
-            "hoernli",
-            "tortilla",
-            "knoedel",
-            "toast",
-            "haerdoepfel",
+        /**
+         * Was in einem kohlenhydratarmen Rezept nichts verloren hat: Teigwaren, Brot, Kartoffeln, Getreide,
+         * Zucker. Blumenkohlreis und Zucchininudeln sind gerade der Ersatz dafuer.
+         */
+        val CARBS = lexicon.wordSet(
+            "nudel, pasta, spaghetti, penne, hörnli, teigwaren, tagliatelle, tagliolini, fettuccin, linguin, " +
+                "fusilli, rigatoni, farfalle, makkaroni, maccheroni, macaroni, magronen, ravioli, tortellini, " +
+                "tortelloni, lasagne, cannelloni, pappardelle, orecchiette, bucatini, gnocchi, spätzl, knöpfli, " +
+                "maultasche, knödel, brot, brötchen, brötli, weggli, bürli, weckerl, semmel, toast, baguette, " +
+                "ciabatta, focaccia, bagel, *zopf, tortilla, teig, mehl, griess, polenta, couscous, bulgur, ebly, " +
+                "hirse, quinoa, gerste, graupen, haferflocke, reis, kartoffel, härdöpfel, erdäpfel, erdapfel, " +
+                "pommes, zucker",
+            except = "=zucchininudeln, =zucchettinudeln, konjak, shirataki, spaghettikürbis, blumenkohlreis, " +
+                "karfiolreis, brokkolireis, broccolireis, preiselbeer*, erdbeereis, himbeereis, reisessig, " +
+                "mandelmehl, kokosmehl, leinmehl, leinsamenmehl, sojamehl, lupinenmehl, nussmehl, zuckerschote, " +
+                "zuckererbse, zuckerhut, zuckerfrei, birkenzucker, *gewürz",
         )
+        val LOW_CARB = lexicon.wordSet("low carb, kohlenhydratarm")
         val HEAVY = lexicon.wordParts(
             "sahne",
             "rahm",
