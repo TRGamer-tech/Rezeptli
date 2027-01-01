@@ -9,9 +9,12 @@ import ch.rezeptli.app.domain.model.IngredientNameNormalizer
  * Dazu kommen die Wortpaare: Zwei aufeinanderfolgende Woerter gelten auch als eines. So
  * heisst "Ziegen-Frischkäse" dasselbe wie "Ziegenfrischkäse", "Crème fraîche" laesst sich
  * als ein Begriff erkennen, und "Mu-Err" ebenso.
+ *
+ * Was der Name ausdruecklich ausschliesst, fehlt hier - siehe [withoutNegated].
  */
 internal class Phrase(text: String) {
-    val words: List<String> = IngredientNameNormalizer.normalize(text).split(' ').filter { it.length >= MIN_LENGTH }
+    val words: List<String> =
+        withoutNegated(IngredientNameNormalizer.normalize(text).split(' ').filter { it.length >= MIN_LENGTH })
 
     val pairs: List<String> = words.zipWithNext { first, second -> first + second }
 
@@ -31,6 +34,33 @@ internal class Phrase(text: String) {
         const val MIN_LENGTH = 2
     }
 }
+
+/**
+ * Laesst weg, was nicht im Rezept steckt, weil es dasteht: "Tiramisu ohne Ei", "Margarine statt Butter".
+ *
+ * Sonst verstecken sich genau die Rezepte vor jemandem, die fuer ihn gemacht sind - das Tiramisu ohne Ei
+ * vor allen, die keine Eier vertragen. Weggelassen wird nur das eine Wort danach und, was mit "und" oder
+ * "oder" daran haengt ("ohne Ei und Milch"): Lieber bleibt ein Wort zu viel stehen als eines zu wenig.
+ */
+internal fun withoutNegated(words: List<String>): List<String> {
+    if (words.none { it in NEGATIONS }) return words
+    val kept = mutableListOf<String>()
+    var index = 0
+    while (index < words.size) {
+        if (words[index] !in NEGATIONS) {
+            kept += words[index++]
+            continue
+        }
+        index += 2
+        // "ohne Ei und Milch" - aber "ohne Backen und mit Banane".
+        while (words.getOrNull(index) in LISTING && words.getOrNull(index + 1) !in ENDS_A_LIST) index += 2
+    }
+    return kept
+}
+
+private val NEGATIONS = setOf("ohne", "statt", "anstatt")
+private val LISTING = setOf("und", "oder")
+private val ENDS_A_LIST = setOf(null, "mit", "auf", "an", "in", "im", "aus", "vom", "von", "dafuer", "trotzdem")
 
 /**
  * Eine Liste von Stichwoertern, an der eine Einstufung haengt - samt Ausnahmen.

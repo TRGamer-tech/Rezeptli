@@ -53,8 +53,8 @@ class RecipeClassifier @Inject constructor() {
         val listed = animalsIn(content)
         val animals = listed + mentionedAnimals(animalMentions, known = listed)
         val hasMeat = animals.isNotEmpty() ||
-            content.real.any { OTHER_MEAT.isIn(it) } ||
-            content.realIngredients.any { MEAT_AS_INGREDIENT.isIn(it) }
+            content.real.any { OTHER_MEAT.isIn(it) || hasMeatDish(MEAT_DISH_NAMES, it) } ||
+            content.realIngredients.any { hasMeatDish(MEAT_AS_INGREDIENT, it) }
         val hasSeafood = content.real.any { SEAFOOD.isIn(it) } || Mention.SEAFOOD in animalMentions
         val hasFishItself = content.real.any { FISH.isIn(it) } || Mention.FISH in animalMentions
         val hasFish = hasSeafood || hasFishItself
@@ -62,8 +62,11 @@ class RecipeClassifier @Inject constructor() {
             Dislike.FISCH.takeIf { hasFishItself },
             Dislike.MEERESFRUECHTE.takeIf { hasSeafood },
         )
-        val hasDairy = content.notVegan.any { DAIRY.isIn(it) } || content.listsAnimal(DAIRY_AS_INGREDIENT)
-        val hasEgg = content.notVegan.any { it.words.any(::isEgg) } || content.listsAnimal(EGG_AS_INGREDIENT)
+        val dairy = content.notVegan.filter { DAIRY.isIn(it) || (it !== title && DAIRY_AS_INGREDIENT.isIn(it)) }
+        val hasDairy = dairy.isNotEmpty()
+        val hasEgg = content.notVegan.any { phrase ->
+            phrase.words.any(::isEgg) || (phrase !== title && EGG_AS_INGREDIENT.isIn(phrase))
+        }
         val hasHoney = content.has(HONEY)
 
         val diet = when {
@@ -74,8 +77,11 @@ class RecipeClassifier @Inject constructor() {
         }
 
         val allergens = buildSet {
-            if (content.has(GLUTEN) || content.lists(GLUTEN_AS_INGREDIENT)) add(Intolerance.GLUTEN)
-            if (hasDairy) add(Intolerance.LAKTOSE)
+            // "Glutenfreies Laugenbrot" sagt selber, was nicht darin ist: Dann zaehlen nur die Zutaten.
+            val named = if (GLUTEN_FREE.isIn(title)) content.lists(GLUTEN) else content.has(GLUTEN)
+            if (named || content.lists(GLUTEN_AS_INGREDIENT)) add(Intolerance.GLUTEN)
+            // Laktosefreie Milch bleibt Milch - vegan ist sie nicht, vertragen wird sie.
+            if (dairy.any { !LACTOSE_FREE.isIn(it) }) add(Intolerance.LAKTOSE)
             if (content.has(NUTS) || content.lists(NUTS_AS_INGREDIENT)) add(Intolerance.NUESSE)
             if (hasEgg) add(Intolerance.EIER)
             if (content.has(SOY)) add(Intolerance.SOJA)
@@ -110,7 +116,7 @@ class RecipeClassifier @Inject constructor() {
     fun classifyTitle(title: String): RecipeTraits = classify(Recipe(title = title))
 
     /** Nur die Kuechen, die sich dem Titel ansehen lassen - dasselbe wie in [classifyTitle], aber viel schneller. */
-    fun cuisinesOf(title: String): Set<Cuisine> = CuisineRules.of(words(title), tags = emptySet())
+    fun cuisinesOf(title: String): Set<Cuisine> = CuisineRules.of(withoutNegated(words(title)), tags = emptySet())
 
     /**
      * Was in einem Rezept steht: die Zutaten, der Titel und die Notizen zu den Zutaten.
@@ -134,9 +140,6 @@ class RecipeClassifier @Inject constructor() {
         fun has(set: WordSet): Boolean = everything.any { set.isIn(it) }
 
         fun lists(set: WordSet): Boolean = listed.any { set.isIn(it) }
-
-        /** Wie [lists], aber ohne das, was als vegan ausgeschrieben ist. */
-        fun listsAnimal(set: WordSet): Boolean = listed.any { set.isIn(it) && !VEGAN_MARKER.isIn(it) }
     }
 
     /**
@@ -286,6 +289,22 @@ class RecipeClassifier @Inject constructor() {
     /** Nennt der Name ein Fleischprodukt? Zusammen mit "vegan" ist es dann ein Fleischersatz. */
     private fun namesMeat(phrase: Phrase): Boolean = MEAT_NAMES.isIn(phrase)
 
+    /**
+     * Ist [phrase] eines der Gerichte aus [names] - und zwar aus Fleisch?
+     *
+     * Im Deutschen steht davor, woraus es ist: "Linsenfrikadellen" und "Zucchini-Piccata" sind
+     * vegetarisch, das "Thonsteak" ist Fisch. Steht nichts davon da, gilt es als Fleisch.
+     */
+    private fun hasMeatDish(names: WordSet, phrase: Phrase): Boolean {
+        if (!names.isIn(phrase)) return false
+        val words = phrase.words
+        return words.indices.any { index ->
+            names.matches(words[index]) &&
+                !MEATLESS_BASE.matches(words[index]) &&
+                (index == 0 || !MEATLESS_BASE.matches(words[index - 1]))
+        }
+    }
+
     private fun moodsOf(
         recipe: Recipe,
         all: WordHits,
@@ -389,6 +408,8 @@ class RecipeClassifier @Inject constructor() {
                 "*klopfer, *schere, *heber, *zange, *gabel, *besteck, *brett, *hobel, *ersatz, *alternative, " +
                 "*aroma, *geschmack, =brät, =anbrät, =zunge, speckig*, herausfischen, rausfischen, auffischen, " +
                 "abfischen, herausgefischt, " +
+                // "Das Lorbeerblatt aus der Suppe fischen", "die Zwiebel hackst du fein".
+                "=fischen, =fischt, =hackst, =hackte, =hackten, =hackend, hackbeil, " +
                 // Stuecke, die es von mehreren Tieren gibt: Welches gemeint ist, sagt die Zutatenliste
                 // ("Kalbshaxen") - im Text steht dann nur noch "die Haxen".
                 "=haxe, =haxen, =haxn, =stelze, =stelzen, =ribs, =rippchen",
@@ -418,6 +439,9 @@ class RecipeClassifier @Inject constructor() {
          */
         val VEGAN_MARKER = lexicon.wordSet("vegan*, pflanzlich*, plant based, *ersatz")
 
+        val GLUTEN_FREE = lexicon.wordSet("glutenfrei")
+        val LACTOSE_FREE = lexicon.wordSet("laktosefrei, lactosefrei")
+
         val POULTRY = lexicon.wordSet(
             "poulet, huhn, hühn, hähnchen, hänchen, hendl, henderl, pute, truthahn, trute, geflügel, chicken, " +
                 "=ente, =enten, enten*, knusperente, pekingente, wildente, flugente, mastente, bauernente, " +
@@ -426,7 +450,7 @@ class RecipeClassifier @Inject constructor() {
                 "=poussin",
             // Das Ei eines Huhns ist kein Huhn - der Huehnereintopf dagegen schon, darum als ganze Woerter.
             except = "wachtelei, gänseblümchen, =hühnerei, =hühnereier, =hühnereiern, hühnereiweiss, hühnereigelb, " +
-                "=entenei, =enteneier, =gänseei, =gänseeier, =straussenei, computer",
+                "=entenei, =enteneier, =gänseei, =gänseeier, =straussenei, computer, *gewürz, *gewürzmischung",
         )
 
         val BEEF = lexicon.wordSet(
@@ -435,7 +459,7 @@ class RecipeClassifier @Inject constructor() {
                 "bone steak, =boeuf, bresaola, pastrami, mostbröckli, bindenfleisch, vitello, wagyu, =angus, " +
                 "sauerbraten, beiried, rostbraten, ossobuco",
             // "Ochsenaugen" sind Spiegeleier.
-            except = "ochsenherz, ochsenauge, kochsendung, tamarind, tomate",
+            except = "ochsenherz, ochsenauge, kochsendung, tamarind, tomate, *gewürz, *gewürzmischung",
         )
 
         /** Gilt nur als Zutat - im Titel ist ein "Tatar" oft aus Gemuese oder Fisch. */
@@ -448,7 +472,8 @@ class RecipeClassifier @Inject constructor() {
         val MEAT_AS_INGREDIENT = lexicon.wordSet(
             "=ragout, =plätzli, =hamburger, hamburgerpatt*, burgerpatt*, pattie, =patty, aspik, =sulz, marshmallow, " +
                 "gummibär",
-            except = "hamburgerbr, hamburgerbun, hamburgersemmel, hamburgersauce, hamburgergewürz, marshmallow fluff",
+            except = "hamburgerbr, hamburgerbun, hamburgersemmel, hamburgersauce, hamburgergewürz, " +
+                "marshmallow fluff, *gewürz, *gewürzmischung",
         )
 
         /** Steht eines davon am Schluss der Zutat, ist es eine Wurst: "4 Wiener" - nicht aber "Wiener Boden". */
@@ -465,12 +490,12 @@ class RecipeClassifier @Inject constructor() {
                 "aufschnitt, hot dog, =pork, pulled pork, =mett, cabanossi, kabanossi, =serrano, =jamon, ferkel",
             // Eine Gefluegelwurst ist kein Schwein, und die Palatschinke ein Pfannkuchen.
             except = "palatschinke, speckstein, käseaufschnitt, poulet, geflügel, huhn, hühn, hähnchen, pute, " +
-                "trute, truthahn, chicken",
+                "trute, truthahn, chicken, *gewürz, *gewürzmischung",
         )
 
         val LAMB = lexicon.wordSet(
             "=lamm, lamm*, *lamm, gigot, hammel, =schaf, schaffleisch, zicklein, gitzi, =lamb, =mutton",
-            except = "=flamm, osterlamm",
+            except = "=flamm, osterlamm, *gewürz, *gewürzmischung",
         )
 
         val OFFAL = lexicon.wordSet(
@@ -498,6 +523,32 @@ class RecipeClassifier @Inject constructor() {
             "schnitzel, steak, burger, nuggets, geschnetzeltes, gyros, kebab, döner, frikadelle",
         )
 
+        /**
+         * Gerichte, die aus Fleisch sind, solange der Name nichts anderes sagt - siehe [hasMeatDish].
+         * Ein Gewuerz heisst nur danach.
+         */
+        val MEAT_DISH_NAMES = lexicon.wordSet(
+            "schnitzel, steak, gulasch, kotelett, geschnetzeltes, frikadelle, bulette, =köfte, kofta, piccata, " +
+                "saltimbocca, gyros, kebab, =kebap, döner, souvlaki, shawarma, cordon*",
+            except = "steakhouse, steakhaus, *gewürz, *gewürzmischung, krautsteak",
+        )
+
+        /** Was vor "-frikadellen", "-piccata" oder "-steak" steht, wenn kein Fleisch darin ist. */
+        val MEATLESS_BASE = lexicon.wordSet(
+            "zucchini*, zucchetti*, aubergine*, melanzan*, sellerie*, kohl*, rotkohl*, weisskohl*, blumenkohl*, " +
+                "karfiol*, broccoli*, brokkoli*, wirsing*, wirz*, kürbis*, karotte*, rüebli*, möhre*, rande*, " +
+                "=bete, =beete, spinat*, mangold*, lauch*, fenchel*, spargel*, champignon*, *pilz, *pilze, *pilzen, " +
+                "pilz*, schwammerl*, parasol*, kartoffel*, erdäpfel*, süsskartoffel*, linse*, kichererbse*, bohne*, " +
+                "erbse*, mais*, polenta*, hirse*, quinoa*, hafer*, grünkern*, dinkel*, couscous*, bulgur*, griess*, " +
+                "getreide*, nuss*, haselnuss*, walnuss*, baumnuss*, jackfruit*, falafel*, tofu*, seitan*, tempeh*, " +
+                "soja*, melone*, halloumi*, käse*, feta*, mozzarella*, camembert*, topfen*, lachs*, thon*, =tuna, " +
+                "kabeljau*, dorsch*, zander*, forelle*, saibling*, hecht*, egli*, felchen*, heilbutt*, steinbutt*, " +
+                "scholle*, seezunge*, seeteufel*, hering*, matjes*, karpfen*, wels*, waller*, makrele*, sardine*, " +
+                "dorade*, steinbeisser*, garnele*, crevette*, scampi*, krabbe*, hummer*, muschel*, thun*, " +
+                "schwertfisch*, seelachs*, pangasius*, rotbarsch*, wolfsbarsch*, butterfisch*, gemüse, fisch, " +
+                "eierschw*",
+        )
+
         /** Fleisch, das zu keiner der Abneigungen gehoert - es zaehlt fuer "vegetarisch". */
         val OTHER_MEAT = lexicon.wordSet(
             "fleisch*, *fleisch, =wild, hirsch*, =reh, rehrücken, rehschnitzel, rehragout, rehfilet, rehkeule, " +
@@ -505,26 +556,17 @@ class RecipeClassifier @Inject constructor() {
                 "=hase, hasenpfeffer, hasenrücken, hasenkeule, hasenfilet, hasenragout, =gams, gams*, gäms*, " +
                 "pferde*, straussenfilet, bisonfilet, büffelfilet, wildbret, wildragout, wildpfeffer, wildfond, " +
                 "voressen, nierstück, rollbraten, schmorbraten, krustenbraten, markbein, markknochen, " +
-                "suppenknochen, knochenbrühe, knochenbouillon, kebab, =kebap, döner, gyros, schnitzel, steak, " +
-                "gulasch, kotelett, geschnetzeltes, köttbullar, meatball, bratenfond, bratensauce, bratensosse, " +
-                "bratenjus, =jus, demi glace, gelatine, lungenbraten, cordon bleu, saltimbocca, frikadelle, " +
-                "bulette, =köfte, kofta, cevapcici, souvlaki, shawarma, sucuk, merguez, piccata",
+                "suppenknochen, knochenbrühe, knochenbouillon, köttbullar, meatball, bratenfond, bratensauce, " +
+                "bratensosse, bratenjus, =jus, demi glace, gelatine, lungenbraten, cevapcici, sucuk, merguez",
             except = "fruchtfleisch, kürbisfleisch, kokosfleisch, kokosnussfleisch, tomatenfleisch, avocadofleisch, " +
                 "mangofleisch, melonenfleisch, krebsfleisch, krabbenfleisch, muschelfleisch, hummerfleisch, " +
                 "fischfleisch, orangenfleisch, olivenfleisch, pfirsichfleisch, birnenfleisch, apfelfleisch, " +
                 "zitronenfleisch, papayafleisch, ananasfleisch, grapefruitfleisch, fleischtomate, fleischig, " +
-                "hirschhornsalz, kohlrabischnitzel, sellerieschnitzel, gemüseschnitzel, käseschnitzel, " +
-                "tofuschnitzel, sojaschnitzel, kürbisschnitzel, auberginenschnitzel, zucchinischnitzel, " +
-                "blumenkohlschnitzel, halloumischnitzel, pilzschnitzel, parasolschnitzel, fischschnitzel, " +
-                "lachsschnitzel, fischsteak, lachssteak, kürbissteak, blumenkohlsteak, selleriesteak, tofusteak, " +
-                "sojasteak, gemüsesteak, auberginensteak, melonensteak, kohlrabisteak, halloumisteak, krautsteak, " +
-                "fischgulasch, schwammerlgulasch, pilzgulasch, kartoffelgulasch, erdäpfelgulasch, gemüsegulasch, " +
-                "tofugulasch, kürbisgulasch, bohnengulasch, linsengulasch, sojagulasch, zucchinigulasch, " +
-                "pilzgeschnetzeltes, sojageschnetzeltes, tofugeschnetzeltes, eiervoressen",
+                "hirschhornsalz, eiervoressen, *gewürz, *gewürzmischung",
         )
 
         /** Alles, was ein Tier an Land nennt. */
-        val MEAT = POULTRY + BEEF + PORK + LAMB + MINCED + OTHER_MEAT
+        val MEAT = POULTRY + BEEF + PORK + LAMB + MINCED + OTHER_MEAT + MEAT_DISH_NAMES
 
         /** Und was nur so heisst wie Fleisch - daran erkennt man die "vegane Bratwurst". */
         val MEAT_NAMES = POULTRY + BEEF + PORK + LAMB + MINCED + MEAT_DISHES
@@ -542,7 +584,8 @@ class RecipeClassifier @Inject constructor() {
                 "bonito, =dashi, worcester, worchester, goldbrasse, meerbrasse, brassenfilet",
             // Sushi-Reis ist Reis.
             except = "fischerl, tintenfisch, lachsschinken, flachs, auberginenkaviar, veggiekaviar, algenkaviar, " +
-                "sushireis, sushiessig, sushimatte, sushiingwer, sushinori, spezifisch, pazifisch",
+                "sushireis, sushiessig, sushimatte, sushiingwer, sushinori, spezifisch, pazifisch, *gewürz, " +
+                "*gewürzmischung",
         )
 
         /**
@@ -598,9 +641,9 @@ class RecipeClassifier @Inject constructor() {
         )
 
         val HOT_FOOD = lexicon.wordSet(
-            "chili, chilli, peperoncin, jalapeno, cayenne, sambal, harissa, sriracha, tabasco, habanero, " +
-                "gochujang, gochugaru, wasabi, pfefferschote, chipotle, piri piri, =piri, currypaste, vindaloo, " +
-                "arrabbiata, arrabiata, =diavolo, =diavola, bird eye, kimchi, nduja",
+            "chili, chilli, peperoncin, jalapeno, cayenne, sambal, harissa, sriracha, tabasco, habanero, gochujang, " +
+                "gochugaru, wasabi, pfefferschote, chipotle, piri piri, =piri, currypaste, vindaloo, arrabbiata, " +
+                "arrabiata, =diavolo, =diavola, bird eye, kimchi, nduja, pfefferoni",
         )
         val HOT_LABELS = lexicon.wordSet(
             "=scharf, =scharfe, =scharfer, =scharfes, =scharfen, =scharfem, extrascharf, feurig*, =spicy, " +
@@ -643,7 +686,8 @@ class RecipeClassifier @Inject constructor() {
                 "mandelparmesan*, cashew*, soja*, soya*, tofu*, reismilch*, reissahne*, lupinenjoghurt*, nussmilch, " +
                 "erdnussbutter*, peanut butter*, kakaobutter*, sheabutter*, butternuss*, butternut*, butterbohne*, " +
                 "leberkäse, fleischkäse, stopfen, =dinkelmilch, =dinkelsahne, =hanfmilch, =erbsenmilch, " +
-                "=lupinenmilch, kokosobers*, kokosschlagobers*",
+                "=lupinenmilch, kokosobers*, kokosschlagobers*, pflanzenmilch*, pflanzensahne*, pflanzenrahm*, " +
+                "pflanzenbutter*, pflanzenjoghurt*, pflanzenjogurt*, pflanzenquark*, pflanzenkäse*",
         )
 
         /**
@@ -759,7 +803,7 @@ class RecipeClassifier @Inject constructor() {
                 "pignoli, macadamia, nougat, krokant, gianduja",
             // "Genuss" nur am Wortende: Sonst steckte er auch in "salzige Nussmischung" - dort als Wortpaar.
             except = "muskatnuss, muskatnüsse, kokosnuss, kokosnüsse, kalbsnuss, schweinsnuss, rindsnuss, rehnuss, " +
-                "lammnuss, nussschinken, nussschinkli, butternuss, erdmandel, *genuss",
+                "lammnuss, nussschinken, nussschinkli, butternuss, erdmandel, *genuss, nussfrei",
         )
 
         /** Nur als Zutat, siehe [DAIRY_AS_INGREDIENT]: Im Pesto aus dem Glas sind Pinienkerne oder Cashews. */

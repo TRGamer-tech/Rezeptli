@@ -158,6 +158,20 @@ class InstructionMentionsTest {
     }
 
     @Test
+    fun `aus der Suppe fischen ist kein Fisch und fein hacken kein Hackfleisch`() {
+        val suppe = traits(
+            "Gemüsesuppe",
+            "Den Lauch hackst du fein, die Kräuter zerkleinerst du mit dem Hackbeil. Alles 20 Minuten köcheln. Das " +
+                "Lorbeerblatt aus der Suppe fischen und servieren.",
+            "Lauch",
+            "Lorbeerblatt",
+        )
+
+        assertTrue(suppe.dislikes.isEmpty(), "erkannt wurde ${suppe.dislikes}")
+        assertEquals(DietClass.VEGAN, suppe.diet)
+    }
+
+    @Test
     fun `die Haxen im Text sind die Kalbshaxen aus der Zutatenliste - kein Schwein`() {
         val ossobuco = traits(
             "Ossobuco",

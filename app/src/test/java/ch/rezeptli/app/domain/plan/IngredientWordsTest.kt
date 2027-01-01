@@ -132,7 +132,8 @@ class IngredientWordsTest {
             "2 dl Hafer-Milch", "2 dl Mandelmilch", "2 dl Dinkelmilch", "2 dl Kokosobers", "200 g Reiscreme",
             "50 g Cashewmus", "100 g Cashew-Parmesan", "200 g Sojajoghurt",
             "2 dl Sojarahm", "200 g Tofu-Feta", "2 dl Reismilch", "3 EL Erdnussbutter", "3 EL Peanut Butter",
-            "50 g Kakaobutter", "1 Butternusskürbis", "1 Butternut-Kürbis", "50 g vegane Butter",
+            "50 g Kakaobutter", "50 g Pflanzenbutter", "200 g Pflanzenjoghurt", "1 Butternusskürbis",
+            "1 Butternut-Kürbis", "50 g vegane Butter",
             "4 EL veganes Pesto", "2 Kugeln vegane Glace", "500 g südamerikanisches Rindfleisch",
         ],
     )
@@ -333,6 +334,46 @@ class IngredientWordsTest {
         assertFalse(line(text).diet == DietClass.FLEISCH)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "4 Linsenfrikadellen", "4 Gemüse-Frikadellen", "4 Zucchini-Frikadellen", "4 Kichererbsen-Buletten",
+            "4 Linsen-Köfte", "4 Gemüseschnitzel", "4 Randenschnitzel", "4 Gemüse-Plätzli", "4 Linsen-Patties",
+            "500 g Jackfruit-Gulasch", "1 TL Gyrosgewürz", "1 TL Gyros-Gewürz", "1 TL Kebabgewürz",
+            "1 TL Gulaschgewürz", "1 TL Steakgewürz", "1 TL Hähnchengewürz", "1 TL Brathähnchen-Gewürz",
+            "750 g Steakhouse-Pommes", "200 g Käseaufschnitt",
+        ],
+    )
+    fun `nach Fleisch heisst bloss`(text: String) {
+        val traits = line(text)
+
+        assertTrue(traits.diet == DietClass.VEGAN || traits.diet == DietClass.VEGETARISCH, "${traits.diet}")
+        assertTrue(traits.dislikes.none { it in setOf(Dislike.POULET, Dislike.RIND, Dislike.SCHWEIN) })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "4 Thonsteaks", "4 Thon-Steaks", "4 Tunfischsteaks", "4 Tuna-Steaks",
+            "4 Thunfischsteaks", "4 Heilbuttsteaks",
+            "4 Lachskoteletts", "4 Lachssteaks", "4 Fischfrikadellen", "400 g Fischgeschnetzeltes",
+        ],
+    )
+    fun `Fisch ist auch als Steak kein Fleisch`(text: String) {
+        assertEquals(DietClass.FISCH, line(text).diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "4 Schnitzel", "4 Steaks", "4 Frikadellen", "500 g Gyros", "500 g Kebabfleisch", "4 Cordons bleus",
+            "4 Cordon bleu", "600 g Gulasch", "500 g Geschnetzeltes", "4 Koteletts", "4 Piccata",
+        ],
+    )
+    fun `ohne naehere Angabe ist es Fleisch`(text: String) {
+        assertEquals(DietClass.FLEISCH, line(text).diet)
+    }
+
     // ------------------------------------------------------------------ Regeln
 
     @Test
@@ -372,6 +413,77 @@ class IngredientWordsTest {
         // Ersatz aus Soja ist weiterhin keiner vom Tier.
         assertEquals(DietClass.VEGAN, line("250 g Soja-Geschnetzeltes").diet)
         assertEquals(DietClass.VEGAN, line("250 g Sojahack").diet)
+    }
+
+    @Test
+    fun `ein Gericht nach Fleischart ist im Titel nur aus Fleisch, wenn nichts anderes davorsteht`() {
+        fun diet(title: String) = classifier.classifyTitle(title).diet
+
+        listOf(
+            "Zucchini-Piccata",
+            "Linsenfrikadellen",
+            "Blumenkohl-Shawarma",
+            "Gemüsekebab",
+            "Pilz-Gyros",
+            "Eierschwammerlgulasch",
+            "Wurzelgemüsegulasch",
+            "Rotkrautsteaks",
+        ).forEach {
+            assertEquals(DietClass.VEGAN, diet(it), it)
+        }
+        assertEquals(DietClass.FISCH, diet("Fischfrikadellen mit Dip"))
+        assertEquals(DietClass.FISCH, diet("Heilbuttsteak auf Gemüse"))
+        assertEquals(DietClass.FLEISCH, diet("Paprikagulasch"))
+        // Das eine Gericht macht das andere nicht fleischlos.
+        assertEquals(DietClass.FLEISCH, diet("Linsenfrikadellen und Steak vom Grill"))
+        assertEquals(DietClass.FLEISCH, diet("Steak mit Gyros-Gewürz"))
+    }
+
+    @Test
+    fun `was ausdruecklich fehlt, zaehlt nicht`() {
+        fun allergens(title: String) = classifier.classifyTitle(title).allergens
+
+        assertTrue(allergens("Tiramisu ohne Ei").isEmpty())
+        assertTrue(allergens("Pfannkuchen ohne Ei und Milch").isEmpty())
+        assertTrue(allergens("Brownies ohne Nüsse").isEmpty())
+        assertTrue(allergens("Brot ohne Mehl und Hefe") == setOf(Intolerance.GLUTEN), "Brot bleibt Brot")
+        assertEquals(setOf(Intolerance.LAKTOSE), allergens("Kuchen ohne Backen und mit Quark"))
+        assertEquals(setOf(Intolerance.LAKTOSE), allergens("Quarktorte ohne Boden"))
+        assertFalse(Intolerance.EIER in line("250 g Hartweizennudeln (ohne Ei)").allergens)
+        assertFalse(Intolerance.LAKTOSE in line("50 g Margarine (statt Butter)").allergens)
+        assertTrue(Intolerance.LAKTOSE in line("50 g Butter (statt Margarine)").allergens)
+        assertEquals(DietClass.FLEISCH, line("500 g Pouletbrust ohne Haut und Knochen").diet)
+        assertFalse(Dislike.KNOBLAUCH in classifier.classifyTitle("Suppe ohne Knoblauch").dislikes)
+        // Auch das eigene Stichwort versteckt nicht, was fehlt.
+        val traits = classifier.classifyTitle("Kartoffelsalat ohne Rosinen")
+        assertTrue(DietaryFilter(customDislikes = listOf("Rosinen")).allows(traits))
+    }
+
+    @Test
+    fun `glutenfrei und laktosefrei im Namen gelten`() {
+        assertTrue(classifier.classifyTitle("Glutenfreies Laugen-Knoblauchbrot").allergens.isEmpty())
+        assertTrue(classifier.classifyTitle("Brot mit Hirsemehl, glutenfrei").allergens.isEmpty())
+        // Der Titel verspricht es, die Zutaten widersprechen: Dann gelten die Zutaten.
+        assertEquals(setOf(Intolerance.GLUTEN), recipe("Glutenfreies Brot", "500 g Weizenmehl").allergens)
+        // "Fuer die glutenfreie Variante" macht das Mehl davor nicht glutenfrei.
+        assertEquals(setOf(Intolerance.GLUTEN), line("200 g Mehl, für die glutenfreie Variante Maizena").allergens)
+
+        val milk = line("2 dl laktosefreie Milch")
+        assertTrue(milk.allergens.isEmpty())
+        assertEquals(DietClass.VEGETARISCH, milk.diet)
+        assertEquals(setOf(Intolerance.LAKTOSE), recipe("Gericht", "2 dl laktosefreie Milch", "50 g Butter").allergens)
+    }
+
+    @Test
+    fun `vegan ausgeschrieben ist weder Ei noch Milch`() {
+        listOf("Vegane Mayonnaise", "Veganes Rührei", "Veganes Omelett", "Vegane Glace", "Veganer Käse").forEach {
+            val traits = classifier.classifyTitle(it)
+            assertEquals(DietClass.VEGAN, traits.diet, it)
+            assertTrue(traits.allergens.none { a -> a == Intolerance.EIER || a == Intolerance.LAKTOSE }, it)
+        }
+        listOf("2 EL Ei-Ersatz", "2 EL Eiersatz", "2 dl Pflanzenmilch", "2 dl Pflanzensahne").forEach {
+            assertEquals(DietClass.VEGAN, line(it).diet, it)
+        }
     }
 
     @Test
