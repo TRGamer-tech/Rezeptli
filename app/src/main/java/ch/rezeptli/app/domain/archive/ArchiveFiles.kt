@@ -7,6 +7,12 @@ import java.io.OutputStream
 /** Auf dem Telefon ist kein Platz mehr fuer ein Foto. */
 class StorageFullException(cause: Throwable? = null) : IOException("Kein Speicher frei", cause)
 
+/** Ein Foto im Ordner der App und seit wann es dort liegt (Millisekunden, 0 wenn das nicht zu erfahren ist). */
+data class StoredPhoto(
+    val uri: String,
+    val storedAt: Long,
+)
+
 /** Die Fotos der Rezepte - ohne dass der Rest wissen muss, wo auf dem Telefon sie liegen. */
 interface PhotoFiles {
     /** So viele Bytes hat ein Foto, das die App selbst abgelegt hat - 0, wenn es keines ist oder die Datei fehlt. */
@@ -27,6 +33,12 @@ interface PhotoFiles {
 
     /** Raeumt ein Foto weg, das nicht mehr gebraucht wird. */
     fun delete(photoUri: String)
+
+    /** Alle Fotos, die im Ordner der App liegen - auch die, zu denen es kein Rezept gibt. */
+    fun all(): List<StoredPhoto>
+
+    /** Wann zuletzt nach Fotos ohne Rezept gesucht wurde (Millisekunden) - 0, wenn noch nie. */
+    var tidiedAt: Long
 }
 
 /** Dateien, die die Person ueber den Dateidialog ihres Telefons gewaehlt hat. */

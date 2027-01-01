@@ -3,6 +3,7 @@ package ch.rezeptli.app.fake
 import ch.rezeptli.app.domain.archive.DocumentAccess
 import ch.rezeptli.app.domain.archive.PhotoFiles
 import ch.rezeptli.app.domain.archive.StorageFullException
+import ch.rezeptli.app.domain.archive.StoredPhoto
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -44,6 +45,13 @@ class FakePhotoFiles(
     override fun delete(photoUri: String) {
         files.remove(photoUri)
     }
+
+    /** Seit wann ein Foto hier liegt - ohne Angabe seit jeher. */
+    val storedAt = mutableMapOf<String, Long>()
+
+    override fun all(): List<StoredPhoto> = files.keys.map { StoredPhoto(it, storedAt[it] ?: 1L) }
+
+    override var tidiedAt: Long = 0L
 }
 
 /** Die Dateien aus dem Dateidialog - im Speicher. */

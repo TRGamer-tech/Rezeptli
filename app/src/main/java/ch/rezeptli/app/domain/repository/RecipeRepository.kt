@@ -98,6 +98,12 @@ interface RecipeRepository {
     /** Entfernt Rezepte, die nur fuer den Plan geholt wurden und dort nicht mehr stehen. */
     suspend fun deleteUnusedPlanRecipes()
 
+    /**
+     * Das Foto jedes gespeicherten Rezepts, auch derer, die nur im Wochenplan stehen - `null` fuer eines ohne.
+     * Eine leere Liste heisst, dass es kein einziges Rezept gibt.
+     */
+    suspend fun photoUris(): List<String?>
+
     /** Haelt fest, wann ein Rezept zuletzt gekocht wurde, und zaehlt mit - `null` nimmt den Vermerk zurueck. */
     suspend fun markCooked(id: Long, cookedAt: Long?)
 }

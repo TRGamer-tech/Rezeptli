@@ -5,6 +5,7 @@ import android.net.Uri
 import ch.rezeptli.app.di.IoDispatcher
 import ch.rezeptli.app.domain.archive.PhotoFiles
 import ch.rezeptli.app.domain.archive.StorageFullException
+import ch.rezeptli.app.domain.archive.StoredPhoto
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.isActive
@@ -137,6 +138,24 @@ class PhotoStorage @Inject constructor(
     }.getOrNull()
 
     override fun save(input: InputStream, maxBytes: Long): String? = store(input, maxBytes)
+
+    override fun all(): List<StoredPhoto> = photoDirectory
+        .listFiles()
+        .orEmpty()
+        .filter { it.isFile }
+        .map { StoredPhoto(uri = Uri.fromFile(it).toString(), storedAt = it.lastModified()) }
+
+    /** Steht als Datum an einer leeren Datei - fuer eine einzige Zahl braucht es keine Einstellungsdatei. */
+    override var tidiedAt: Long
+        get() = tidyMarker.lastModified()
+        set(value) {
+            runCatching {
+                tidyMarker.createNewFile()
+                tidyMarker.setLastModified(value)
+            }
+        }
+
+    private val tidyMarker: File get() = File(context.noBackupFilesDir, "fotos-aufgeraeumt")
 
     override fun delete(photoUri: String) {
         runCatching { ownFile(photoUri)?.delete() }

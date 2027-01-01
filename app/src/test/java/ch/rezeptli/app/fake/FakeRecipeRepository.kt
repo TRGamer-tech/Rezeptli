@@ -157,6 +157,8 @@ class FakeRecipeRepository(
         recipes.value = recipes.value.filterValues { it.inCollection || it.id in planned }
     }
 
+    override suspend fun photoUris(): List<String?> = recipes.value.values.map { it.photoUri }
+
     /** Alles, was gespeichert ist - auch, was nur fuer den Plan geholt wurde. */
     fun all(): List<Recipe> = recipes.value.values.toList()
 

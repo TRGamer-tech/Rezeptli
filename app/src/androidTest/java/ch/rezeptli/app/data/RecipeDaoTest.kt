@@ -55,12 +55,13 @@ class RecipeDaoTest {
         lastCookedAt: Long? = null,
         sourceUrl: String? = null,
         inCollection: Boolean = true,
+        photoUri: String? = null,
     ): Long = dao.upsertRecipe(
         recipe = RecipeEntity(
             title = title,
             instructions = "",
             prepTimeMinutes = prepTimeMinutes,
-            photoUri = null,
+            photoUri = photoUri,
             createdAt = 0L,
             updatedAt = 0L,
             lastCookedAt = lastCookedAt,
@@ -336,7 +337,8 @@ class RecipeDaoTest {
     fun raeumtNurPlanrezepteWegDieNichtMehrImPlanStehen() = runTest {
         val meins = insertRecipe(title = "Meins")
         val imPlan = insertRecipe(title = "Im Plan", inCollection = false)
-        val verwaist = insertRecipe(title = "Aus dem Plan gefallen", inCollection = false)
+        val verwaist = insertRecipe(title = "Aus dem Plan gefallen", inCollection = false, photoUri = "file:///f/a.jpg")
+        insertRecipe(title = "Auch weg, ohne Foto", inCollection = false)
         database.planDao().replacePlan(
             entries = listOf(
                 PlanEntryEntity(
@@ -351,7 +353,10 @@ class RecipeDaoTest {
             items = emptyList(),
         )
 
-        dao.deleteUnusedPlanRecipes()
+        // Jedes Rezept zaehlt, auch ohne Foto und auch, wenn es nur im Plan steht.
+        assertEquals(listOf(null, null, "file:///f/a.jpg", null), dao.photoUris())
+        assertEquals(listOf("file:///f/a.jpg"), dao.takeOutUnusedPlanRecipes())
+        assertEquals(listOf(null, null), dao.photoUris())
 
         assertEquals("Meins", dao.recipeWithDetails(meins)?.recipe?.title)
         assertEquals("Im Plan", dao.recipeWithDetails(imPlan)?.recipe?.title)

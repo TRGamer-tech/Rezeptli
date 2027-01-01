@@ -137,12 +137,15 @@ class RecipeRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Planrezepte kommen aus dem Web und haben kein eigenes Foto auf dem Geraet - es
-     * bleibt also keine Datei zurueck, wenn sie hier in einem Rutsch verschwinden.
+     * Die meisten Planrezepte kommen aus dem Web und haben kein eigenes Foto auf dem Geraet. Wer aber ein selbst
+     * erfasstes Rezept entfernt, waehrend es im Plan steht, ueberlaesst es dem Plan - samt Foto. Verschwindet es
+     * hier, geht das Foto mit.
      */
     override suspend fun deleteUnusedPlanRecipes() = withContext(ioDispatcher) {
-        recipeDao.deleteUnusedPlanRecipes()
+        recipeDao.takeOutUnusedPlanRecipes().forEach { photoStorage.deletePhoto(it) }
     }
+
+    override suspend fun photoUris(): List<String?> = withContext(ioDispatcher) { recipeDao.photoUris() }
 
     override suspend fun markCooked(id: Long, cookedAt: Long?) = withContext(ioDispatcher) {
         recipeDao.markCooked(id, cookedAt)

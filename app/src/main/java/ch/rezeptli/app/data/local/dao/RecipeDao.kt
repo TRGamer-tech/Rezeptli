@@ -188,6 +188,26 @@ abstract class RecipeDao {
     @Query("DELETE FROM recipes WHERE inCollection = 0 AND id NOT IN (SELECT recipeId FROM plan_entries)")
     abstract suspend fun deleteUnusedPlanRecipes()
 
+    @Query(
+        """
+        SELECT photoUri FROM recipes
+        WHERE inCollection = 0 AND photoUri IS NOT NULL AND id NOT IN (SELECT recipeId FROM plan_entries)
+        """,
+    )
+    abstract suspend fun unusedPlanPhotos(): List<String>
+
+    /** Wie [deleteUnusedPlanRecipes], und liefert die Fotos, die damit niemandem mehr gehoeren. */
+    @Transaction
+    open suspend fun takeOutUnusedPlanRecipes(): List<String> {
+        val photos = unusedPlanPhotos()
+        deleteUnusedPlanRecipes()
+        return photos
+    }
+
+    /** Das Foto jedes Rezepts, auch der Planrezepte - `null` fuer eines ohne. Leer heisst: Es gibt kein Rezept. */
+    @Query("SELECT photoUri FROM recipes")
+    abstract suspend fun photoUris(): List<String?>
+
     @Query("SELECT lastCookedAt, cookCount FROM recipes WHERE id = :id")
     abstract suspend fun cookMark(id: Long): CookMarkRow?
 
