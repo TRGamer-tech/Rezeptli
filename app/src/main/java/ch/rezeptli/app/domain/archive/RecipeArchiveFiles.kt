@@ -8,6 +8,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.SequenceInputStream
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -69,6 +70,9 @@ class RecipeArchiveWriter internal constructor(private val limits: PhotoLimits) 
         var photoCount = 0
         var photoBytes = 0L
         ZipOutputStream(out.buffered()).use { zip ->
+            // Ein Foto ist schon gepackt. Es noch einmal zu packen macht es nicht kleiner, dauert aber zwanzigmal
+            // so lange, wie es einfach hineinzulegen.
+            zip.setLevel(Deflater.NO_COMPRESSION)
             val archived = recipes.mapIndexed { index, recipe ->
                 val photo = recipe.ownPhoto() ?: return@mapIndexed ArchivedRecipe(recipe, recipe.webPhoto())
                 val left = minOf(limits.single, limits.total - photoBytes)
@@ -85,6 +89,7 @@ class RecipeArchiveWriter internal constructor(private val limits: PhotoLimits) 
                 ArchivedRecipe(recipe, name)
             }
             // Der Text kommt zuletzt: Erst jetzt steht fest, welche Fotos wirklich dabei sind.
+            zip.setLevel(Deflater.DEFAULT_COMPRESSION)
             zip.putNextEntry(ZipEntry(RecipeArchive.JSON_ENTRY))
             zip.write(RecipeArchive.encode(archived, exportedAt, preferences).toByteArray(Charsets.UTF_8))
             zip.closeEntry()

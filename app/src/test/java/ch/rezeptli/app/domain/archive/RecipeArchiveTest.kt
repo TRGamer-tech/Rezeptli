@@ -546,6 +546,16 @@ class RecipeArchiveTest {
     }
 
     @Test
+    fun `Fotos werden nicht noch einmal gepackt, der Text schon`() {
+        val rezept = Recipe(id = 1L, title = "Lang", instructions = "a".repeat(50_000), photoUri = "file:///f.jpg")
+
+        val datei = exportiert(rezept, fotos = FakePhotoFiles(mapOf("file:///f.jpg" to jpeg + ByteArray(200_000))))
+
+        // 200 KB Foto liegen darin, wie sie sind; 50 KB gleicher Text brauchen fast nichts.
+        assertTrue(datei.size in 200_000..205_000, "${datei.size} Bytes")
+    }
+
+    @Test
     fun `ist das Telefon voll, bricht das Einlesen ab und laesst nichts zurueck`() {
         val (rezepte, fotos) = mitFotos(anzahl = 3, bytes = 400)
         val datei = exportiert(*rezepte.toTypedArray(), fotos = fotos)
