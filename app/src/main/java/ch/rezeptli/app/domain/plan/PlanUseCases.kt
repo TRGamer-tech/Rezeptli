@@ -554,7 +554,8 @@ data class PlanAddition(
  * Nimmt Rezepte in den Wochenplan auf - etwa die Treffer einer gemeinsamen Runde.
  *
  * Sie kommen zuerst auf die freien Plaetze der Kochtage, dann auf irgendeinen freien Platz
- * der Woche. Ist die Woche voll, bleibt der Rest draussen und kommt in [PlanAddition.noRoom]
+ * der Woche - die Abende vor den Mittagen, und jeweils ab heute: Wer am Freitag etwas einplant,
+ * will es nicht am vergangenen Montag sehen. Ist die Woche voll, bleibt der Rest draussen und kommt in [PlanAddition.noRoom]
  * zurueck: Ein Plan ersetzt nichts ungefragt. Erst mit [PlanAddMode.REPLACE_UNCOOKED] - also
  * nach einer Rueckfrage - weichen geplante Mahlzeiten, die noch nicht gekocht sind; zuerst
  * die ab heute, denn was vom Wochenanfang uebrig ist, kocht niemand mehr nach.
@@ -590,18 +591,22 @@ class AddToPlanUseCase @Inject constructor(
         val alreadyPlanned = recipes.size - fresh.size
         if (fresh.isEmpty()) return PlanAddition(alreadyPlanned = alreadyPlanned)
 
+        fun daysUntil(day: Weekday) = (day.ordinal - today.ordinal + DAYS) % DAYS
+
         val occupied = planned.mapTo(mutableSetOf()) { (entry, _) -> entry.place }
-        val everywhere = MealSlot.entries
-            .sortedByDescending { it == MealSlot.ABEND }
-            .flatMap { slot -> Weekday.entries.map { day -> PlanPlace(day, slot) } }
-        val free = (generator.placesOf(profile) + everywhere).distinct().filter { it !in occupied }
+        val everywhere = MealSlot.entries.flatMap { slot -> Weekday.entries.map { day -> PlanPlace(day, slot) } }
+        val eveningsFromToday = compareBy<PlanPlace>({ it.slot != MealSlot.ABEND }, { daysUntil(it.day) })
+        val free = listOf(generator.placesOf(profile), everywhere)
+            .flatMap { it.sortedWith(eveningsFromToday) }
+            .distinct()
+            .filter { it !in occupied }
 
         // Wer weichen kann: noch nicht gekocht, die naechsten Tage zuerst.
         val replaceable = if (mode == PlanAddMode.REPLACE_UNCOOKED) {
             planned
                 .map { (entry, _) -> entry }
                 .filterNot { it.isCooked }
-                .sortedWith(compareBy({ (it.day.ordinal - today.ordinal + DAYS) % DAYS }, { it.slot.ordinal }))
+                .sortedWith(compareBy({ daysUntil(it.day) }, { it.slot.ordinal }))
                 .map { it.place }
         } else {
             emptyList()

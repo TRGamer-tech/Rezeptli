@@ -783,6 +783,19 @@ class PlanUseCasesTest {
     }
 
     @Test
+    fun `freie Plaetze werden ab heute gefuellt - am Freitag nicht zuerst der Montag`() = runTest {
+        val abends = profil { it.copy(mealSlots = setOf(MealSlot.ABEND)) }
+
+        inDenPlan(abends)(listOf(gericht(1), gericht(2)), today = Weekday.FREITAG)
+
+        // Kochtage sind Montag bis Freitag: heute, und dann der naechste - der Montag.
+        assertEquals(
+            listOf("Treffer 1" to Weekday.FREITAG, "Treffer 2" to Weekday.MONTAG),
+            planRepository.currentPlan().map { recipes.getRecipe(it.recipeId)!!.title to it.day }.sortedBy { it.first },
+        )
+    }
+
+    @Test
     fun `ist die Woche voll, bleibt draussen, was keinen Platz findet - ersetzt wird nur auf Wunsch`() = runTest {
         planer(profil { it.copy(cookDays = Weekday.entries.toSet()) }).bauen()
         val vorher = planRepository.currentPlan()

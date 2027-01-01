@@ -1024,10 +1024,9 @@ class DeckViewModelTest {
 
         assertEquals(4, web.peakLoads)
         assertEquals(6_000L, uhr.currentTime - beginn, "Nacheinander waeren es 21 Sekunden")
-        assertEquals(
-            karten.map { it.title },
-            plan.currentPlan().map { rezepte.getRecipe(it.recipeId)?.title },
-        )
+        // Was zuerst gefallen hat, kommt heute auf den Tisch, das naechste morgen.
+        val abHeute = plan.currentPlan().sortedBy { (it.day.ordinal - Weekday.today().ordinal + 7) % 7 }
+        assertEquals(karten.map { it.title }, abHeute.map { rezepte.getRecipe(it.recipeId)?.title })
     }
 
     @Test
