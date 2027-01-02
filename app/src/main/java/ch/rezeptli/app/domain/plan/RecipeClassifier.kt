@@ -617,18 +617,17 @@ class RecipeClassifier @Inject constructor() {
                 "äschenfilet, =huchen, huchenfilet, =hoki, hokifilet, =schlei, =schleie, =schleien, schleienfilet, " +
                 "limande*, mahi mahi, escolar, kingklip, steinköhler, köhlerfilet, trüsche, =alici, tobiko, masago, " +
                 "ikura, taramas, =fish, fishsauce, nam pla, nuoc mam, =garum, colatura, ikan bilis, goldbutt, " +
-                "glattbutt, klieschenfilet, =kliesche, =klieschen, =orata, =turbot, turbotfilet, saint pierre, meerwolf, =äschen, " +
-                "=brachse, =brachsen, =albeli, =balchen, rotauge, schwarzfeder, unagi, hamachi, pollock, merluz, " +
-                "=merlu, cabillaud, sanderfilet, nilbarsch, =leng, blauleng, =lumb, lumbfilet, knurrhahn, " +
-                "gelbschwanz, roter thun, =dentex, kretzer, bodenseefelchen, felchenfilet, lottefilet, " +
+                "glattbutt, klieschenfilet, =kliesche, =klieschen, =orata, =turbot, turbotfilet, saint pierre, " +
+                "meerwolf, =äschen, =brachse, =brachsen, =albeli, =balchen, rotauge, schwarzfeder, unagi, hamachi, " +
+                "pollock, merluz, =merlu, cabillaud, sanderfilet, nilbarsch, =leng, blauleng, =lumb, lumbfilet, " +
+                "knurrhahn, gelbschwanz, roter thun, =dentex, kretzer, bodenseefelchen, felchenfilet, lottefilet, " +
                 "lottemedaillon, lotte filet, lotte medaillon, " +
                 // "Sole" allein ist auch die Lake, in der Feta liegt.
                 "solefilet, sole filet, sole meunière",
             // Sushi-Reis ist Reis.
-            except =
-                "unagi art, fischerl, tintenfisch, lachsschinken, flachs, auberginenkaviar, veggiekaviar, algenkaviar, " +
-                    "sushireis, sushiessig, sushimatte, sushiingwer, sushinori, spezifisch, pazifisch, *gewürz, " +
-                    "*gewürzmischung",
+            except = "fischerl, tintenfisch, lachsschinken, flachs, auberginenkaviar, veggiekaviar, algenkaviar, " +
+                "sushireis, sushiessig, sushimatte, sushiingwer, sushinori, unagi art, spezifisch, pazifisch, " +
+                "*gewürz, *gewürzmischung",
         )
 
         /**
