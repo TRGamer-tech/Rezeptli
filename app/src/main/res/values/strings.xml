@@ -352,6 +352,9 @@
     <string name="kochmodus_timer_laeuft_text">Wenn du den Kochmodus jetzt verlässt, wird der Timer gestoppt.</string>
     <string name="kochmodus_timer_laeuft_beenden">Timer stoppen und beenden</string>
     <string name="kochmodus_timer_laeuft_bleiben">Weiterkochen</string>
+    <string name="kochmodus_timer_ersetzen_titel">Es läuft noch ein Timer</string>
+    <string name="kochmodus_timer_ersetzen_text">Der Timer für «%1$s» läuft noch. Startest du diesen hier, endet der andere.</string>
+    <string name="kochmodus_timer_ersetzen_ja">Diesen starten</string>
     <string name="timer_meldung_laeuft">Timer läuft</string>
     <string name="timer_meldung_um">Zeit ist um</string>
     <string name="timer_meldung_stoppen">Stoppen</string>

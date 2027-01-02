@@ -44,6 +44,8 @@ data class CookingUiState(
     val plannedMinutes: Map<Int, Int> = emptyMap(),
     /** Gesetzt, solange gefragt wird, ob der laufende Timer wirklich verworfen werden soll. */
     val pendingExit: CookingExit? = null,
+    /** Der laufende Timer eines anderen Rezepts - gesetzt, solange gefragt wird, ob ein neuer ihn abloesen soll. */
+    val timerToReplace: TimerState? = null,
     val isLoading: Boolean = true,
 ) {
     val steps: List<RecipeStep> get() = recipe?.steps.orEmpty()
@@ -183,7 +185,27 @@ class CookingViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Stellt den Timer zu diesem Schritt.
+     *
+     * Es gibt nur einen. Laeuft noch der eines anderen Rezepts - etwa weil die App dazwischen weggewischt
+     * wurde -, wird zuerst gefragt: Hier ist er nicht zu sehen, und wer auf ihn wartet, hoerte nie etwas.
+     */
     fun onStartTimer() {
+        val other = cookingTimer.state.value?.takeIf { it.recipeId != recipeId && !it.isFinished }
+        if (other == null) startTimer() else _uiState.update { it.copy(timerToReplace = other) }
+    }
+
+    fun onReplaceConfirm() {
+        onReplaceDismiss()
+        startTimer()
+    }
+
+    fun onReplaceDismiss() {
+        _uiState.update { it.copy(timerToReplace = null) }
+    }
+
+    private fun startTimer() {
         val state = _uiState.value
         val step = state.currentStep ?: return
         val minutes = state.minutesFor(step) ?: return

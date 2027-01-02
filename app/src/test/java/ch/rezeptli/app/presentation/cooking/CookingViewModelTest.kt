@@ -353,6 +353,43 @@ class CookingViewModelTest {
     }
 
     @Test
+    fun `der Timer eines anderen Rezepts wird nicht ohne Rueckfrage abgeloest`() = runTest {
+        val viewModel = createViewModel()
+        timer.start(recipeId = 99L, stepPosition = 0, title = "Pasta", minutes = 9)
+        viewModel.onNextStep()
+
+        viewModel.onStartTimer()
+        runCurrent()
+        assertEquals("Pasta", viewModel.state.timerToReplace?.title)
+        assertEquals(99L, timer.state.value?.recipeId, "solange niemand geantwortet hat, laeuft er weiter")
+
+        viewModel.onReplaceDismiss()
+        runCurrent()
+        assertNull(viewModel.state.timerToReplace)
+        assertEquals(99L, timer.state.value?.recipeId)
+
+        viewModel.onStartTimer()
+        viewModel.onReplaceConfirm()
+        runCurrent()
+        assertNull(viewModel.state.timerToReplace)
+        assertEquals(20 * 60, viewModel.state.timerForCurrentStep?.totalSeconds)
+    }
+
+    @Test
+    fun `ein abgelaufener Timer eines anderen Rezepts haelt niemanden auf`() = runTest {
+        val viewModel = createViewModel()
+        timer.start(recipeId = 99L, stepPosition = 0, title = "Pasta", minutes = 1)
+        warte(61_000L)
+        viewModel.onNextStep()
+
+        viewModel.onStartTimer()
+        runCurrent()
+
+        assertNull(viewModel.state.timerToReplace)
+        assertEquals(risotto.id, timer.state.value?.recipeId)
+    }
+
+    @Test
     fun `der Timer eines anderen Rezepts ist hier weder zu sehen noch zu stoppen`() = runTest {
         val viewModel = createViewModel()
         timer.start(recipeId = 99L, stepPosition = 1, title = "Zopf", minutes = 30)
