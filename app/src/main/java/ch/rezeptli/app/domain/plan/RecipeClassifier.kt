@@ -24,10 +24,12 @@ class RecipeClassifier @Inject constructor() {
     fun classify(recipe: Recipe): RecipeTraits {
         val title = Phrase(recipe.title)
         val names = recipe.ingredients.flatMap { ingredient ->
-            listOfNotNull(Phrase(ingredient.name), ingredient.canonicalName?.let(::Phrase))
+            Phrase.readingsOf(ingredient.name) + listOfNotNull(ingredient.canonicalName?.let(::Phrase))
         }
         // Auch was hinter dem Komma steht, gehoert zum Rezept: "z. B. Schinken oder Speckwuerfeli".
-        val notes = recipe.ingredients.mapNotNull { it.note?.takeIf(String::isNotBlank)?.let(::Phrase) }
+        val notes = recipe.ingredients
+            .mapNotNull { it.note?.takeIf(String::isNotBlank) }
+            .flatMap(Phrase::readingsOf)
         val content = Content(ingredients = names, title = title, noted = notes)
 
         val ingredientWords = names.flatMapTo(mutableSetOf()) { it.words }
@@ -45,9 +47,10 @@ class RecipeClassifier @Inject constructor() {
         // den Ersatz: Dort zaehlen aus der Zubereitung nur die Pflanzen.
         val labels = titleWords.toSet() + tagWords
         val mentions = mentionsIn(steps)
+        val listed = animalsIn(content)
         val meatless = labels.any(MEATLESS_LABELS::matches) ||
-            content.has(SUBSTITUTES) ||
-            content.plantBased.any(::namesMeat)
+            // Steht echtes Fleisch daneben ("Poulet oder Tofu"), meint die Zubereitung beides.
+            (listed.isEmpty() && (content.has(SUBSTITUTES) || content.plantBased.any(::namesMeat)))
         val animalMentions = when {
             meatless -> emptySet()
             // Steht "vegane Worcestersauce" auf der Liste, meint die Zubereitung dieselbe.
@@ -55,7 +58,6 @@ class RecipeClassifier @Inject constructor() {
             else -> mentions
         }
 
-        val listed = animalsIn(content)
         val animals = listed + mentionedAnimals(animalMentions, known = listed)
         val hasMeat = animals.isNotEmpty() ||
             content.real.any { OTHER_MEAT.isIn(it) || hasMeatDish(MEAT_DISH_NAMES, it) } ||

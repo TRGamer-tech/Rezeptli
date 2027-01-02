@@ -12,9 +12,8 @@ import ch.rezeptli.app.domain.model.IngredientNameNormalizer
  *
  * Was der Name ausdruecklich ausschliesst, fehlt hier - siehe [withoutNegated].
  */
-internal class Phrase(text: String) {
-    val words: List<String> =
-        withoutNegated(IngredientNameNormalizer.normalize(text).split(' ').filter { it.length >= MIN_LENGTH })
+internal class Phrase private constructor(val words: List<String>) {
+    constructor(text: String) : this(withoutNegated(wordsOf(text)))
 
     val pairs: List<String> = words.zipWithNext { first, second -> first + second }
 
@@ -30,8 +29,92 @@ internal class Phrase(text: String) {
         return hits
     }
 
-    private companion object {
-        const val MIN_LENGTH = 2
+    companion object {
+        private const val MIN_LENGTH = 2
+
+        private fun wordsOf(text: String): List<String> =
+            IngredientNameNormalizer.normalize(text).split(' ').filter { it.length >= MIN_LENGTH }
+
+        /**
+         * Eine Zutatenzeile als Ganzes - und dazu jeder Teil fuer sich, wenn sie mehreres nennt.
+         *
+         * "Butter oder vegane Margarine" galt frueher als vegan: Der Vermerk nahm die ganze Zeile aus, auch
+         * die Butter davor. Nun zaehlt jeder Teil, und in einem davon steckt Milch. Lieber fehlt jemandem ein
+         * Rezept, das sich auch ohne kochen liesse, als dass er isst, was er nicht vertraegt.
+         *
+         * Die Zeile als Ganzes bleibt dabei: Was bisher auffiel, faellt damit weiterhin auf.
+         */
+        fun readingsOf(line: String): List<Phrase> {
+            val parts = partsOf(line)
+            return if (parts.size > 1) listOf(Phrase(line)) + parts else listOf(Phrase(line))
+        }
+
+        private fun partsOf(line: String): List<Phrase> {
+            val parts = mutableListOf(mutableListOf<String>())
+            var isReplaced = false
+            withoutNegated(wordsOf(spelledOut(line))).forEach { word ->
+                if (word in JOINTS) {
+                    // "Ei-Ersatz für 2 Eier" enthaelt keine.
+                    val before = parts.last().lastOrNull()
+                    isReplaced = word == "fuer" && before != null && before.endsWith("ersatz")
+                    parts += mutableListOf<String>()
+                } else if (!isReplaced) {
+                    parts.last() += word
+                }
+            }
+            return parts.filter { it.isNotEmpty() }.map { Phrase(it) }
+        }
+
+        /** Schreibt als "oder" aus, was die Zeile mit Zeichen sagt - nach dem Glaetten sind sie weg. */
+        private fun spelledOut(line: String): String {
+            var text = line
+            if ('/' in text) text = SLASH.replace(text, OR)
+            if (" o." in text) text = SHORT_OR.replace(text, OR)
+            if (text.any { it in "(,;–:" }) {
+                text = SOMETHING_ELSE.replace(text, OR)
+                // "Hackfleisch (Rind oder Lamm)": Was vor der Klammer steht, gilt fuer jede Wahl darin.
+                text = CHOICE.replace(text) { match ->
+                    val (head, choices) = match.destructured
+                    choices.split(BETWEEN_CHOICES).joinToString(OR) { "$head $it" } + OR
+                }
+            }
+            return text
+        }
+
+        private const val OR = " oder "
+
+        /** Hier faengt in einer Zutatenzeile etwas Neues an. */
+        private val JOINTS: Set<String> = setOf("oder", "od", "und", "sowie", "mit", "in", "fuer") +
+            "bzw beziehungsweise resp respektive alternativ wahlweise ersatzweise notfalls".split(' ') +
+            "ev evt evtl eventuell allenfalls ggf gegebenenfalls falls wenn bedarf wunsch".split(' ') +
+            "auch gern gerne optional".split(' ')
+
+        /** "Milch/Hafermilch" - aber nicht "1/2". */
+        private val SLASH = Regex("""(?<!\d)/|/(?!\d)""")
+        private val SHORT_OR = Regex("""(?<=\s)o\.(?=\s)""", RegexOption.IGNORE_CASE)
+
+        private const val FREE_OF = "vegan|vegetarisch|pflanzlich|fleischlos|la[kc]tosefrei|glutenfrei"
+
+        /** Zeichen, nach denen nicht dasselbe naeher beschrieben wird, sondern etwas anderes kommt. */
+        private val SOMETHING_ELSE = listOf(
+            // "2 Eier (vegan: Leinsamen)" und "Butter vegan: Margarine"
+            """[(,;–](?=[^(),;:]*:)""",
+            """\b(?=(?:$FREE_OF)\s*:)""",
+            // "Butter (Margarine geht auch)"
+            """[(,;–](?=[^)]*\b(?:auch|geht|gehen|möglich|klappt|funktioniert)\b)""",
+            // "Poulet, Tofu oder Seitan" und "Rahm, veganer Rahm" - aber nicht "Rahm, vegan"
+            """[,;–](?=\s*(?:tofu|soja|seitan|planted|\p{L}+[- ]?ersatz\b))""",
+            """[,;–](?=\s*(?:$FREE_OF)e[rsnm]?\s+\p{L})""",
+            // "Zuckerersatz, 2 Eier" - aber nicht "Milch, 3,5 % Fett"
+            """[,;](?=\s+\d+\s+\p{L}{2})""",
+        ).joinToString("|").toRegex(RegexOption.IGNORE_CASE)
+
+        /** Kopf und Auswahl: "Hackfleisch (Rind oder Lamm)", "Milch, laktosefrei oder normal". */
+        private val CHOICE = Regex(
+            """^([^(,]+)[(,](?!\s*(?:ohne|statt|anstatt)\b)([^)]*\b(?:oder|bzw)\b[^)]*)\)?""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val BETWEEN_CHOICES = Regex("""[,;]|\b(?:oder|bzw)\b\.?""", RegexOption.IGNORE_CASE)
     }
 }
 

@@ -447,6 +447,97 @@ class IngredientWordsTest {
         assertEquals(DietClass.FLEISCH, diet("Steak mit Gyros-Gewürz"))
     }
 
+    // ------------------------------------------------------------------ mehreres in einer Zeile
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "100 g Butter oder vegane Margarine", "2 dl Milch (oder pflanzliche Alternative)",
+            "2 dl Rahm oder Rahmersatz", "2 dl Milch oder laktosefreie Milch", "2 dl Rahm (ev. laktosefrei)", "2 dl Milch, wahlweise laktosefrei",
+            "2 dl Milch, bei Bedarf laktosefrei", "2 dl Milch (laktosefrei oder normal)", "2 dl Rahm bzw. veganer Rahm",
+            "2 dl Milch / pflanzliche Milch", "100 g Butter o. vegane Butter", "2 dl Rahm, veganer Rahm",
+            "50 g Butter, für die vegane Variante Margarine", "50 g Parmesan (für Veganer: Hefeflocken)",
+            "50 g Butter vegan: Margarine", "50 g Butter (vegane Butter geht auch)", "200 g Feta (auch vegan möglich)",
+            "50 g Butter und pflanzliches Öl", "50 g Butter mit pflanzlichem Öl", "100 g Halloumi, Tofu oder Seitan",
+        ],
+    )
+    fun `Milch bleibt Milch, auch wenn ein Ersatz danebensteht`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Intolerance.LAKTOSE in traits.allergens)
+        assertEquals(DietClass.VEGETARISCH, traits.diet)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "2 Eier (oder Eiersatz)", "1 Ei oder Ei-Ersatz", "2 Eier / Eiersatz", "2 Eier oder pflanzliche Alternative",
+            "2 Eier (vegan: 2 EL Leinsamen)", "2 Eier (für vegane Variante: Apfelmus)", "2 Eier und Zuckerersatz",
+            "1 EL Zuckerersatz, 2 Eidotter",
+        ],
+    )
+    fun `ein Ei bleibt ein Ei, auch wenn ein Ersatz danebensteht`(text: String) {
+        val traits = line(text)
+
+        assertTrue(Intolerance.EIER in traits.allergens)
+        assertEquals(DietClass.VEGETARISCH, traits.diet)
+    }
+
+    @Test
+    fun `Fleisch, Fisch und Mehl bleiben es, auch wenn ein Ersatz danebensteht`() {
+        listOf(
+            "400 g Poulet oder Tofu",
+            "400 g Hackfleisch (oder veganes Hack)",
+            "400 g Poulet, Tofu oder Seitan",
+            "100 g Speckwürfeli (vegetarisch: weglassen)",
+            "400 g Pouletbrust in Soja-Marinade",
+        ).forEach { assertEquals(DietClass.FLEISCH, line(it).diet, it) }
+        listOf("200 g Lachs oder Tofu", "2 EL Fischsauce oder vegetarische Fischsauce", "200 g Crevetten (oder Tofu)")
+            .forEach { assertEquals(DietClass.FISCH, line(it).diet, it) }
+        assertTrue(Intolerance.GLUTEN in line("200 g Mehl, glutenfrei oder normal").allergens)
+        // Auch was hinter dem Komma als Notiz steht.
+        assertEquals(DietClass.FLEISCH, line("200 g Gemüse, fein gehackt, mit Tofu oder Speck").diet)
+        // Welches Tier im Hackfleisch ist, sagt die Klammer - aber nicht das Poulet, das es statt seiner tut.
+        assertEquals(setOf(Dislike.RIND, Dislike.LAMM), line("400 g Hackfleisch (Rind oder Lamm)").dislikes)
+        assertEquals(
+            setOf(Dislike.RIND, Dislike.SCHWEIN, Dislike.POULET),
+            line("400 g Hackfleisch oder Poulet").dislikes,
+        )
+    }
+
+    @Test
+    fun `neben echtem Fleisch zaehlt auch, was nur die Zubereitung nennt`() {
+        fun dislikes(vararg lines: String) = classifier
+            .classify(
+                Recipe(
+                    title = "Pfanne",
+                    ingredients = lines.map { parser.parseLine(it)!!.toIngredient() },
+                    instructions = "Zuerst den Speck anbraten.",
+                ),
+            ).dislikes
+
+        assertTrue(Dislike.SCHWEIN in dislikes("400 g Poulet oder Tofu"))
+        assertFalse(Dislike.SCHWEIN in dislikes("400 g Tofu"))
+    }
+
+    @Test
+    fun `ein Vermerk, der fuer die ganze Zeile gilt, gilt weiterhin`() {
+        listOf(
+            "100 g vegane Butter (z.B. Alsan oder Naturli)",
+            "200 g Käse, vegan",
+            "2 dl Kokosmilch oder Kokosrahm",
+            "2 dl Hafermilch (Hafer- oder Mandelmilch)",
+            "300 g vegane Würstchen, in Scheiben",
+            "2 EL Ei-Ersatz für 2 Portionen",
+            "2 dl Sojarahm, 17 % Fett",
+        ).forEach { assertEquals(DietClass.VEGAN, line(it).diet, it) }
+        listOf("2 dl Milch (laktosefrei) oder Hafermilch", "2 dl Sahne (laktosefrei oder pflanzlich)")
+            .forEach { assertFalse(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("250 g Nudeln (glutenfreie Spaghetti)", "250 g glutenfreie Nudeln oder Reis")
+            .forEach { assertFalse(Intolerance.GLUTEN in line(it).allergens, it) }
+        assertTrue(Intolerance.EIER !in line("250 g Hartweizennudeln (ohne Ei oder Milch)").allergens)
+    }
+
     @Test
     fun `was ausdruecklich fehlt, zaehlt nicht`() {
         fun allergens(title: String) = classifier.classifyTitle(title).allergens
