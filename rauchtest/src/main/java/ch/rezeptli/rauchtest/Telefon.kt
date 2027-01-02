@@ -65,23 +65,23 @@ internal class Telefon {
     }
 
     /**
-     * Tippt an, was von [texte] zuerst zu sehen ist, und sagt, was es war. Steht beides da, gilt
-     * die Reihenfolge. Waehrend eines Uebergangs kann ein Knopf unter dem Finger verschwinden -
-     * dann wird noch einmal hingeschaut.
+     * Tippt an, was von [texte] zuerst zu sehen ist, und sagt, was es war - `null`, wenn nichts davon
+     * erscheint. Steht beides da, gilt die Reihenfolge. Waehrend eines Uebergangs kann ein Knopf unter
+     * dem Finger verschwinden - dann wird noch einmal hingeschaut.
      */
-    fun tippeEines(vararg texte: String): String {
+    fun tippeEines(vararg texte: String): String? {
         val ende = SystemClock.uptimeMillis() + WARTE_MS
         while (SystemClock.uptimeMillis() < ende) {
-            val text = texte.firstOrNull { zeigt(it, 0) } ?: continue
+            val (text, knopf) = texte.firstNotNullOfOrNull { text -> suche(text, 0)?.let { text to it } } ?: continue
             try {
-                finde(text, 0).click()
+                knopf.click()
                 geraet.waitForIdle()
                 return text
             } catch (_: StaleObjectException) {
                 SystemClock.sleep(SUCH_PAUSE_MS)
             }
         }
-        fehlt(texte.joinToString(" oder "))
+        return null
     }
 
     fun siehe(text: String, warteMs: Long = WARTE_MS) {

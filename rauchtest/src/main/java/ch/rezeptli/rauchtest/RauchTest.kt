@@ -70,8 +70,10 @@ class RauchTest {
     private fun einrichten() {
         telefon.tippe("Los geht’s", Telefon.START_MS)
         telefon.tippe("Einrichten")
+        // Beim letzten Schritt wird aus "Weiter" derselbe Knopf "Plan erstellen", manchmal gerade unter dem
+        // Finger. Dann ist hier nichts mehr anzutippen, und es geht genauso weiter.
         repeat(MEHR_SCHRITTE_ALS_NOETIG) {
-            if (telefon.tippeEines("Plan erstellen", "Weiter") == "Plan erstellen") return
+            if (telefon.tippeEines("Plan erstellen", "Weiter") != "Weiter") return
         }
     }
 
