@@ -110,9 +110,7 @@ class RecipeWebClient @Inject constructor(
 
             repeat(MAX_REDIRECTS + 1) {
                 val host = hostOf(target)
-                if (!byHand && clock.millis() < host.pausedUntil) {
-                    throw WebFetchException(WebFetchError.Rejected, "${host.origin} hat um eine Pause gebeten")
-                }
+                respectPause(host, byHand)
                 // Jede Station zaehlt, nicht nur der erste Link: Ein Kurzlink auf eine gesperrte
                 // Seite ist immer noch ein Abruf dieser Seite.
                 val rules = rulesOf(host, byHand)
@@ -120,7 +118,9 @@ class RecipeWebClient @Inject constructor(
                     throw WebFetchException(WebFetchError.Disallowed, "robots.txt untersagt $target")
                 }
                 // Leitet ein Host auf sich selbst weiter, ist das noch derselbe Abruf.
-                if (host !== previous) awaitTurn(host, intervalOf(rules, source?.takeIf { target.host == start.host }))
+                if (host !== previous) {
+                    awaitTurn(host, intervalOf(rules, source?.takeIf { target.host == start.host }), byHand)
+                }
 
                 when (val answer = load(target, host)) {
                     is Answer.Page -> return@withContext WebPage(target.toString(), answer.text)
@@ -212,12 +212,21 @@ class RecipeWebClient @Inject constructor(
      * hinterlaesst keine Luecke. Mit Reservierungen wartete der naechste Abruf auf fuenf, die
      * laengst abgebrochen waren.
      */
-    private suspend fun awaitTurn(host: Host, interval: Long) {
+    private suspend fun awaitTurn(host: Host, interval: Long, byHand: Boolean) {
         if (interval <= 0L) return
         host.turn.withLock {
+            respectPause(host, byHand)
             val wait = host.freeAt - clock.millis()
             if (wait > 0L) delay(wait)
+            respectPause(host, byHand)
             host.freeAt = clock.millis() + interval
+        }
+    }
+
+    /** Hat der Host um Ruhe gebeten, darf nur noch jemand von Hand anklopfen. */
+    private fun respectPause(host: Host, byHand: Boolean) {
+        if (!byHand && clock.millis() < host.pausedUntil) {
+            throw WebFetchException(WebFetchError.Rejected, "${host.origin} hat um eine Pause gebeten")
         }
     }
 

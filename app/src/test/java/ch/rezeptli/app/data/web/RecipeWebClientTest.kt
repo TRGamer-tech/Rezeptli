@@ -2,6 +2,8 @@ package ch.rezeptli.app.data.web
 
 import ch.rezeptli.app.domain.timer.MonotonicClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -359,6 +361,16 @@ class RecipeWebClientTest {
             host.seite = { seite("wieder da") }
             vorgestellt += 601_000
             assertEquals(null, fehlerBei(host.url("/2")))
+        }
+
+        @Test
+        fun `wer schon in der Schlange steht, wenn ein Server um Ruhe bittet, fragt auch nicht mehr`() = runBlocking {
+            val host = Host(robots = robots("User-agent: *\nCrawl-delay: 0.4"), seite = { ueberlastet })
+
+            val fehler = coroutineScope { List(6) { async { fehlerBei(host.url("/$it")) } }.awaitAll() }
+
+            assertEquals(List(6) { WebFetchError.Rejected }, fehler)
+            assertEquals(1, host.seiten.size, "Gefragt hat nur der Erste")
         }
 
         @Test
