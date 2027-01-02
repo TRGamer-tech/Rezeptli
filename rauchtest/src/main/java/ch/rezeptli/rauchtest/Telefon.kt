@@ -54,10 +54,13 @@ internal class Telefon {
         check(antwort.startsWith("Success")) { "$datei: $antwort" }
     }
 
-    /** Ein Bildschirm, wie ihn ein heutiges Telefon hat. Der des Emulators ist viel kleiner. */
+    /**
+     * Ein Bildschirm, so gross wie der eines heutigen Telefons: 427 mal 853 dp. Der des Emulators hat die
+     * Haelfte, und mehr als verdoppeln laesst Android 8 ihn nicht.
+     */
     fun grosserBildschirm() {
-        befehl("wm size 1080x2340")
-        befehl("wm density 420")
+        befehl("wm size 640x1280")
+        befehl("wm density 240")
     }
 
     fun eigenerBildschirm() {
