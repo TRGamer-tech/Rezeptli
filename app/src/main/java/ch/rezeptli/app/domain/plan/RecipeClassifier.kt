@@ -23,9 +23,7 @@ import javax.inject.Inject
 class RecipeClassifier @Inject constructor() {
     fun classify(recipe: Recipe): RecipeTraits {
         val title = Phrase(recipe.title)
-        val names = recipe.ingredients.flatMap { ingredient ->
-            Phrase.readingsOf(ingredient.name) + listOfNotNull(ingredient.canonicalName?.let(::Phrase))
-        }
+        val names = recipe.ingredients.flatMap { Phrase.readingsOf(it.name, it.canonicalName) }
         // Auch was hinter dem Komma steht, gehoert zum Rezept: "z. B. Schinken oder Speckwuerfeli".
         val notes = recipe.ingredients
             .mapNotNull { it.note?.takeIf(String::isNotBlank) }

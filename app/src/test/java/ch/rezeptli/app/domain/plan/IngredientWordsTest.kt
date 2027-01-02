@@ -674,6 +674,20 @@ class IngredientWordsTest {
     }
 
     @Test
+    fun `der hochdeutsche Name ersetzt den Schweizer, nicht was davorsteht`() {
+        // "Rahm" heisst fuer die App auch "Sahne" - der vegane ist darum trotzdem vegan.
+        assertEquals(DietClass.VEGAN, line("2 dl veganer Rahm").diet)
+        assertEquals(DietClass.VEGAN, line("2 EL Ei-Ersatz für 2 Eier").diet)
+        assertTrue(line("2 dl laktosefreier Rahm").allergens.isEmpty())
+        assertTrue(line("250 g glutenfreie Teigwaren").allergens.isEmpty())
+        assertEquals(setOf(Intolerance.GLUTEN), line("250 g Hartweizennudeln ohne Eier").allergens)
+        // Nennt die Zeile beides, zaehlt beides.
+        assertTrue(Intolerance.LAKTOSE in line("2 dl Rahm oder veganer Rahm").allergens)
+        assertTrue(Intolerance.GLUTEN in line("250 g Teigwaren").allergens)
+        assertEquals(setOf(Dislike.RIND, Dislike.SCHWEIN), line("400 g Gehacktes").dislikes)
+    }
+
+    @Test
     fun `Pizza Frutti di Mare steht schon im Titel`() {
         assertTrue(Intolerance.MEERESFRUECHTE in classifier.classifyTitle("Pizza Frutti di Mare").allergens)
         assertTrue(classifier.classifyTitle("Tutti Frutti").allergens.isEmpty())

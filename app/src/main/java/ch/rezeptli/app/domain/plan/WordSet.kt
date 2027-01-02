@@ -43,10 +43,18 @@ internal class Phrase private constructor(val words: List<String>) {
          * Rezept, das sich auch ohne kochen liesse, als dass er isst, was er nicht vertraegt.
          *
          * Die Zeile als Ganzes bleibt dabei: Was bisher auffiel, faellt damit weiterhin auf.
+         *
+         * [translation] ist der hochdeutsche Name ihres letzten Worts. Er steht an dessen Stelle, denn was
+         * davor steht, gilt auch fuer ihn: "Veganer Rahm" ist vegane Sahne.
          */
-        fun readingsOf(line: String): List<Phrase> {
+        fun readingsOf(line: String, translation: String? = null): List<Phrase> {
             val parts = partsOf(line)
-            return if (parts.size > 1) listOf(Phrase(line)) + parts else listOf(Phrase(line))
+            val readings = if (parts.size > 1) listOf(Phrase(line)) + parts else listOf(Phrase(line))
+            if (translation == null) return readings
+
+            // Fehlt das letzte Wort, war es ausgeschlossen: "Nudeln ohne Eier".
+            val last = parts.lastOrNull()?.words?.takeIf { it.lastOrNull() == wordsOf(line).lastOrNull() }
+            return readings + listOfNotNull(last?.let { Phrase(it.dropLast(1) + wordsOf(translation)) })
         }
 
         private fun partsOf(line: String): List<Phrase> {
