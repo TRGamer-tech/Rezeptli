@@ -382,7 +382,7 @@ private fun RecipeDetailContent(
             ) {
                 recipe.prepTimeMinutes?.let { minutes ->
                     Text(
-                        text = stringResource(R.string.recipe_prep_time_long, minutes),
+                        text = pluralStringResource(R.plurals.recipe_prep_time_long, minutes, minutes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

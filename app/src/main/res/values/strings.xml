@@ -38,7 +38,10 @@
     <string name="recipe_no_ingredients">Für dieses Rezept sind keine Zutaten erfasst.</string>
     <string name="recipe_no_instructions">Für dieses Rezept ist keine Zubereitung erfasst.</string>
     <string name="recipe_prep_time">%1$d Min.</string>
-    <string name="recipe_prep_time_long">Zubereitungszeit: %1$d Minuten</string>
+    <plurals name="recipe_prep_time_long">
+        <item quantity="one">Zubereitungszeit: %1$d Minute</item>
+        <item quantity="other">Zubereitungszeit: %1$d Minuten</item>
+    </plurals>
     <string name="recipe_marked_cooked">Als heute gekocht vermerkt.</string>
     <string name="recipe_not_found">Dieses Rezept gibt es nicht mehr.</string>
     <string name="recipe_photo_description">Foto von %1$s</string>
