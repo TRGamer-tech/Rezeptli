@@ -34,6 +34,9 @@ class WebRecipeSearcher @Inject constructor(
      */
     private val loads = SharedLoads<String, List<SitemapEntry>>(scope, finishUnwatched = true)
 
+    /** Dasselbe fuer das, was ohne die Sitemaps zu haben ist - Suche und Wischstapel holen es gemeinsam. */
+    private val readyLoads = SharedLoads<String, List<SitemapEntry>>(scope, finishUnwatched = true)
+
     private val prepared = ConcurrentHashMap<String, Prepared>()
     private val preparing = ConcurrentHashMap<String, Mutex>()
 
@@ -96,17 +99,24 @@ class WebRecipeSearcher @Inject constructor(
     }
 
     /**
-     * Das Verzeichnis einer Quelle - leer, wenn keiner dieser Wege eines bringt:
+     * Das Verzeichnis einer Quelle - das fertige ([readyIndex]), und wenn es keines gibt, eines aus ihren
+     * Sitemaps. Das sind bis zu hundert Abrufe, deshalb zuletzt.
+     */
+    suspend fun index(source: RecipeSource): List<SitemapEntry> =
+        loads.get(source.id) { readyIndex(source).ifEmpty { crawl(source) } }
+
+    /**
+     * Das Verzeichnis einer Quelle, soweit es fertig zu haben ist - leer, wenn keiner dieser Wege eines
+     * bringt:
      *
      * 1. Der eigene Zwischenspeicher - kein Netzzugriff.
      * 2. Das taeglich gebaute Verzeichnis - ein einziger Abruf.
      * 3. Das abgelaufene aus dem Zwischenspeicher.
-     * 4. Die Sitemaps der Quelle - bis zu hundert Abrufe, deshalb zuletzt.
      */
-    suspend fun index(source: RecipeSource): List<SitemapEntry> =
-        store.read(source.id) ?: loads.get(source.id) { load(source) }
+    suspend fun readyIndex(source: RecipeSource): List<SitemapEntry> =
+        store.read(source.id) ?: readyLoads.get(source.id) { loadReady(source) }
 
-    private suspend fun load(source: RecipeSource): List<SitemapEntry> {
+    private suspend fun loadReady(source: RecipeSource): List<SitemapEntry> {
         // Zwischen dem Nachsehen und hier kann ein anderer fertig geworden sein.
         store.read(source.id)?.let { return it }
 
@@ -114,8 +124,10 @@ class WebRecipeSearcher @Inject constructor(
             store.write(source.id, prebuilt)
             return prebuilt
         }
-        store.readExpired(source.id)?.let { return it }
+        return store.readExpired(source.id).orEmpty()
+    }
 
+    private suspend fun crawl(source: RecipeSource): List<SitemapEntry> {
         val entries = mutableListOf<SitemapEntry>()
         source.sitemapUrls.forEach { sitemapUrl ->
             entries += loadSitemap(sitemapUrl, source, depth = 0)

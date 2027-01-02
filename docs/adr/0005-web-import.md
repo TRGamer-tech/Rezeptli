@@ -47,7 +47,9 @@ Suche keine hundert Seitenabrufe beim Anbieter, sondern genau einen pro Woche un
 
 Ist nach einer Woche kein neues Verzeichnis zu bekommen, gilt das alte weiter, höchstens einen
 Monat lang: Seine Adressen stimmen fast alle noch, und die Sitemaps einer Quelle durchzugehen
-kostet sie hundert Abrufe. Das ist erst der letzte Ausweg.
+kostet sie hundert Abrufe. Das ist erst der letzte Ausweg, und nur für die Suche. Der
+Wischstapel zeigt stattdessen, dass das Verzeichnis nicht zu erreichen ist: Ist unser Index
+einmal weg, klopften sonst alle Telefone zugleich bei allen Anbietern an.
 
 ### robots.txt wird gelesen und befolgt
 

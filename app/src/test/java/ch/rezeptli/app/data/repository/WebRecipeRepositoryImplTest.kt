@@ -53,12 +53,13 @@ class WebRecipeRepositoryImplTest {
         mapOf(roesti to seite("Rösti"), gratin to seite("Gratin"), blog to seite("Wähe"), leer to "<h1>Hallo</h1>"),
     )
     private val prebuilt = FakePrebuiltIndex()
+    private val store = FakeWebIndexStore()
 
     private fun TestScope.repository(): WebRecipeRepositoryImpl {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         return WebRecipeRepositoryImpl(
-            searcher = WebRecipeSearcher(fetcher, SitemapParser(), FakeWebIndexStore(), prebuilt, scope),
+            searcher = WebRecipeSearcher(fetcher, SitemapParser(), store, prebuilt, scope),
             prebuiltIndex = prebuilt,
             fetcher = fetcher,
             extractor = StructuredRecipeExtractor(),
@@ -238,6 +239,26 @@ class WebRecipeRepositoryImplTest {
             assertEquals(listOf("swissmilk"), pool.entriesBySource.keys.toList())
             assertEquals(400, pool.entriesBySource.getValue("swissmilk").size, "Mehr braucht kein Stapel")
             assertEquals(30_000, currentTime)
+        }
+
+        /** Ist unser Index einmal weg, klopften sonst alle Telefone zugleich bei allen Anbietern an. */
+        @Test
+        fun `fuer den Stapel geht die App nie die Sitemaps der Quellen durch`() = runTest {
+            val pool = repository().deckPool()
+            advanceUntilIdle()
+
+            assertTrue(pool.isEmpty, "Dann steht da, dass das Verzeichnis nicht zu erreichen ist")
+            assertEquals(emptyList<String>(), fetcher.calls)
+            assertEquals(0, currentTime)
+        }
+
+        @Test
+        fun `ein Verzeichnis von voriger Woche ist besser als kein Stapel`() = runTest {
+            store.expired = listOf(SitemapEntry("https://a.ch/1", "Rösti"))
+
+            val pool = repository().deckPool()
+
+            assertEquals(RecipeSourceCatalog.SEARCHABLE.map { it.id }.toSet(), pool.entriesBySource.keys)
         }
 
         @Test
