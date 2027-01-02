@@ -94,8 +94,7 @@ fun DeckRoute(
 
     // Mitten im Wischen fuehrt "Zurueck" nicht einfach hinaus: Ein versehentlicher Wisch
     // vom Bildschirmrand haette sonst die ganze Runde samt Auswahl gekostet.
-    val etwasZuVerlieren = uiState.step == DeckStep.WISCHEN || uiState.hasUnusedFinds
-    BackHandler(enabled = etwasZuVerlieren) { abbrechenFragen = true }
+    BackHandler(enabled = uiState.asksBeforeLeaving) { abbrechenFragen = true }
 
     if (abbrechenFragen) {
         AlertDialog(

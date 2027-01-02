@@ -469,6 +469,27 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun `gefragt wird vor dem Verlassen erst, wenn es etwas zu verlieren gibt`() = runTest {
+        val viewModel = createViewModel(webRepository = FakeWebRecipeRepository(pool = vieleKarten))
+        assertFalse(viewModel.uiState.value.asksBeforeLeaving)
+
+        viewModel.onStart()
+        assertEquals(DeckStep.WISCHEN, viewModel.uiState.value.step)
+        assertFalse(viewModel.uiState.value.asksBeforeLeaving, "Noch ist nichts entschieden")
+
+        // Auch ein Nein ist eine Entscheidung: Wer zehn Karten durch ist, faengt ungern von vorn an.
+        viewModel.onSwiped(
+            viewModel.uiState.value.cards
+                .first(),
+            liked = false,
+        )
+        assertTrue(viewModel.uiState.value.asksBeforeLeaving)
+
+        viewModel.onUndo()
+        assertFalse(viewModel.uiState.value.asksBeforeLeaving)
+    }
+
+    @Test
     fun `zuruecknehmen geht Schritt fuer Schritt weiter zurueck`() = runTest {
         val viewModel = createViewModel(webRepository = FakeWebRecipeRepository(pool = vieleKarten))
         viewModel.onTargetChange(null)
