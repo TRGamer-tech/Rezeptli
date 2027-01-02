@@ -18,6 +18,7 @@ on:
           - bilder-pruefen
           - quellen-nachpruefen
           - start-messen
+          - alle-versionen
       marke:
         description: 'Marke der Vorabversion, z. B. v1.0.0-beta.1 (leer = aus Versionsnummer und Laufnummer)'
         type: string
@@ -192,26 +193,26 @@ jobs:
           grep -E "FAILED" /tmp/build.log | head -20 || true
 
   instrumented:
-    name: UI-Tests auf dem Emulator${{ matrix.zusatz }}
+    name: UI-Tests auf dem Emulator (Android ${{ matrix.android }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       # Faellt eine Android-Version durch, soll die andere trotzdem zu Ende laufen.
       fail-fast: false
-      matrix:
-        include:
-          - api: 34
-            zusatz: ''
-          # Die App zielt auf Android 15. Dort zeichnet jede App bis unter die Systemleisten,
-          # ob sie will oder nicht - und manches verhaelt sich anders als auf Android 14:
-          # Die Tastatur etwa liess sich nur hier ueber einem Eingabefeld nachstellen.
-          - api: 35
-            zusatz: ' (Android 15)'
-          # Die Mitte zwischen der aeltesten unterstuetzten Version und heute. Android 11 und 12
-          # bringen einen eigenen Packer mit, der eine Sicherung mit Fotos stillschweigend zerstoert
-          # haette - auf 8, 14 und 15 war nichts davon zu sehen.
-          - api: 30
-            zusatz: ' (Android 11)'
+      # Bei jedem Push drei Versionen, auf Wunsch (Aufgabe "alle-versionen") jede, die die App
+      # unterstuetzt:
+      # - 15: Darauf zielt die App. Dort zeichnet jede App bis unter die Systemleisten, ob sie will
+      #   oder nicht - und manches verhaelt sich anders als auf 14: Die Tastatur etwa liess sich nur
+      #   hier ueber einem Eingabefeld nachstellen.
+      # - 11: Die Mitte zwischen der aeltesten unterstuetzten Version und heute. Android 11 und 12
+      #   bringen einen eigenen Packer mit, der eine Sicherung mit Fotos stillschweigend zerstoert
+      #   haette - auf 8, 14 und 15 war nichts davon zu sehen.
+      matrix: >-
+        ${{ fromJSON(inputs.aufgabe == 'alle-versionen'
+        && '{"include": [{"api": 26, "android": "8"}, {"api": 28, "android": "9"}, {"api": 29, "android": "10"},
+        {"api": 30, "android": "11"}, {"api": 31, "android": "12"}, {"api": 32, "android": "12L"},
+        {"api": 33, "android": "13"}, {"api": 34, "android": "14"}, {"api": 35, "android": "15"}]}'
+        || '{"include": [{"api": 30, "android": "11"}, {"api": 34, "android": "14"}, {"api": 35, "android": "15"}]}') }}
 
     steps:
       - name: Checkout
@@ -285,13 +286,13 @@ jobs:
       NETZ: ${{ (inputs.aufgabe == 'apk' || inputs.aufgabe == 'vorabversion') && 'ja' || 'nein' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Das aelteste Android, das die App unterstuetzt, und das, auf das sie zielt.
-          - api: 26
-            android: 8
-          - api: 35
-            android: 15
+      # Das aelteste Android, das die App unterstuetzt, und das, auf das sie zielt. Auf Wunsch alle.
+      matrix: >-
+        ${{ fromJSON(inputs.aufgabe == 'alle-versionen'
+        && '{"include": [{"api": 26, "android": "8"}, {"api": 28, "android": "9"}, {"api": 29, "android": "10"},
+        {"api": 30, "android": "11"}, {"api": 31, "android": "12"}, {"api": 32, "android": "12L"},
+        {"api": 33, "android": "13"}, {"api": 34, "android": "14"}, {"api": 35, "android": "15"}]}'
+        || '{"include": [{"api": 26, "android": "8"}, {"api": 35, "android": "15"}]}') }}
 
     steps:
       - name: Checkout
