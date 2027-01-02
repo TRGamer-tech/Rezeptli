@@ -69,7 +69,9 @@ class RobotsParser @Inject constructor() {
         var currentAgents = mutableListOf<String>()
         var expectingAgents = false
 
-        robotsTxt.lineSequence().forEach { rawLine ->
+        // Vor der ersten Zeile steht bei manchen Servern eine unsichtbare Kennung. Mit ihr war "User-agent"
+        // kein bekanntes Wort mehr, und die ganze Gruppe ging verloren - samt allem, was sie untersagt.
+        robotsTxt.removePrefix(BYTE_ORDER_MARK).lineSequence().forEach { rawLine ->
             val line = rawLine.substringBefore('#').trim()
             if (line.isEmpty()) return@forEach
 
@@ -117,5 +119,6 @@ class RobotsParser @Inject constructor() {
 
     private companion object {
         const val WILDCARD = "*"
+        const val BYTE_ORDER_MARK = "\uFEFF"
     }
 }

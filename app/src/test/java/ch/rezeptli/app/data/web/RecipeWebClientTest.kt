@@ -244,6 +244,15 @@ class RecipeWebClientTest {
             assertEquals(listOf("/robots.txt", "/rezept"), host.anfragen.toList())
         }
 
+        /** Windows schreibt sie gern an den Anfang einer Textdatei. Mit ihr ging die erste Gruppe verloren. */
+        @Test
+        fun `uebersieht keine Regel, wenn davor eine unsichtbare Kennung steht`() = runBlocking {
+            val host = Host(robots = robots("\uFEFFUser-agent: *\nDisallow: /privat"))
+
+            assertEquals(WebFetchError.Disallowed, fehlerBei(host.url("/privat/rezept")))
+            assertEquals(null, fehlerBei(host.url("/rezept")))
+        }
+
         @ParameterizedTest
         @ValueSource(ints = [403, 404, 410])
         fun `ohne robots txt ist alles erlaubt`(code: Int) = runBlocking {
