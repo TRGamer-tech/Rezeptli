@@ -161,22 +161,25 @@ class RecipeEditViewModel @Inject constructor(
         if (uri == null) return
         val earlier = photoJob
         photoJob = viewModelScope.launch {
-            // Wer zweimal waehlt, meint das zweite Foto - auch wenn das erste laenger braucht.
-            earlier?.join()
             val stored = photoStorage.savePhoto(uri) ?: return@launch
             sparePhotos += stored
             updateForm { it.copy(photoUri = stored) }
         }
+        // Erst danach: Wer gerade speichert, wartete sonst auf keines von beiden.
+        earlier?.cancel()
     }
 
-    fun onPhotoRemove() = updateForm { it.copy(photoUri = null) }
+    fun onPhotoRemove() {
+        photoJob?.cancel()
+        updateForm { it.copy(photoUri = null) }
+    }
 
     fun onSave() {
         if (_uiState.value.isSaving) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             // Ein grosses Foto wird noch verkleinert, oder es kommt erst aus dem Netz. Endlos wartet niemand darauf.
-            withTimeoutOrNull(PHOTO_PATIENCE_MS) { photoJob?.join() }
+            withTimeoutOrNull(PHOTO_PATIENCE_MS) { while (photoJob?.isActive == true) photoJob?.join() }
             val recipe = _uiState.value.form.toRecipe()
             when (val result = saveRecipe(recipe)) {
                 is SaveRecipeResult.Saved -> {
