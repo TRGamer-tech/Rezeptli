@@ -252,10 +252,16 @@ class Ausfall:
 
     def __init__(self) -> None:
         self.gruende: list[str] = []
+        self.untersagt: list[str] = []
         self.absage = False
         self.schweigt = False
 
-    def merke(self, fehler: Exception) -> None:
+    def merke(self, fehler: Exception, tiefe: int) -> None:
+        if isinstance(fehler, Untersagt) and tiefe > 0:
+            # Ein untersagtes Unterverzeichnis fehlt jeden Tag, nicht nur heute. Die Quelle sagt damit
+            # nicht ab - und es ist auch kein Grund, ihre Datei von gestern zu behalten.
+            self.untersagt.append(str(fehler)[:70])
+            return
         self.gruende.append(str(fehler)[:70])
         self.schweigt = self.schweigt or voruebergehend(fehler)
         if isinstance(fehler, Untersagt):
@@ -283,7 +289,7 @@ def eintraege(quelle: dict, ausfall: Ausfall, erlaubnis: Erlaubnis) -> list[tupl
             xml = laden(url, pausen=() if ausfall.schweigt else PAUSEN_VOR_NEUEM_VERSUCH)
         except Exception as fehler:
             print(f"    {url}: {str(fehler)[:70]}", file=sys.stderr)
-            ausfall.merke(fehler)
+            ausfall.merke(fehler, tiefe)
             return
 
         adressen = LOC.findall(xml)
@@ -447,7 +453,8 @@ def main() -> int:
         if not gefunden:
             print(f"  keine Eintraege - Quelle wird uebersprungen", file=sys.stderr)
             fehlgeschlagen.append(kennung)
-            manifest["ausgefallen"][kennung] = ausfall.gruende[:1] or ["kein Rezept im Verzeichnis"]
+            gruende = ausfall.gruende + ausfall.untersagt
+            manifest["ausgefallen"][kennung] = gruende[:1] or ["kein Rezept im Verzeichnis"]
             continue
 
         ziel = AUSGABE / f"{kennung}.tsv.gz"

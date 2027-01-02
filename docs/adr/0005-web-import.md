@@ -80,7 +80,8 @@ so wie es ein Browser täte.
 
 Dieselben Regeln liest der nächtliche Auftrag, der das Verzeichnis baut (`tools/index-bauen.py`).
 Was sie untersagen, kommt nicht hinein. Ist die robots.txt einer Quelle nicht zu erreichen, gilt
-die Quelle an diesem Tag als ausgefallen, und es bleibt bei ihrer letzten Datei.
+die Quelle an diesem Tag als ausgefallen, und es bleibt bei ihrer letzten Datei. Untersagt sie nur
+ein einzelnes Unterverzeichnis, fehlt dieses – abgesagt hat die Quelle damit nicht.
 
 ### Import läuft durch dieselbe Kontrolle wie eingefügter Text
 
