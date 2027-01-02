@@ -1,5 +1,6 @@
 package ch.rezeptli.app.domain.plan
 
+import ch.rezeptli.app.domain.model.IngredientCategory
 import ch.rezeptli.app.domain.model.Recipe
 import ch.rezeptli.app.domain.model.ShoppingItem
 import ch.rezeptli.app.domain.parser.IngredientTextParser
@@ -130,6 +131,14 @@ class PriceCatalogTableTest {
         400 g Mangold                  | 500 g
         200 g Kräuterseitlinge         | 250 g
         1 Bund Suppengrün              | Bund
+        2 Bund Suppengrün              | 2 × Bund
+        300 g Suppengemüse             | Bund
+        4 Stangen Sellerie             | Staude
+        2 Selleriestangen              | Staude
+        200 g Staudensellerie          | Staude
+        600 g Stangensellerie          | 2 × Staude
+        1 Knollensellerie              | Stück
+        200 g Petersilienwurzeln       | 500 g
         250 g Champignons              | 250 g
         500 g Champignons              | 2 × 250 g
         300 g Eierschwämmli            | 2 × 250 g
@@ -142,6 +151,7 @@ class PriceCatalogTableTest {
         250 g Erdbeeren                | 250 g
         300 g Preiselbeeren            | 2 × 250 g
         1 Honigmelone                  | Stück
+        1 Kokosnuss                    | Stück
         # Teigwaren, Reis, Brot
         300 g Risottoreis              | 1 kg
         200 g Reisnudeln               | 500 g
@@ -163,6 +173,7 @@ class PriceCatalogTableTest {
         600 g Pouletbrust              | 2 × 400 g
         4 Pouletbrüstchen              | 2 × 400 g
         600 g Rindfleisch              | 2 × 400 g
+        500 g Hirschpfeffer            | 2 × 400 g
         4 Lachsfilets                  | 3 × 200 g
         100 g Speckwürfel              | 150 g
         4 Wienerli                     | 2 × 300 g
@@ -175,6 +186,14 @@ class PriceCatalogTableTest {
         1 TL getrockneter Thymian      | Glas
         1 Bund Thymian                 | Bund
         1 EL Paprikapulver             | Glas
+        1 TL Paprika edelsüss          | Glas
+        1 EL Paprika, rosenscharf      | Glas
+        2 TL geräuchertes Paprika      | Glas
+        1 TL Paprika                   | Glas
+        Paprika                        | Glas
+        3 EL gewürfelte Paprika        | Stück
+        1 TL Zitronenpfeffer           | Glas
+        5 Wacholderbeeren              | Glas
         1 TL Currypulver               | Glas
         2 Lorbeerblätter               | Glas
         1 Prise Muskatnuss             | Glas
@@ -202,6 +221,14 @@ class PriceCatalogTableTest {
         }
 
         assertEquals(emptyList<String>(), falsch)
+    }
+
+    @Test
+    fun `in der Warengruppe steht, was es ist`() {
+        assertEquals(IngredientCategory.FLEISCH_FISCH, posten("500 g Hirschpfeffer").category)
+        assertEquals(IngredientCategory.GEMUESE, posten("200 g Petersilienwurzeln").category)
+        assertEquals(IngredientCategory.GEWUERZE_KRAEUTER, posten("1 TL Paprika edelsüss").category)
+        assertEquals(IngredientCategory.GEWUERZE_KRAEUTER, posten("1 TL Pfeffer").category)
     }
 
     @Test
