@@ -480,8 +480,8 @@ class RecipeClassifier @Inject constructor() {
             except = "ochsenherz, ochsenauge, kochsendung, tamarind, tomate, brotscherz, *gewürz, *gewürzmischung",
         )
 
-        /** Gilt nur als Zutat - im Titel ist ein "Tatar" oft aus Gemuese oder Fisch. */
-        val BEEF_AS_INGREDIENT = lexicon.wordSet("=tatar, =tartar, rindstatar")
+        /** Gilt nur als Zutat - im Titel ist ein "Tatar" oft aus Gemuese oder Fisch. "Cream of Tartar" ist Weinstein. */
+        val BEEF_AS_INGREDIENT = lexicon.wordSet("=tatar, =tartar, rindstatar", except = "of tartar")
 
         /**
          * Ebenso: Ein "Ragout" im Titel kann aus Pilzen sein - "600 g Ragout" auf der Liste ist Fleisch.
@@ -509,11 +509,11 @@ class RecipeClassifier @Inject constructor() {
                 "rippli, rippchen, ripperl, schopfbraten, surbraten, wienerli, würst, wurst, schwartenmagen, " +
                 "guanciale, =coppa, =lardo, lardons, grammel, =grieben, =brät, *brät, brätkügeli, brätchügeli, " +
                 "brätmasse, cipollata, chipolata, salsiz, saucisson, saucisse, geselcht, eisbein, =schmalz, " +
-                "griebenschmalz, nduja, salsiccia, luganig, frankfurterli, krainer, krakauer, debreziner, " +
+                "griebenschmalz, nduja, salsicc, luganig, frankfurterli, krainer, krakauer, debreziner, " +
                 "aufschnitt, hot dog, =pork, pulled pork, =mett, cabanossi, kabanossi, =serrano, =jamon, ferkel, " +
                 "*hamme, jambon, =ham, san daniele, culatello, spianata, soppress, sopress, finocchiona, salamett, " +
                 "boutefas, kaminwurz, blunzn, sausage, kümmelbraten, selchkar, selchroller, selchfleisch, " +
-                "surfleisch, surschnitzel",
+                "surfleisch, surschnitzel, =schopf, =schwarte, schwarten",
             // Eine Gefluegelwurst ist kein Schwein, und die Palatschinke ein Pfannkuchen.
             except = "palatschinke, speckstein, käseaufschnitt, poulet, geflügel, huhn, hühn, hähnchen, pute, " +
                 "trute, truthahn, chicken, *gewürz, *gewürzmischung",
@@ -635,7 +635,7 @@ class RecipeClassifier @Inject constructor() {
          * Surimi ist Fisch, der nach Krebs schmeckt - meist mit Extrakt aus Krebstieren.
          */
         val SEAFOOD = lexicon.wordSet(
-            "garnele, crevette, krevette, scampi, =scampo, muschel, tintenfisch, calamar, =kalmar, kalmare, " +
+            "garnele, crevette, krevette, scampi, =scampo, muschel, tintenfisch, calamar, kalmar, " +
                 "krabbe, hummer, krebs, krustentier, schalentier, meeresfrücht, meeresfrucht, =di mare, seafood, " +
                 "=auster, austern*, shrimp, schrimps, prawn, langustine, languste, gamba, oktopus, octopus, pulpo, " +
                 "=sepia, sepia*, vongole, =cozze, =krake, kraken*, seeigel, =moules, kaisergranat, saint jacques, " +
@@ -727,7 +727,7 @@ class RecipeClassifier @Inject constructor() {
                 "brimsen, bryndza, quargel, romadur, weisslacker, bavaria blu, danablu, cabrales, fourme, epoisses, " +
                 "de moine, etivaz, belper, =sérac, moitié, boursin, cantadou, babybel, camenbert, chavroux, " +
                 "chaource, morbier, beaufort, saint albray, jarlsberg, havarti, caciocavallo, stracchino, crescenza, " +
-                "whey, kasein, casein, de leche",
+                "whey, kasein, casein, de leche, kefalot, graviera, kasseri, mizithra, montello",
             except = "vegan, kokosmilch*, kokosnussmilch*, kokosrahm*, kokossahne*, kokosbutter*, kokosjoghurt*, " +
                 "kokosjogurt*, hafermilch*, haferrahm*, hafersahne*, haferjoghurt*, haferjogurt*, mandelmilch*, " +
                 "mandelrahm*, mandelsahne*, mandelbutter*, mandeljoghurt*, mandelricotta*, mandelfeta*, " +
@@ -746,6 +746,8 @@ class RecipeClassifier @Inject constructor() {
         val DAIRY_AS_INGREDIENT = lexicon.wordSet(
             "=pesto, pesto*, *pesto, nutella, béchamel, hollandaise, béarnaise, =vanillesauce, =vanillesosse, " +
                 "=glace, *glace, vanilleeis, schokoladeneis, schokoeis, milcheis, rahmeis, softeis, fonduemischung, " +
+                "ice cream, clotted cream, double cream, whipped cream, heavy cream, irish cream, vanillecreme, " +
+                "activia, fruchtzwerg, luftschokolade, mönchskopf, " +
                 "fertigfondue, baileys, weisse schoko, weisser schoko, weisse schoggi, weisse kuvertüre, raffaello, " +
                 "toffifee, brioche, *zopf, eiscreme*, kugel eis, kugeln eis, =schlag, =anken, bocconcini, =harzer, " +
                 "mutschli, holländische sauce, holländische sosse, caesar dressing, caesardressing, cordon*, " +
@@ -839,12 +841,14 @@ class RecipeClassifier @Inject constructor() {
                 "tortellini, panade, zwieback, wrap, croutons, sojasauce, sojasosse, soyasauce, soyasosse, " +
                 "soy sauce, ketjap, kecap, seitan, griess, baguette, brösel, brosamen, kadayif, =panko, panko*, " +
                 "cracker, *zopf, croissant, gipfeli, *gipfel, breze, brezn, bretzel, laugen*, biskuit, =udon, " +
-                "=ramen, ramen*, =mie, hafer, =malz, malz*, farfalle, linguine, linguini, rigatoni, orecchiette, " +
+                "=ramen, ramen*, =mie, hafer, =malz, malz*, backmalz, *teigwaren, farfalle, linguine, linguini, " +
+                "rigatoni, orecchiette, " +
                 "cannelloni, =orzo, pappardelle, bucatini, conchigli, casarecce, caserecce, tortiglioni, capellini, " +
                 "vermicelli, mafald, trofie, ditali, strozzapreti, risoni, kritharaki, fideli, müscheli, =muscheli, " +
                 "grünkern, =emmer, einkorn, kamut, filo*, fillo*, phyllo*, yufka, =pita, =naan, chapati, =bun, " +
                 "*buns, keks, guetzli, waffel, spekulatius, lebkuchen",
             except = "glutenfrei, buchweizen, mehlig, maismehl, maisgriess, maistortilla, maisnudel, maisteigwaren, " +
+                "linsenteigwaren, erbsenteigwaren, waffeleisen, " +
                 "maiscouscous, maiswaffel, polenta, kichererbsen, kartoffelmehl, kartoffeltortilla, reismehl, " +
                 "reisgriess, reisnudel, reisvermicelli, reisteig, reispapier, reiswaffel, reiscracker, glasnudel, " +
                 "konjak, shirataki, =zucchininudeln, =zucchettinudeln, =linsennudeln, =linsenpasta, mandelmehl, " +

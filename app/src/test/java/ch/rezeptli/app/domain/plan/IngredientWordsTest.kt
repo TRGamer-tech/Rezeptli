@@ -697,6 +697,40 @@ class IngredientWordsTest {
         assertEquals(setOf(Dislike.RIND, Dislike.SCHWEIN), line("400 g Gehacktes").dislikes)
     }
 
+    // ------------------------------------------------------------------ an echten Seiten gefunden
+
+    @Test
+    fun `was auf echten Seiten stand und niemand erkannte`() {
+        assertTrue(Intolerance.MEERESFRUECHTE in line("400 g küchenfertige Kalmarringe").allergens)
+        listOf("4 Salsicce ticinesi", "1.5 kg Schopf (mit Schwarte)").forEach {
+            assertTrue(Dislike.SCHWEIN in line(it).dislikes, it)
+            assertEquals(DietClass.FLEISCH, line(it).diet, it)
+        }
+        listOf(
+            "2 Becher Activia",
+            "4 Fruchtzwerge",
+            "200 g Kefalotiri",
+            "50 g Montello",
+            "1 Rosette Mönchskopf",
+            "100 g Luftschokolade",
+            "2 Kugeln Vanilla Ice Cream",
+        ).forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("250 g Frischteigwaren", "1 TL Backmalz").forEach {
+            assertTrue(Intolerance.GLUTEN in line(it).allergens, it)
+        }
+    }
+
+    @Test
+    fun `was nur so klingt, bleibt frei`() {
+        listOf("1 EL Fett für das Waffeleisen", "250 g Linsenteigwaren", "250 g Reisteigwaren").forEach {
+            assertFalse(Intolerance.GLUTEN in line(it).allergens, it)
+        }
+        assertFalse(Intolerance.LAKTOSE in line("1 TL Cream of Tartar").allergens)
+        assertEquals(DietClass.VEGAN, line("1 TL Cream of Tartar").diet)
+        assertEquals(DietClass.VEGAN, line("600 g Plant based Gehacktes").diet)
+        assertEquals(DietClass.VEGAN, line("200 g vegane Wurst").diet)
+    }
+
     // ------------------------------------------------------------------ wofuer etwas gedacht ist
 
     @ParameterizedTest(name = "{0}")
