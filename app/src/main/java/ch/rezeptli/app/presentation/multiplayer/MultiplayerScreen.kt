@@ -45,6 +45,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -191,7 +192,13 @@ fun MultiplayerRoute(
         onStopOrDispose { viewModel.onVisibilityChange(visible = false) }
     }
 
-    if (verlassenFragen) {
+    // Endet die Runde hinter der Frage - die andere Person hat den letzten Treffer gewischt -, ist sie
+    // beantwortet: Da stehen die Treffer. "Unterbrechen" haette sie jetzt verworfen.
+    LaunchedEffect(laeuft) {
+        if (!laeuft) verlassenFragen = false
+    }
+
+    if (verlassenFragen && laeuft) {
         LeaveDialog(
             code = uiState.code,
             isHost = uiState.isHost,

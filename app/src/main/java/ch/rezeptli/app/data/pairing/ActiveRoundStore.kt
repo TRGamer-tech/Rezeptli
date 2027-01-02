@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import ch.rezeptli.app.data.local.settingsFile
@@ -37,6 +38,7 @@ class ActiveRoundStore @Inject constructor(
             isHost = daten[HOST] ?: false,
             expiresAt = daten[EXPIRES] ?: 0L,
             unsentVotes = UnsentVotes.decode(daten[UNSENT]),
+            savedWishes = daten[WISHES],
         )
     }
 
@@ -46,6 +48,7 @@ class ActiveRoundStore @Inject constructor(
             it[HOST] = round.isHost
             it[EXPIRES] = round.expiresAt
             it[UNSENT] = UnsentVotes.encode(round.unsentVotes)
+            round.savedWishes?.let { wishes -> it[WISHES] = wishes } ?: it.remove(WISHES)
         }
     }
 
@@ -58,5 +61,6 @@ class ActiveRoundStore @Inject constructor(
         val HOST = booleanPreferencesKey("gastgeber")
         val EXPIRES = longPreferencesKey("verfaellt_am")
         val UNSENT = stringPreferencesKey("offene_stimmen")
+        val WISHES = intPreferencesKey("angaben")
     }
 }

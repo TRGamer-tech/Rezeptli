@@ -13,6 +13,7 @@ import ch.rezeptli.app.domain.multiplayer.SharedVote
 import ch.rezeptli.app.domain.plan.CourseChoice
 import ch.rezeptli.app.domain.plan.DietaryFilter
 import ch.rezeptli.app.domain.repository.PairingRepository
+import kotlinx.coroutines.delay
 
 /**
  * Ein Pairing-Dienst im Speicher - aus der Sicht EINES Telefons, mit einer zweiten Person,
@@ -54,6 +55,9 @@ class FakePairingRepository(
     /** Hat die eroeffnende Person die Runde beim Dienst geloescht? */
     var closed = false
         private set
+
+    /** So lange dauert es, bis ein Abschied beim Dienst ankommt. */
+    var delayMs = 0L
 
     /** Alles, was die App an Stimmen geschickt hat - in der Reihenfolge des Eintreffens. */
     val receivedVotes = mutableListOf<SharedVote>()
@@ -289,6 +293,7 @@ class FakePairingRepository(
     }
 
     override suspend fun closeRound(code: String): PairingResult<Unit> {
+        delay(delayMs)
         failWith?.let { return PairingResult.Failure(it) }
         closed = true
         exists = false

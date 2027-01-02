@@ -331,6 +331,9 @@ class MultiplayerViewModel @Inject constructor(
     /** Hat jemand die eigenen Angaben geaendert, seit sie zuletzt an eine Runde gingen? */
     private var ownChanged = false
 
+    /** Was gerade in den Vorlieben steht - ohne das, was nur fuer diese Runde geaendert wurde. */
+    private var savedWishes = DietaryFilter().fingerprint
+
     /**
      * Zaehlt jedes Betreten und Verlassen einer Runde. Eine Antwort, die fuer eine fruehere
      * Runde unterwegs war, erkennt daran, dass sie zu spaet kommt.
@@ -388,6 +391,7 @@ class MultiplayerViewModel @Inject constructor(
         viewModelScope.launch {
             profileRepository.profile.distinctUntilChanged().collectIndexed { index, profile ->
                 if (index > 0) ownChanged = true
+                savedWishes = DietaryFilter.of(profile).fingerprint
                 _uiState.update { it.copy(own = profile) }
             }
         }
@@ -439,20 +443,15 @@ class MultiplayerViewModel @Inject constructor(
         _uiState.update { it.copy(isBusy = true, error = null) }
 
         viewModelScope.launch {
-            when (val result = pairing.joinRound(state.codeInput, state.ownRestrictions)) {
-                is PairingResult.Success -> enter(result.value)
-                is PairingResult.Failure -> failBeforeRound(result.error)
-            }
+            val code = state.codeInput.trim()
+            // Wer den Code noch einmal eintippt, statt "Fortsetzen" zu waehlen, setzt die Runde genauso fort.
+            join(code, known = activeRounds.load()?.takeIf { it.code == code })
         }
     }
 
     /**
      * Setzt eine unterbrochene Runde fort. Der Dienst kennt das Geraet schon und gibt Stand,
      * Stapel und die eigenen bisherigen Entscheidungen zurueck.
-     *
-     * Wurden die eigenen Angaben seither geaendert, kommen sie mit: In der Lobby faellt oft erst
-     * auf, dass die Nuesse fehlen. Ist es dafuer zu spaet, sagt die App es - eine Unvertraeglichkeit
-     * still zu uebergehen waere das Letzte, was sie tun darf.
      */
     fun onResume() {
         if (_uiState.value.isBusy) return
@@ -462,30 +461,41 @@ class MultiplayerViewModel @Inject constructor(
             val runde = activeRounds.load()
             if (runde == null) {
                 _uiState.update { it.copy(isBusy = false, resumableCode = null) }
-                return@launch
+            } else {
+                join(runde.code, known = runde)
+            }
+        }
+    }
+
+    /**
+     * Tritt der Runde [code] bei - zum ersten Mal oder wieder. War dieses Geraet schon dort, ist sie [known].
+     *
+     * Hat jemand die eigenen Angaben seither geaendert, kommen sie mit: In der Lobby faellt oft erst
+     * auf, dass die Nuesse fehlen. Ist es dafuer zu spaet, sagt die App es - eine Unvertraeglichkeit
+     * still zu uebergehen waere das Letzte, was sie tun darf.
+     */
+    private suspend fun join(code: String, known: ActiveRound?) {
+        val eigene = _uiState.value.ownRestrictions
+        val nachgetragen = known == null || ownChanged || known.savedWishes.let { it != null && it != savedWishes }
+        when (val result = pairing.joinRound(code, eigene, addRestrictions = nachgetragen)) {
+            is PairingResult.Success -> {
+                // Mit sich selbst zusammengelegt: Der Dienst fuehrt "Rüebli" und "Rueebli" als
+                // zwei Stichworte, die App als eines - das ist kein Unterschied, der zaehlt.
+                val gilt = result.value.restrictions.let { it + it }
+                enter(result.value, known?.unsentVotes.orEmpty())
+                if (nachgetragen && result.value.phase != RoundPhase.LOBBY && gilt + eigene != gilt) {
+                    _uiState.update { it.copy(error = PairingError.TOO_LATE) }
+                }
             }
 
-            val eigene = _uiState.value.ownRestrictions
-            val nachgetragen = ownChanged
-            when (val result = pairing.joinRound(runde.code, eigene, addRestrictions = nachgetragen)) {
-                is PairingResult.Success -> {
-                    // Mit sich selbst zusammengelegt: Der Dienst fuehrt "Rüebli" und "Rueebli" als
-                    // zwei Stichworte, die App als eines - das ist kein Unterschied, der zaehlt.
-                    val gilt = result.value.restrictions.let { it + it }
-                    enter(result.value, runde.unsentVotes)
-                    if (nachgetragen && gilt + eigene != gilt) {
-                        _uiState.update { it.copy(error = PairingError.TOO_LATE) }
-                    }
+            is PairingResult.Failure -> {
+                // Abgelaufen, geloescht oder inzwischen voll: Fortsetzen ist nicht mehr moeglich.
+                val istVorbei = result.error != PairingError.NO_CONNECTION && result.error != PairingError.UNKNOWN
+                if (known != null && istVorbei) {
+                    remember(null)
+                    _uiState.update { it.copy(resumableCode = null) }
                 }
-
-                is PairingResult.Failure -> {
-                    // Abgelaufen, geloescht oder inzwischen voll: Fortsetzen ist nicht mehr moeglich.
-                    if (result.error != PairingError.NO_CONNECTION && result.error != PairingError.UNKNOWN) {
-                        remember(null)
-                        _uiState.update { it.copy(resumableCode = null) }
-                    }
-                    failBeforeRound(result.error)
-                }
+                failBeforeRound(result.error)
             }
         }
     }
@@ -531,6 +541,7 @@ class MultiplayerViewModel @Inject constructor(
                 isHost = state.isHost,
                 expiresAt = state.expiresAt,
                 unsentVotes = pending.map { it.vote },
+                savedWishes = savedWishes,
             ),
         )
         // An einer fertigen Runde aendert sich nichts mehr.
@@ -733,7 +744,9 @@ class MultiplayerViewModel @Inject constructor(
         if (state.code.isBlank() || state.step == MultiplayerStep.TREFFER) return
 
         if (state.step == MultiplayerStep.LOBBY) {
-            viewModelScope.launch {
+            // Der Bildschirm geht im selben Augenblick zu. Abgemeldet wird trotzdem - sonst wartet die andere
+            // Person auf jemanden, der laengst weg ist.
+            viewModelScope.launch(NonCancellable) {
                 if (state.isHost && state.isAlone) pairing.closeRound(state.code) else pairing.endRound(state.code)
             }
             leaveRound(resumable = null)

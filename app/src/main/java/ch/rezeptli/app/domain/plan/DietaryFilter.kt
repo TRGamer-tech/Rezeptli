@@ -55,6 +55,15 @@ data class DietaryFilter(
         customDislikes = (customDislikes + other.customDislikes).distinctBy(IngredientNameNormalizer::normalize),
     )
 
+    /** Daran erkennt die App dieselben Angaben wieder, auch nach einem Neustart und in anderer Reihenfolge. */
+    val fingerprint: Int
+        get() = listOf(
+            diets.map { it.name },
+            intolerances.map { it.name },
+            dislikes.map { it.name },
+            customDislikes,
+        ).joinToString("|") { it.sorted().joinToString(",") }.hashCode()
+
     private fun satisfies(traits: RecipeTraits, diet: Diet): Boolean = when (diet) {
         Diet.VEGAN -> traits.diet == DietClass.VEGAN
         Diet.VEGETARISCH -> traits.diet == DietClass.VEGAN || traits.diet == DietClass.VEGETARISCH

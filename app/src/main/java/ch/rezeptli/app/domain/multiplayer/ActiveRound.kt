@@ -1,5 +1,7 @@
 package ch.rezeptli.app.domain.multiplayer
 
+import ch.rezeptli.app.domain.plan.DietaryFilter
+
 /**
  * Eine laufende gemeinsame Runde, wie sie das Geraet sich merkt.
  *
@@ -14,6 +16,11 @@ data class ActiveRound(
     val expiresAt: Long,
     /** Entscheidungen, die den Dienst noch nicht erreicht haben - in ihrer Reihenfolge. */
     val unsentVotes: List<SharedVote> = emptyList(),
+    /**
+     * Welche Angaben beim Betreten in den Vorlieben standen ([DietaryFilter.fingerprint]). Stehen dort
+     * beim Fortsetzen andere, hat jemand etwas nachgetragen. `null`, wenn es nicht bekannt ist.
+     */
+    val savedWishes: Int? = null,
 ) {
     fun isExpired(now: Long): Boolean = expiresAt in 1..now
 }
