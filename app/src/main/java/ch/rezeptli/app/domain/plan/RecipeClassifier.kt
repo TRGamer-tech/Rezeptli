@@ -468,6 +468,7 @@ class RecipeClassifier @Inject constructor() {
                 "=ente, =enten, enten*, knusperente, pekingente, wildente, flugente, mastente, bauernente, " +
                 "barbarie, =gans, gänse*, *gans, =gansl, gansl*, *gansl, wachtel, fasan, stubenküken, mistkratzer, " +
                 "coquelet, poularde, =kapaun, =henne, suppenhenne, güggeli, =pollo, =broiler, =taube, tauben*, " +
+                "ringeltaube, wildtaube, " +
                 "=poussin, =turkey, =dinde, =dindonneau, =canard, =canette, =magret, =volaille, =volailles, " +
                 "=pintade, =tacchino, =anatra, =faraona",
             // Das Ei eines Huhns ist kein Huhn - der Huehnereintopf dagegen schon, darum als ganze Woerter.
@@ -494,7 +495,8 @@ class RecipeClassifier @Inject constructor() {
          */
         val MEAT_AS_INGREDIENT = lexicon.wordSet(
             "=ragout, *plätzli, medaillon, karree*, *karree, *karee, =rouladen, bolognese, =ragù, adrio, =knochen, " +
-                "aspik, =sulz, sulzpulver, sülz, marshmallow, gummibär, qimiq, =rillettes, =boudin",
+                "aspik, =sulz, sulzpulver, sülz, marshmallow, gummibär, qimiq, =rillettes, =boudin, minifilet, " +
+                "=schulter",
             except = "marshmallow fluff, *gewürz, *gewürzmischung",
         )
 
@@ -594,7 +596,7 @@ class RecipeClassifier @Inject constructor() {
                 "knochenbrühe, knochenbouillon, bratenfond, bratensauce, bratensosse, bratenjus, bratensaft*, " +
                 "bratenfett, bratlfett, =jus, demi glace, gelatine, lungenbraten, cevapcici, cevapi, pljeskavica, " +
                 "sucuk, merguez, =viande, =viandes, =carne, =carni, =macinato, =lapin, =foie, =gesiers, =gibier, " +
-                "=cervo, =cinghiale, =sanglier, =chevreuil",
+                "=cervo, =cinghiale, =sanglier, =chevreuil, filet mignon, filets mignon",
             except = "fruchtfleisch, kürbisfleisch, kokosfleisch, kokosnussfleisch, tomatenfleisch, avocadofleisch, " +
                 "mangofleisch, melonenfleisch, krebsfleisch, krabbenfleisch, muschelfleisch, hummerfleisch, " +
                 "fischfleisch, orangenfleisch, olivenfleisch, pfirsichfleisch, birnenfleisch, apfelfleisch, " +
@@ -613,7 +615,7 @@ class RecipeClassifier @Inject constructor() {
 
         /** Worcestersauce zaehlt mit: Sie wird aus Sardellen gemacht. */
         val FISH = lexicon.wordSet(
-            "fisch, lachs, =thon, thon*, =tuna, forelle, kabeljau, =skrei, skreifilet, dorsch, pollack, sardelle, " +
+            "fisch, lachs, =thon, thon*, =tuna, forelle, kabeljau, =skrei, skreifilet, dorsch, pollack, sardel, " +
                 "sardine, anchov, anschovi, pangasius, makrele, hering, bückling, matjes, zander, egli*, =felchen, " +
                 "felchen*, reinanke, saibling, dorade, =dorada, branzino, *brasse, *brassen, =barsch, barschfilet, " +
                 "wolfsbarsch, rotbarsch, seebarsch, viktoriabarsch, flussbarsch, zackenbarsch, =loup, seewolf, " +
@@ -763,7 +765,9 @@ class RecipeClassifier @Inject constructor() {
             "=pesto, pesto*, *pesto, nutella, béchamel, hollandaise, béarnaise, =vanillesauce, =vanillesosse, " +
                 "=glace, *glace, vanilleeis, schokoladeneis, schokoeis, milcheis, rahmeis, softeis, fonduemischung, " +
                 "ice cream, clotted cream, double cream, whipped cream, heavy cream, irish cream, vanillecreme, " +
-                "activia, fruchtzwerg, luftschokolade, mönchskopf, " +
+                "activia, fruchtzwerg, luftschokolade, mönchskopf, =caramels, rahmcaramel, " +
+                // Die Streuwuerze mit Milchzucker.
+                "=aromat, " +
                 "fertigfondue, baileys, weisse schoko, weisser schoko, weisse schoggi, weisse kuvertüre, raffaello, " +
                 "toffifee, brioche, *zopf, eiscreme*, kugel eis, kugeln eis, =schlag, =anken, bocconcini, =harzer, " +
                 "mutschli, holländische sauce, holländische sosse, caesar dressing, caesardressing, cordon*, " +
@@ -861,7 +865,8 @@ class RecipeClassifier @Inject constructor() {
                 "weckerl, =bier, bier*, *bier, knödel, spätzle, spätzli, *spatzen, knöpfli, tagliatelle, tagliolini, " +
                 "fettuccin, fusilli, maccheroni, makkaroni, macaroni, maccaroni, magronen, ravioli, tortelloni, " +
                 "tortellini, panade, zwieback, wrap, croutons, sojasauce, sojasosse, soyasauce, soyasosse, " +
-                "soy sauce, ketjap, kecap, seitan, griess, baguette, brösel, brosamen, kadayif, =panko, panko*, " +
+                "soy sauce, ketjap, kecap, seitan, griess, baguette, brösel, brösmel, brosamen, kadayif, =panko, " +
+                "panko*, " +
                 "cracker, *zopf, croissant, gipfeli, *gipfel, breze, brezn, bretzel, laugen*, biskuit, =udon, " +
                 "=ramen, ramen*, =mie, hafer, =malz, malz*, backmalz, *teigwaren, farfalle, linguine, linguini, " +
                 "rigatoni, orecchiette, " +

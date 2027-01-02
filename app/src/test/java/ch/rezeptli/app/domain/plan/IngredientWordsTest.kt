@@ -762,9 +762,14 @@ class IngredientWordsTest {
             "100 g Luftschokolade",
             "2 Kugeln Vanilla Ice Cream",
         ).forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
-        listOf("250 g Frischteigwaren", "1 TL Backmalz").forEach {
+        listOf("250 g Frischteigwaren", "1 TL Backmalz", "2 EL Brösmeli").forEach {
             assertTrue(Intolerance.GLUTEN in line(it).allergens, it)
         }
+        listOf("8 Caramels", "1 TL Aromat").forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("2 Filets mignons", "400 g Minifilets", "2 Ringeltauben", "1 kg Schulter").forEach {
+            assertEquals(DietClass.FLEISCH, line(it).diet, it)
+        }
+        assertEquals(DietClass.FISCH, line("4 Sardelenfilets").diet)
     }
 
     @Test
