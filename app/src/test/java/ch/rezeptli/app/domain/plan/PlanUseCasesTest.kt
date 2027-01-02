@@ -976,6 +976,40 @@ class PlanUseCasesTest {
         assertTrue(planRepository.savedBasket.single().isChecked)
     }
 
+    @Test
+    fun `was von der Liste genommen war, steht nach dem Ueberschreiben wieder offen da`() = runTest {
+        val leeren = ClearShoppingListUseCase(shopping)
+
+        suspend fun naechsteWoche(aufraeumen: suspend () -> Unit): ShoppingItem {
+            ueberschreiben()(listOf(auf(1, Weekday.MONTAG)))
+            aufraeumen()
+            assertTrue(shopping.getItems().isEmpty())
+            ueberschreiben()(listOf(auf(2, Weekday.FREITAG)))
+            return shopping.getItems().single()
+        }
+
+        // Gekauft, abgehakt und weggeraeumt: Die Kartoffeln von letzter Woche sind gegessen.
+        val nachDemEinkauf = naechsteWoche {
+            shopping.getItems().forEach { shopping.setChecked(it.id, true) }
+            leeren.checkedOnly()
+        }
+        // Und wer die Liste ganz geleert hat, hat vielleicht gar nichts gekauft.
+        val nachDemLeeren = naechsteWoche { leeren.everything() }
+
+        assertEquals("Kartoffeln" to false, nachDemEinkauf.name to nachDemEinkauf.isChecked)
+        assertEquals("Kartoffeln" to false, nachDemLeeren.name to nachDemLeeren.isChecked)
+    }
+
+    @Test
+    fun `der zweite Anlauf gehoert zur selben Woche - was seither weggenommen wurde, bleibt weg`() = runTest {
+        ueberschreiben()(listOf(auf(1, Weekday.MONTAG)))
+        shopping.deleteItem(shopping.getItems().single().id)
+
+        ueberschreiben()(listOf(auf(2, Weekday.DIENSTAG)), keepOthers = true)
+
+        assertTrue(shopping.getItems().isEmpty())
+    }
+
     private fun anpassen(profile: FakeUserProfileRepository) =
         AdjustPlanUseCase(profile, planRepository, recipes, classifier, generator, persister)
 
