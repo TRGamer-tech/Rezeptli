@@ -687,6 +687,49 @@ class IngredientWordsTest {
         assertEquals(setOf(Dislike.RIND, Dislike.SCHWEIN), line("400 g Gehacktes").dislikes)
     }
 
+    // ------------------------------------------------------------------ wofuer etwas gedacht ist
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "2 EL Öl für die Pancakes", "Rapsöl, für die Crêpes", "Für die Bolognese",
+            "200 g Linsen für die Bolognese", "200 g Seitling für das Gyros", "1 EL Gewürzmischung für Gyros",
+            "1 EL Öl für die Kartoffel-Pancakes und die Pfanne", "3 EL Kokosöl (für die Plätzli)",
+        ],
+    )
+    fun `wofuer eine Zutat gedacht ist, steckt nicht darin`(text: String) {
+        assertEquals(DietClass.VEGAN, line(text).diet)
+        assertEquals(emptySet<Intolerance>(), line(text).allergens)
+    }
+
+    @Test
+    fun `was sonst hinter dem Fuer steht, zaehlt weiterhin`() {
+        assertEquals(DietClass.VEGAN, line("200 g Tofu für das Gyros").diet)
+        assertTrue(Intolerance.LAKTOSE in line("Für das Topping: 100 g Nutella").allergens)
+        assertTrue(Intolerance.EIER in line("2 Eier (für vegane Variante: Apfelmus)").allergens)
+        assertEquals(DietClass.FLEISCH, line("Für die Bolognese: 500 g Hackfleisch").diet)
+        assertEquals(DietClass.FLEISCH, line("500 g Hackfleisch für die Bolognese").diet)
+        assertTrue(Intolerance.LAKTOSE in line("50 g Butter für die Pancakes").allergens)
+        // Was fertig gekauft wird, ist, wonach es heisst.
+        assertTrue(Intolerance.GLUTEN in line("1 Backmischung für Pancakes").allergens)
+        assertTrue(Intolerance.EIER in line("1 Fertigmischung für Pancakes").allergens)
+        assertTrue(Intolerance.GLUTEN in line("1 Rolle Teig für Crêpes").allergens)
+    }
+
+    @Test
+    fun `ein Rentier aus Guetzliteig ist kein Fleisch, und Nuesslisalat keine Nuss`() {
+        listOf("Rentier Guetzli", "Weihnachtlicher Rentiertoast", "Rentiere aus Sirupteig", "Känguru Kekse").forEach {
+            assertFalse(recipe(it).diet == DietClass.FLEISCH, it)
+        }
+        assertEquals(DietClass.FLEISCH, recipe("Rentierbraten mit Hagebuttensauce").diet)
+        assertEquals(DietClass.FLEISCH, recipe("Känguru in Senfsauce").diet)
+        assertEquals(DietClass.FLEISCH, line("400 g Rentierfilet").diet)
+        assertEquals(DietClass.FLEISCH, line("400 g Känguru").diet)
+        assertFalse(Intolerance.NUESSE in line("100 g Nüssli-Salat").allergens)
+        assertFalse(Intolerance.NUESSE in line("100 g Nüsslisalat").allergens)
+        assertTrue(Intolerance.NUESSE in line("100 g Nüssli").allergens)
+    }
+
     @Test
     fun `Pizza Frutti di Mare steht schon im Titel`() {
         assertTrue(Intolerance.MEERESFRUECHTE in classifier.classifyTitle("Pizza Frutti di Mare").allergens)

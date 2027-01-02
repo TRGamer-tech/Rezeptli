@@ -591,7 +591,9 @@ class RecipeClassifier @Inject constructor() {
                 "mangofleisch, melonenfleisch, krebsfleisch, krabbenfleisch, muschelfleisch, hummerfleisch, " +
                 "fischfleisch, orangenfleisch, olivenfleisch, pfirsichfleisch, birnenfleisch, apfelfleisch, " +
                 "zitronenfleisch, papayafleisch, ananasfleisch, grapefruitfleisch, fleischtomate, fleischig, " +
-                "hirschhornsalz, eiervoressen, reherl, rehling, rehpilz, rehydr, *gewürz, *gewürzmischung",
+                "hirschhornsalz, eiervoressen, reherl, rehling, rehpilz, rehydr, *gewürz, *gewürzmischung, " +
+                // Diese haben nur die Form.
+                "rentier guetzli, rentier keks, rentier toast, rentier schokolade, =rentiere, känguru keks",
         )
 
         /** Alles, was ein Tier an Land nennt. */
@@ -892,6 +894,7 @@ class RecipeClassifier @Inject constructor() {
                 "dukkah, raffaello, toffifee, baklava, pralinémasse, pralinenmasse, =nüssli, =nüsschen, erdnüsschen, " +
                 "läckerli*, *läckerli, leckerli*, *leckerli, =macaron, =macarons, toblerone, hanuta, snickers, " +
                 "=rocher, trail mix",
+            except = "nüsslisalat",
         )
 
         /** "Tamari" als ganzes Wort - die Tamarinde ist etwas anderes. */
