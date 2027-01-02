@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.charset.Charset
 import java.util.Collections
 import java.util.concurrent.TimeUnit
@@ -108,6 +109,23 @@ class RecipeWebClientTest {
         @ValueSource(strings = ["https://", "https://fooby.ch Mein Rezept", "https://a..b/x", "Rösti", "mailto:a@b.ch"])
         fun `was keine Adresse ist, gibt es nicht`(text: String) = runBlocking {
             assertEquals(WebFetchError.NotFound, fehlerBei(text))
+        }
+
+        @Test
+        fun `auch eine Adresse aus lauter Zahlen bringt die App nicht zum Absturz`() = runBlocking {
+            val gefragt = Collections.synchronizedList(mutableListOf<String>())
+            val ohneNetz = http
+                .newBuilder()
+                .addInterceptor { chain ->
+                    gefragt += chain.request().url.toString()
+                    throw IOException("kein Netz")
+                }.build()
+            val client = RecipeWebClient({ ohneNetz }, RobotsParser(), Dispatchers.IO, uhr)
+
+            val fehler = runCatching { client.fetch("https://[2001:db8::1]/rezept") }.exceptionOrNull()
+
+            assertEquals(WebFetchError.NoConnection, (fehler as? WebFetchException)?.error)
+            assertEquals(listOf("https://[2001:db8::1]/robots.txt"), gefragt)
         }
 
         @Test

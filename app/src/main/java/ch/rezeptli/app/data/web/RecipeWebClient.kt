@@ -73,7 +73,7 @@ class RecipeWebClient @Inject constructor(
     }
 
     /** Was die App ueber einen Host weiss, seit sie laeuft. */
-    private class Host(val origin: String) {
+    private class Host(val origin: String, val robots: HttpUrl) {
         /** Immer nur einer fragt nach der robots.txt; die anderen warten und nehmen seine Antwort. */
         val robotsLock = Mutex()
 
@@ -133,7 +133,13 @@ class RecipeWebClient @Inject constructor(
 
     private fun hostOf(url: HttpUrl): Host {
         val origin = "${url.scheme}://${url.host}:${url.port}"
-        return hosts[origin] ?: Host(origin).let { hosts.putIfAbsent(origin, it) ?: it }
+        val robots = url
+            .newBuilder()
+            .encodedPath("/robots.txt")
+            .query(null)
+            .fragment(null)
+            .build()
+        return hosts[origin] ?: Host(origin, robots).let { hosts.putIfAbsent(origin, it) ?: it }
     }
 
     // ------------------------------------------------------------------ robots.txt
@@ -180,7 +186,7 @@ class RecipeWebClient @Inject constructor(
     private fun knownRules(host: Host): RobotsRules? = host.rules?.takeIf { clock.millis() < host.rulesUntil }
 
     private suspend fun loadRules(host: Host): RobotsRules =
-        robotsHttp.newCall(requestFor("${host.origin}/robots.txt".toHttpUrlOrNull()!!)).await { response ->
+        robotsHttp.newCall(requestFor(host.robots)).await { response ->
             when {
                 response.isSuccessful -> {
                     val source = response.body?.source()
@@ -211,6 +217,9 @@ class RecipeWebClient @Inject constructor(
      * Gewartet wird in der Schlange und nicht auf einen reservierten Platz: Wer vorher aufgibt,
      * hinterlaesst keine Luecke. Mit Reservierungen wartete der naechste Abruf auf fuenf, die
      * laengst abgebrochen waren.
+     *
+     * Bittet der Host derweil um Ruhe, gilt das auch fuer die Wartenden. Der Naechste merkt es, wenn er an
+     * der Reihe ist, und alle hinter ihm sofort.
      */
     private suspend fun awaitTurn(host: Host, interval: Long, byHand: Boolean) {
         if (interval <= 0L) return
