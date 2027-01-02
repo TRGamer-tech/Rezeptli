@@ -133,6 +133,13 @@ data class DeckUiState(
     val hasUnusedFinds: Boolean
         get() = step == DeckStep.FERTIG && liked.isNotEmpty() && (isSaving || !outcome.isUsed)
 
+    /**
+     * Wird vor dem Verlassen gefragt? Mitten im Wischen ab der ersten Entscheidung. Vorher gibt es nichts
+     * zu verlieren, und "die Karten, die dir gefallen haben" gaebe es auch nicht.
+     */
+    val asksBeforeLeaving: Boolean
+        get() = (step == DeckStep.WISCHEN && (canUndo || liked.isNotEmpty())) || hasUnusedFinds
+
     /** Wie viel vom Ziel geschafft ist - fuer den Fortschrittsbalken. Ohne Ziel unbenutzt. */
     val progress: Float get() = when (val ziel = target) {
         null -> 0f

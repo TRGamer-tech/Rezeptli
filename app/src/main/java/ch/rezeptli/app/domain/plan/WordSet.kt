@@ -48,12 +48,13 @@ internal class Phrase private constructor(val words: List<String>) {
          * davor steht, gilt auch fuer ihn: "Veganer Rahm" ist vegane Sahne.
          */
         fun readingsOf(line: String, translation: String? = null): List<Phrase> {
-            val parts = partsOf(line)
-            val readings = if (parts.size > 1) listOf(Phrase(line)) + parts else listOf(Phrase(line))
+            val text = withoutDishInPurpose(line)
+            val parts = partsOf(text)
+            val readings = if (parts.size > 1) listOf(Phrase(text)) + parts else listOf(Phrase(text))
             if (translation == null) return readings
 
             // Fehlt das letzte Wort, war es ausgeschlossen: "Nudeln ohne Eier".
-            val last = parts.lastOrNull()?.words?.takeIf { it.lastOrNull() == wordsOf(line).lastOrNull() }
+            val last = parts.lastOrNull()?.words?.takeIf { it.lastOrNull() == wordsOf(text).lastOrNull() }
             return readings + listOfNotNull(last?.let { Phrase(it.dropLast(1) + wordsOf(translation)) })
         }
 
@@ -89,7 +90,38 @@ internal class Phrase private constructor(val words: List<String>) {
             return text
         }
 
+        /**
+         * Nimmt das Gericht heraus, fuer das eine Zutat gedacht ist: "Öl für die Pancakes" ist nur Oel, und
+         * "Für die Bolognese" ist bloss eine Ueberschrift.
+         *
+         * Ein Rezept fuer vegane Pancakes verschwand sonst wegen seines Oels. Was wirklich darin steckt, hat
+         * seine eigene Zeile. Alles andere hinter "für" zaehlt weiterhin, und nach einem Doppelpunkt beginnt
+         * etwas Neues. Auch eine Mischung oder ein Teig "für Pancakes" bleibt, was er ist.
+         */
+        private fun withoutDishInPurpose(line: String): String {
+            if (!line.contains("für ", ignoreCase = true)) return line
+            return PURPOSE.replace(line) { match ->
+                val before = line.take(match.range.first)
+                val isReadyMade = READY_MADE.containsMatchIn(before) && !before.contains("gewürz", ignoreCase = true)
+                if (isReadyMade) match.value else HOME_MADE_DISH.replace(match.value, "")
+            }
+        }
+
         private const val OR = " oder "
+
+        private val PURPOSE = Regex("""(?<!\p{L})für\s+[^:;,()\d]+""", RegexOption.IGNORE_CASE)
+        private val READY_MADE = Regex("""mischung|mix|teig|boden|böden|fertig|pulver""", RegexOption.IGNORE_CASE)
+
+        /** Gerichte, die man selber macht und deren Name noch nichts darueber sagt, was in dieser Zeile steht. */
+        private val HOME_MADE_DISH = Regex(
+            "[\\p{L}-]*(?:pancake|pfannkuchen|palatschinke|cr[eê]pe|crespelle|omelett|blini|frittaten|flädli|waffel|" +
+                "krapfen|buchtel|striezel|kipferl|klöss|knödel|muffin|cookie|guetzli|plätzchen|kekse|brownie|donut|" +
+                "windbeutel|profiterole|éclair|madeleine|lasagne|maultasche|frühlingsroll|gyoza|flammkuchen|" +
+                "bruschetta|crostini|bolognese|ragout|ragù|roulade|medaillon|plätzli|schnitzel|steak|gulasch|" +
+                "kotelett|geschnetzelt|frikadelle|bulette|köfte|kofta|piccata|saltimbocca|gyros|keba[bp]|döner|" +
+                "souvlaki|shawarma|cordon bleu|béchamel)\\p{L}*",
+            RegexOption.IGNORE_CASE,
+        )
 
         /** Hier faengt in einer Zutatenzeile etwas Neues an. */
         private val JOINTS: Set<String> = setOf("oder", "od", "und", "sowie", "mit", "in", "fuer") +

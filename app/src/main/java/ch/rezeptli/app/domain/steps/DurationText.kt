@@ -14,14 +14,14 @@ internal object DurationText {
      * Die erste Zeitangabe in [text], in ganzen Minuten - oder `null`, wenn keine brauchbare da ist.
      *
      * Bei "10-15 Minuten" ist das die obere Grenze - und bei "10/15 Minuten" auch: So schreiben es
-     * franzoesische Rezepte, und als Bruch gelesen klingelte der Timer nach einer Minute. Nur "1/2 Minute"
-     * ist eine halbe. Bei Stunden ist es umgekehrt: "3/4 Stunden" sind 45 Minuten.
+     * franzoesische Rezepte, und als Bruch gelesen klingelte der Timer nach einer Minute. Nur mit einer 1
+     * davor ist es einer: "1/2 Min.". Bei Stunden ist es immer einer: "3/4 Stunden" sind 45 Minuten.
      */
     fun minutesIn(text: String): Int? {
         val match = DURATION.find(text) ?: return null
         val unit = match.groupValues[2].lowercase()
         val isHours = unit.startsWith("st") || unit == "h"
-        val amount = amountOf(match.groupValues[1], slashIsRange = !isHours && unit != "minute") ?: return null
+        val amount = amountOf(match.groupValues[1], slashIsRange = !isHours) ?: return null
 
         // "1 Std. 30 Min." ist eine Angabe, nicht zwei.
         val extra = match.groupValues[3].toIntOrNull()?.takeIf { isHours } ?: 0
@@ -42,7 +42,7 @@ internal object DurationText {
         val fraction = FRACTION.matchEntire(text) ?: return text.replace(',', '.').toDoubleOrNull()
         val (whole, numerator, denominator) = fraction.destructured
         val divisor = denominator.toDouble().takeIf { it != 0.0 } ?: return null
-        if (slashIsRange && whole.isEmpty()) return maxOf(numerator.toDouble(), divisor)
+        if (slashIsRange && whole.isEmpty() && numerator != "1") return maxOf(numerator.toDouble(), divisor)
         return (whole.toDoubleOrNull() ?: 0.0) + numerator.toDouble() / divisor
     }
 

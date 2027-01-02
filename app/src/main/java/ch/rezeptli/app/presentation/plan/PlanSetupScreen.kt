@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.SentimentDissatisfied
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +53,7 @@ import ch.rezeptli.app.presentation.common.components.BouncyOutlinedButton
 import ch.rezeptli.app.presentation.common.components.IconMotion
 import ch.rezeptli.app.presentation.common.components.RezeptliProgressBar
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
+import ch.rezeptli.app.presentation.common.components.WholeWordText
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
 
@@ -118,7 +121,7 @@ private fun PlanSetupScreen(uiState: PlanSetupUiState, viewModel: PlanSetupViewM
                         .weight(1f)
                         .heightIn(min = 52.dp),
                 ) {
-                    Text(
+                    WholeWordText(
                         text = stringResource(
                             when {
                                 step == SetupStep.WILLKOMMEN -> R.string.willkommen_los
@@ -127,6 +130,8 @@ private fun PlanSetupScreen(uiState: PlanSetupUiState, viewModel: PlanSetupViewM
                                 else -> R.string.setup_weiter
                             },
                         ),
+                        style = LocalTextStyle.current,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }

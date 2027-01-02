@@ -78,7 +78,7 @@ fun RecipeListCard(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
+            WholeWordText(
                 text = recipe.title,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,

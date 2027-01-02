@@ -537,7 +537,11 @@ private fun CookedFilter(
     onChange: (Boolean?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         RezeptliFilterChip(
             selected = cooked == null,
             onClick = { onChange(null) },
@@ -621,7 +625,10 @@ private fun FilterSection(
             text = stringResource(R.string.recipes_filter_time),
             style = MaterialTheme.typography.labelLarge,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             PREP_TIME_OPTIONS.forEach { minutes ->
                 RezeptliFilterChip(
                     selected = uiState.maxPrepTimeMinutes == minutes,

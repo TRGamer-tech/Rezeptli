@@ -23,10 +23,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -278,6 +280,64 @@ class RecipeEditViewModelTest {
         advanceUntilIdle()
 
         assertEquals(neuesFoto, viewModel.uiState.value.form.photoUri)
+    }
+
+    @Test
+    fun `ein Foto, das nie ankommt, haelt das naechste nicht auf`() = runTest {
+        val viewModel = createViewModel(mitFoto())
+        advanceUntilIdle()
+        val ausDerCloud = mockk<Uri>()
+        val vomTelefon = mockk<Uri>()
+        coEvery { photoStorage.savePhoto(ausDerCloud) } coAnswers { awaitCancellation() }
+        coEvery { photoStorage.savePhoto(vomTelefon) } returns neuesFoto
+
+        viewModel.onPhotoSelected(ausDerCloud)
+        viewModel.onPhotoSelected(vomTelefon)
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertEquals(neuesFoto, repository.current(8L)?.photoUri)
+    }
+
+    @Test
+    fun `wer das Foto entfernt, bevor es da ist, bekommt es auch spaeter nicht`() = runTest {
+        val viewModel = createViewModel(mitFoto())
+        advanceUntilIdle()
+        coEvery { photoStorage.savePhoto(any()) } coAnswers {
+            delay(3_000)
+            neuesFoto
+        }
+
+        viewModel.onPhotoSelected(mockk())
+        viewModel.onPhotoRemove()
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertNull(repository.current(8L)?.photoUri)
+    }
+
+    @Test
+    fun `wer waehrend des Speicherns noch ein anderes waehlt, bekommt das andere`() = runTest {
+        val viewModel = createViewModel(mitFoto())
+        advanceUntilIdle()
+        val erstes = mockk<Uri>()
+        val zweites = mockk<Uri>()
+        coEvery { photoStorage.savePhoto(erstes) } coAnswers {
+            delay(3_000)
+            "file:///fotos/erstes.jpg"
+        }
+        coEvery { photoStorage.savePhoto(zweites) } coAnswers {
+            delay(500)
+            neuesFoto
+        }
+
+        viewModel.onPhotoSelected(erstes)
+        viewModel.onSave()
+        advanceTimeBy(1_000)
+        viewModel.onPhotoSelected(zweites)
+        advanceUntilIdle()
+
+        assertEquals(neuesFoto, repository.current(8L)?.photoUri)
     }
 
     @Test

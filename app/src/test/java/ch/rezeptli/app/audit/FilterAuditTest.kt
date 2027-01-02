@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -74,7 +75,9 @@ class FilterAuditTest {
                 val web: PageFetcher = RecipeWebClient({ client }, RobotsParser(), Dispatchers.IO, uhr)
                 val deutsch = RecipeSourceCatalog.SEARCHABLE.filter { it.country.region == LanguageRegion.DEUTSCH }
                 run(entries.orEmpty(), deutsch, pagesPerSource = pagesPerSource()) { url, source ->
-                    runCatching { web.fetch(url, source).text }.getOrNull()
+                    runCatching { web.fetch(url, source).text }
+                        .onFailure { refusals.getOrPut(source.id) { ConcurrentHashMap() }.merge("$it", 1, Int::plus) }
+                        .getOrNull()
                 }
             }
         }
@@ -84,6 +87,9 @@ class FilterAuditTest {
         datei.writeText(out.toString())
         println(out)
     }
+
+    /** Warum eine Quelle ihre Seiten nicht herausgab, und wie oft - damit "nicht geladen" kein Raetsel bleibt. */
+    private val refusals = ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>()
 
     private fun pagesPerSource(): Int = System.getenv("REZEPTLI_AUDIT_SEITEN")?.toIntOrNull() ?: DEFAULT_PAGES
 
@@ -156,7 +162,8 @@ class FilterAuditTest {
         fetch: suspend (String, RecipeSource) -> String?,
     ) {
         section("SEITEN")
-        val random = Random(SEED)
+        // Jeder Lauf zieht andere Seiten: Was auf denselben zu sehen war, ist beim zweiten Mal keine Neuigkeit.
+        val random = Random(System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: SEED)
         val pilzTitel = SUSPECTS.getValue(Dislike.PILZE)
         val stats = mutableMapOf<String, IntArray>()
         val unreadable = Collections.synchronizedList(mutableListOf<String>())
@@ -220,6 +227,7 @@ class FilterAuditTest {
         line("Quelle: versucht / gelesen / nicht geladen / kein Rezept / keine Zutaten")
         stats.forEach { (id, z) ->
             line("  $id: ${z[TRIED]} / ${z[READ]} / ${z[FAILED]} / ${z[NO_RECIPE]} / ${z[NO_INGREDIENTS]}")
+            refusals[id]?.forEach { (reason, count) -> line("    $count mal: ${reason.take(LINE_LIMIT)}") }
         }
         line("Gelesen: ${loaded.size} Seiten")
         if (unreadable.isNotEmpty()) {
@@ -316,9 +324,9 @@ class FilterAuditTest {
         titleOnly.forEach { line("  $it") }
         line("\n-- Zutatenwoerter, die nichts ausloesen (Wort Seiten)")
         line(
+            // Alle, auch die seltenen: Gerade unter ihnen steckt, was die Listen noch nicht kennen.
             neutral.entries
                 .sortedByDescending { it.value }
-                .take(TOP_NEUTRAL)
                 .joinToString(", ") { "${it.key} ${it.value}" },
         )
     }
@@ -446,7 +454,6 @@ class FilterAuditTest {
         const val PAGE_TIMEOUT_MS = 25_000L
         const val TOP_TRIGGERS = 45
         const val TOP_SUSPECTS = 40
-        const val TOP_NEUTRAL = 450
         const val TITLE_ONLY_LIMIT = 40
         const val LINE_LIMIT = 400
         const val EXAMPLE_LIMIT = 60

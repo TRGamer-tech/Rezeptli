@@ -112,7 +112,10 @@ fun SwipeSetupScreen(
                 text = stringResource(R.string.recipes_filter_time),
                 style = MaterialTheme.typography.labelLarge,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 SETUP_PREP_TIME_OPTIONS.forEach { minutes ->
                     RezeptliFilterChip(
                         selected = uiState.maxPrepTimeMinutes == minutes,

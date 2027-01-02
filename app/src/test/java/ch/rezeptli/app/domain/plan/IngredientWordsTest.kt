@@ -251,6 +251,8 @@ class IngredientWordsTest {
             "500 g Goldbrassenfilet", "500 g Branzino", "500 g Flunder", "500 g Pollack", "500 g Seewolf",
             "500 g Rochenflügel", "500 g Stör", "500 g Reinanken", "500 g Wallerfilet", "100 g Bückling",
             "4 Anschovis", "1 TL Worcestersauce", "1 TL Worcestershire-Sauce", "1 TL Worchestersauce",
+            "8 Goldbuttfilets", "500 g Glattbutt", "500 g Turbot", "500 g Cabillaud", "500 g Solefilets",
+            "500 g Bodenseefelchen", "4 Äschen", "500 g Lottefilet", "500 g Roter Thun",
         ],
     )
     fun `Fisch ist`(text: String) {
@@ -258,6 +260,14 @@ class IngredientWordsTest {
 
         assertTrue(Dislike.FISCH in traits.dislikes)
         assertEquals(DietClass.FISCH, traits.diet)
+    }
+
+    @Test
+    fun `Sole ist auch die Salzlake, und ein Löffelchen kein Felchen`() {
+        assertEquals(DietClass.VEGAN, line("200 g Oliven in Sole").diet)
+        assertEquals(DietClass.VEGAN, line("1 Löffelchen Salz").diet)
+        assertEquals(DietClass.VEGAN, recipe("Turbo Tomatensugo").diet)
+        assertEquals(DietClass.VEGAN, recipe("Glasierte Auberginen Unagi Art").diet)
     }
 
     @Test
@@ -685,6 +695,135 @@ class IngredientWordsTest {
         assertTrue(Intolerance.LAKTOSE in line("2 dl Rahm oder veganer Rahm").allergens)
         assertTrue(Intolerance.GLUTEN in line("250 g Teigwaren").allergens)
         assertEquals(setOf(Dislike.RIND, Dislike.SCHWEIN), line("400 g Gehacktes").dislikes)
+    }
+
+    // ------------------------------------------------------------------ Franzoesisch und Italienisch
+
+    @Test
+    fun `ein nicht uebersetztes Rezept gilt nicht als frei von allem`() {
+        listOf(
+            "100 g de noix",
+            "50 g de noisettes",
+            "noix de cajou",
+            "100 g d'amandes",
+            "50 g di noci",
+            "80 g mandorle",
+        ).forEach { assertTrue(Intolerance.NUESSE in line(it).allergens, it) }
+        listOf("20 cl de lait", "50 g de beurre", "2 yaourts", "1 l di latte", "100 g di burro", "2 dl di panna")
+            .forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("3 œufs", "2 uova", "3 tuorli").forEach { assertTrue(Intolerance.EIER in line(it).allergens, it) }
+        listOf("250 g de farine", "400 g de pâtes", "200 g di farina 00", "100 g di pangrattato", "farine de blé")
+            .forEach { assertTrue(Intolerance.GLUTEN in line(it).allergens, it) }
+        listOf("500 g de moules", "300 g di gamberi")
+            .forEach { assertTrue(Intolerance.MEERESFRUECHTE in line(it).allergens, it) }
+        listOf("4 tranches de saumon", "400 g di merluzzo").forEach { assertEquals(DietClass.FISCH, line(it).diet, it) }
+        listOf("500 g de viande hachée", "1 magret de canard", "300 g di manzo", "4 côtes de porc", "500 g di carne")
+            .forEach { assertEquals(DietClass.FLEISCH, line(it).diet, it) }
+    }
+
+    @Test
+    fun `Muskatnuss, Kokosmilch und Reismehl sind auch dort keine Nuss, keine Milch und kein Gluten`() {
+        listOf(
+            "1 pincée de noix de muscade",
+            "100 g de noix de coco",
+            "20 cl de lait de coco",
+            "200 g de farine de riz",
+            "noce moscata",
+            "200 ml di latte di cocco",
+            "150 g di farina di riso",
+            "200 g di grano saraceno",
+        ).forEach {
+            assertEquals(emptySet<Intolerance>(), line(it).allergens, it)
+            assertEquals(DietClass.VEGAN, line(it).diet, it)
+        }
+        assertEquals(DietClass.VEGAN, recipe("Chili sin Carne").diet)
+        assertEquals(DietClass.FLEISCH, recipe("Chili con Carne").diet)
+        // Rillettes gibt es auch aus Forellen.
+        assertEquals(DietClass.FISCH, recipe("Forellen-Rillettes").diet)
+        assertEquals(DietClass.FLEISCH, line("150 g de rillettes").diet)
+        assertFalse(Intolerance.GLUTEN in recipe("Fond de Gibier").allergens)
+    }
+
+    // ------------------------------------------------------------------ an echten Seiten gefunden
+
+    @Test
+    fun `was auf echten Seiten stand und niemand erkannte`() {
+        assertTrue(Intolerance.MEERESFRUECHTE in line("400 g küchenfertige Kalmarringe").allergens)
+        listOf("4 Salsicce ticinesi", "1.5 kg Schopf (mit Schwarte)").forEach {
+            assertTrue(Dislike.SCHWEIN in line(it).dislikes, it)
+            assertEquals(DietClass.FLEISCH, line(it).diet, it)
+        }
+        listOf(
+            "2 Becher Activia",
+            "4 Fruchtzwerge",
+            "200 g Kefalotiri",
+            "50 g Montello",
+            "1 Rosette Mönchskopf",
+            "100 g Luftschokolade",
+            "2 Kugeln Vanilla Ice Cream",
+        ).forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("250 g Frischteigwaren", "1 TL Backmalz", "2 EL Brösmeli").forEach {
+            assertTrue(Intolerance.GLUTEN in line(it).allergens, it)
+        }
+        listOf("8 Caramels", "1 TL Aromat").forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("2 Filets mignons", "400 g Minifilets", "2 Ringeltauben", "1 kg Schulter").forEach {
+            assertEquals(DietClass.FLEISCH, line(it).diet, it)
+        }
+        assertEquals(DietClass.FISCH, line("4 Sardelenfilets").diet)
+    }
+
+    @Test
+    fun `was nur so klingt, bleibt frei`() {
+        listOf("1 EL Fett für das Waffeleisen", "250 g Linsenteigwaren", "250 g Reisteigwaren").forEach {
+            assertFalse(Intolerance.GLUTEN in line(it).allergens, it)
+        }
+        assertFalse(Intolerance.LAKTOSE in line("1 TL Cream of Tartar").allergens)
+        assertEquals(DietClass.VEGAN, line("1 TL Cream of Tartar").diet)
+        assertEquals(DietClass.VEGAN, line("600 g Plant based Gehacktes").diet)
+        assertEquals(DietClass.VEGAN, line("200 g vegane Wurst").diet)
+    }
+
+    // ------------------------------------------------------------------ wofuer etwas gedacht ist
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "2 EL Öl für die Pancakes", "Rapsöl, für die Crêpes", "Für die Bolognese",
+            "200 g Linsen für die Bolognese", "200 g Seitling für das Gyros", "1 EL Gewürzmischung für Gyros",
+            "1 EL Öl für die Kartoffel-Pancakes und die Pfanne", "3 EL Kokosöl (für die Plätzli)",
+        ],
+    )
+    fun `wofuer eine Zutat gedacht ist, steckt nicht darin`(text: String) {
+        assertEquals(DietClass.VEGAN, line(text).diet)
+        assertEquals(emptySet<Intolerance>(), line(text).allergens)
+    }
+
+    @Test
+    fun `was sonst hinter dem Fuer steht, zaehlt weiterhin`() {
+        assertEquals(DietClass.VEGAN, line("200 g Tofu für das Gyros").diet)
+        assertTrue(Intolerance.LAKTOSE in line("Für das Topping: 100 g Nutella").allergens)
+        assertTrue(Intolerance.EIER in line("2 Eier (für vegane Variante: Apfelmus)").allergens)
+        assertEquals(DietClass.FLEISCH, line("Für die Bolognese: 500 g Hackfleisch").diet)
+        assertEquals(DietClass.FLEISCH, line("500 g Hackfleisch für die Bolognese").diet)
+        assertTrue(Intolerance.LAKTOSE in line("50 g Butter für die Pancakes").allergens)
+        // Was fertig gekauft wird, ist, wonach es heisst.
+        assertTrue(Intolerance.GLUTEN in line("1 Backmischung für Pancakes").allergens)
+        assertTrue(Intolerance.EIER in line("1 Fertigmischung für Pancakes").allergens)
+        assertTrue(Intolerance.GLUTEN in line("1 Rolle Teig für Crêpes").allergens)
+    }
+
+    @Test
+    fun `ein Rentier aus Guetzliteig ist kein Fleisch, und Nuesslisalat keine Nuss`() {
+        listOf("Rentier Guetzli", "Weihnachtlicher Rentiertoast", "Rentiere aus Sirupteig", "Känguru Kekse").forEach {
+            assertFalse(recipe(it).diet == DietClass.FLEISCH, it)
+        }
+        assertEquals(DietClass.FLEISCH, recipe("Rentierbraten mit Hagebuttensauce").diet)
+        assertEquals(DietClass.FLEISCH, recipe("Känguru in Senfsauce").diet)
+        assertEquals(DietClass.FLEISCH, line("400 g Rentierfilet").diet)
+        assertEquals(DietClass.FLEISCH, line("400 g Känguru").diet)
+        assertFalse(Intolerance.NUESSE in line("100 g Nüssli-Salat").allergens)
+        assertFalse(Intolerance.NUESSE in line("100 g Nüsslisalat").allergens)
+        assertTrue(Intolerance.NUESSE in line("100 g Nüssli").allergens)
     }
 
     @Test

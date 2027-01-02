@@ -184,6 +184,21 @@ Vier von fünf Titeln kommen aus Österreich, und deren Namen fehlten: Fleckerl,
 Biskotten und Palatschinken galten als glutenfrei, "gesalzene Erdnüssli" als frei von Nüssen.
 Ware wie diese zählt nur auf der Zutatenliste, Tiere und Käse auch im Titel.
 
+Danach noch einmal echte Seiten, und zwar jedes Wort, das nichts auslöst – auch die seltenen,
+denn dort stecken die Lücken. Auf den ersten 278 Seiten fehlte unter den 450 häufigsten Wörtern
+eines ("Goldbuttfilets"), auf 280 weiteren ein gutes Dutzend ("Salsicce", "Kalmarringe",
+"Frischteigwaren"), auf den nächsten 240 nur noch Kleinigkeiten. Jeder Lauf zieht seither andere
+Seiten. Zwei Regeln kamen dazu:
+
+- **Wofür eine Zutat gedacht ist, steckt nicht darin.** "Öl für die Pancakes" ist nur Öl. Das
+  Gericht hinter "für" zählt nicht mit, alles andere dort schon, und nach einem Doppelpunkt
+  beginnt etwas Neues. Eine Backmischung "für Pancakes" bleibt, was sie ist.
+- **Die häufigsten Wörter zählen auch auf Französisch und Italienisch.** Ein Rezept von dort
+  bleibt in seiner Sprache, solange das Sprachmodell fehlt, und galt in der eigenen Sammlung
+  dann als frei von allem. "Noix", "œufs" und "burro" sind jetzt dabei, nur als ganze Wörter
+  und mit ihren Ausnahmen ("noix de muscade"). Karten aus fremdsprachigen Quellen zeigt die App
+  mit aktivem Filter weiterhin nicht.
+
 Ausnahmen nennen den ganzen Namen ("Kokosmilch", nicht "Kokos"), weil sie auch auf Wortpaare
 passen: Das blosse "Kartoffel" nahm in "Kartoffel-Gnocchi" das Gluten mit heraus, "Genuss"
 steckte in "salzige Nussmischung". Länger als zwei Wörter kann ein Eintrag nicht sein -

@@ -65,6 +65,7 @@ import ch.rezeptli.app.presentation.common.components.RecipeImage
 import ch.rezeptli.app.presentation.common.components.RezeptliLoader
 import ch.rezeptli.app.presentation.common.components.RezeptliProgressBar
 import ch.rezeptli.app.presentation.common.components.SpinningIcon
+import ch.rezeptli.app.presentation.common.components.WholeWordText
 import ch.rezeptli.app.presentation.common.components.bouncyClickable
 import ch.rezeptli.app.presentation.common.components.entrance
 import ch.rezeptli.app.presentation.common.components.rememberEntranceState
@@ -561,7 +562,7 @@ private fun MealCard(
             }
         }
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
+            WholeWordText(
                 text = meal.title,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 2,
@@ -636,10 +637,9 @@ private fun PlanEntry.originLabel(): String = when {
 @Composable
 fun LabelChip(label: MealLabel, modifier: Modifier = Modifier) {
     val farbe = label.colors()
-    Text(
+    WholeWordText(
         text = label.text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
         color = farbe.content,
         modifier = modifier
             .clip(Tokens.Radius.PillShape)

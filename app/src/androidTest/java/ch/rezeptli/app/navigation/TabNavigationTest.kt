@@ -1,10 +1,15 @@
 package ch.rezeptli.app.navigation
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -19,8 +24,10 @@ import ch.rezeptli.app.presentation.navigation.TabZiel
 import ch.rezeptli.app.presentation.navigation.openPlanAfterBuild
 import ch.rezeptli.app.presentation.navigation.openRecipesAfterImport
 import ch.rezeptli.app.presentation.navigation.openTab
+import ch.rezeptli.app.smallscreen.GROESSTE_SCHRIFT
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,6 +160,25 @@ class TabNavigationTest {
         gehe { openTab(TabZiel.REZEPTE) }
 
         pruefe(Destinations.RECIPE_DETAIL)
+    }
+
+    /** Mit grosser Schrift stand "Vorlieb" und "Einkau" unter den Symbolen. */
+    @Test
+    fun auchMitGroessterSchriftIstKeinEtikettAbgeschnitten() {
+        composeTestRule.setContent {
+            val dichte = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(dichte, GROESSTE_SCHRIFT)) {
+                RezeptliTheme(reduceMotion = true) { RezeptliBottomBar(navController = rememberNavController()) }
+            }
+        }
+
+        val texte = InstrumentationRegistry.getInstrumentation().targetContext
+        TabZiel.entries.forEach { ziel ->
+            val name = texte.getString(ziel.labelRes)
+            val etikett = composeTestRule.onNodeWithText(name, useUnmergedTree = true).getBoundsInRoot()
+            val tab = composeTestRule.onNodeWithText(name).getBoundsInRoot()
+            assertTrue("$name: $etikett ragt aus $tab", etikett.left >= tab.left && etikett.right <= tab.right)
+        }
     }
 
     /** Die Zahl am Einkaufswagen sieht man - der Screenreader bekam sie nie zu hoeren. */
