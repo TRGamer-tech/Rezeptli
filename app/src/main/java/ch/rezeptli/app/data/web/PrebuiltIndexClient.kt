@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
@@ -30,8 +31,24 @@ class PrebuiltIndexClient @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val clock: MonotonicClock,
 ) : PrebuiltIndex {
-    /** Auf die Stapeldatei wartet jemand vor einem leeren Bildschirm. Sie ist klein. */
-    private val sampleHttp by lazy { client.get().withLimit(SAMPLE_TIMEOUT_SECONDS) }
+    /**
+     * Auf die Stapeldatei wartet jemand vor einem leeren Bildschirm. Darum hat sie ihre eigene Schlange:
+     * OkHttp laesst je Host nur fuenf Abrufe zugleich laufen, und hinter den Verzeichnissen stand sie
+     * auf einer schmalen Leitung minutenlang an.
+     *
+     * Sie ist klein, aber mit gedrosseltem Netz braucht auch sie eine Dreiviertelminute. Bei einer halben
+     * Minute abgebrochen, kam sie nie - so oft man es auch versuchte. Schweigt das Netz dagegen ganz,
+     * ist nach [FIRST_ANSWER_SECONDS] Schluss.
+     */
+    private val sampleHttp by lazy {
+        client
+            .get()
+            .newBuilder()
+            .dispatcher(Dispatcher())
+            .addInterceptor(FirstAnswerLimit(FIRST_ANSWER_SECONDS, TimeUnit.SECONDS))
+            .build()
+            .withLimit(SAMPLE_TIMEOUT_SECONDS)
+    }
 
     /** Ein ganzes Verzeichnis hat bis zu drei Megabyte - mit schwachem Netz dauert das. */
     private val indexHttp by lazy { client.get().withLimit(INDEX_TIMEOUT_SECONDS) }
@@ -154,7 +171,8 @@ class PrebuiltIndexClient @Inject constructor(
         /** Ging das Neuladen schief, so lange bis zum naechsten Versuch. */
         const val NEUER_VERSUCH_MS = 15L * 60 * 1_000
 
-        const val SAMPLE_TIMEOUT_SECONDS = 30L
+        const val SAMPLE_TIMEOUT_SECONDS = 90L
+        const val FIRST_ANSWER_SECONDS = 30L
         const val INDEX_TIMEOUT_SECONDS = 180L
 
         /** Scheitert ein Abruf so schnell, war es ein Aussetzer und kein totes Netz. */
