@@ -1,9 +1,14 @@
 package ch.rezeptli.app.data.web
 
 import ch.rezeptli.app.domain.timer.MonotonicClock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -11,9 +16,12 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -33,10 +41,14 @@ class PrebuiltIndexClientTest {
     /** So lange laesst sich das Verzeichnis mit einer Antwort Zeit. */
     private var dauer = 0L
 
+    /** Was geschieht, bevor eine Datei ausgeliefert wird. */
+    private var vorher: (Interceptor.Chain) -> Unit = {}
+
     private val client = OkHttpClient
         .Builder()
         .addInterceptor(
             Interceptor { chain ->
+                vorher(chain)
                 abrufe += 1
                 jetzt += dauer
                 val aktuell = titel ?: throw IOException("Kein Netz")
@@ -116,6 +128,43 @@ class PrebuiltIndexClientTest {
         dauer = 30_000
         PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
         assertEquals(1, abrufe, "Nach einer halben Minute Schweigen wartet niemand noch einmal so lange")
+    }
+
+    /** Je Host laufen fuenf Abrufe zugleich, und fuenf Verzeichnisse brauchen auf einer schmalen Leitung Minuten. */
+    @Test
+    fun `die Stapeldatei steht nicht hinter den Verzeichnissen an`() = runBlocking {
+        val unterwegs = CountDownLatch(5)
+        val weiter = CountDownLatch(1)
+        vorher = { chain ->
+            if (!chain
+                    .request()
+                    .url.encodedPath
+                    .endsWith("stapel.tsv.gz")
+            ) {
+                unterwegs.countDown()
+                weiter.await(10, TimeUnit.SECONDS)
+            }
+        }
+        val index = PrebuiltIndexClient({ client }, Dispatchers.IO, uhr)
+        val verzeichnisse = List(8) { launch(Dispatchers.IO) { index.entriesFor("quelle$it") } }
+        assertTrue(unterwegs.await(5, TimeUnit.SECONDS))
+
+        val stapel = withTimeoutOrNull(5_000) { index.deckSample() }
+        weiter.countDown()
+        verzeichnisse.joinAll()
+
+        assertEquals(listOf("Rösti"), titelIn(stapel))
+    }
+
+    @Test
+    fun `auch mit gedrosseltem Netz reicht die Zeit fuer die Stapeldatei`() = runTest {
+        var grenze = 0L
+        vorher = { grenze = TimeUnit.NANOSECONDS.toSeconds(it.call().timeout().timeoutNanos()) }
+
+        PrebuiltIndexClient({ client }, UnconfinedTestDispatcher(testScheduler), uhr).deckSample()
+
+        // Ist das Datenvolumen aufgebraucht, bleiben 32 kbit/s. Die Datei hat rund 170 KB.
+        assertTrue(grenze * 4 > 170, "In $grenze s kommen nur ${grenze * 4} KB")
     }
 
     @Test

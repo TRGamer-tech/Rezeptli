@@ -6,12 +6,14 @@ import ch.rezeptli.app.domain.deck.DeckTitles
 import ch.rezeptli.app.domain.model.WebRecipe
 import ch.rezeptli.app.domain.parser.IngredientTextParser
 import ch.rezeptli.app.domain.profile.Country
+import ch.rezeptli.app.domain.profile.Diet
 import ch.rezeptli.app.domain.profile.MealSlot
 import ch.rezeptli.app.domain.profile.UserProfile
 import ch.rezeptli.app.domain.profile.Weekday
 import ch.rezeptli.app.domain.ranking.SourceOrigin
 import ch.rezeptli.app.domain.repository.DeckPool
 import ch.rezeptli.app.domain.repository.WebRecipeRepository
+import ch.rezeptli.app.domain.repository.WebRecipeResult
 import ch.rezeptli.app.domain.shopping.ShoppingListAggregator
 import ch.rezeptli.app.domain.steps.InstructionSplitter
 import ch.rezeptli.app.domain.translate.NoTranslation
@@ -25,8 +27,10 @@ import ch.rezeptli.app.fake.FakeUserProfileRepository
 import ch.rezeptli.app.fake.FakeWebRecipeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -216,6 +220,46 @@ class PlanLoadingTest {
 
         assertEquals(20_000L, messung.ms)
         assertEquals(10, plan.currentPlan().size)
+    }
+
+    @Test
+    fun `passt fast nichts, ist nach dreissig Sekunden Schluss - auch wenn eine Quelle nie antwortet`() = runTest {
+        profile.update { it.copy(diets = setOf(Diet.VEGAN)) }
+        antwortetNie("quelle8")
+        var gelesen = 0
+        val fastNurRahm = object : WebRecipeRepository by web {
+            override suspend fun loadRecipe(url: String, byHand: Boolean): WebRecipeResult {
+                val seite = web.loadRecipe(url, byHand)
+                if (seite !is WebRecipeResult.Loaded) return seite
+                gelesen += 1
+                val zutaten = if (gelesen <= 3) listOf("300 g Linsen", "2 Karotten") else listOf("1 l Rahm", "1 Lauch")
+                return WebRecipeResult.Loaded(seite.recipe.copy(title = "Topf $gelesen", ingredientLines = zutaten))
+            }
+        }
+
+        val messung = gemessen { App(this, fastNurRahm).bauen() }
+
+        // Vorher wartete der Plan hier auf jede Seite der stummen Quelle: 48 Sekunden.
+        assertEquals(30_000L, messung.ms)
+        assertEquals(3, plan.currentPlan().size)
+    }
+
+    @Test
+    fun `wer vorher geht, hat nicht umsonst gewartet - das Geladene bleibt im Vorrat`() = runTest {
+        val bau = launch { App(this@runTest).bauen() }
+        advanceTimeBy(2_500)
+        bau.cancel()
+        val beginn = currentTime
+        bau.join()
+
+        assertEquals(beginn, currentTime, "Weggehen dauert nicht laenger")
+        val behalten = vorrat.recipes.map { it.sourceUrl }
+        assertTrue(behalten.isNotEmpty())
+
+        val messung = gemessen { App(this).bauen() }
+
+        assertEquals(10, plan.currentPlan().size)
+        assertTrue(web.loadCalls.none { it in behalten }, "$messung")
     }
 
     @Test

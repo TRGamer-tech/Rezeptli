@@ -402,8 +402,9 @@ class StructuredRecipeExtractor @Inject constructor() {
     private companion object {
         /** Entfernt HTML-Reste, geschuetzte Leerzeichen und doppelte Abstaende. */
         fun String.cleanText(): String {
-            // Die meisten Zeilen sind blosser Text; nur fuer den Rest lohnt sich der HTML-Leser.
-            val text = if (any { it == '<' || it == '&' }) Jsoup.parse(this).text() else this
+            // Die meisten Zeilen sind blosser Text; nur fuer den Rest lohnt sich der HTML-Leser. Er nimmt
+            // auch weiche Trennstriche und breitenlose Leerzeichen heraus.
+            val text = if (any { it in NEEDS_PARSER }) Jsoup.parse(this).text() else this
             return text.replace(NO_BREAK_SPACE, ' ').replace(WHITESPACE, " ").trim()
         }
 
@@ -436,6 +437,9 @@ class StructuredRecipeExtractor @Inject constructor() {
         /** Ein Zeichen, das in keinem Text vorkommt und das Glaetten der Leerzeichen uebersteht. */
         const val LINE_END = "\uE000"
         const val NO_BREAK_SPACE = '\u00A0'
+
+        /** Ein Tag, ein Zeichen wie "&amp;" - oder eines, das man nicht sieht. */
+        const val NEEDS_PARSER = "<&\u00AD\u200B"
 
         val WHITESPACE = Regex("\\s+")
         val CONTAINER_KEYS = listOf("@graph", "mainEntity", "itemListElement")

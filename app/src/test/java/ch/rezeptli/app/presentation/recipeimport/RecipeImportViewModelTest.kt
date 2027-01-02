@@ -244,6 +244,54 @@ class RecipeImportViewModelTest {
         }
     }
 
+    @Test
+    fun `wer kurz zum Text zurueckgeht, findet seine Korrekturen wieder`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onTextChange(sampleText)
+        viewModel.onAnalyse()
+        viewModel.onTitleChange("Omas Rösti")
+        viewModel.onIngredientRemove(2)
+
+        viewModel.onBackToText()
+        assertNull(viewModel.uiState.value.form)
+        viewModel.onAnalyse()
+
+        val form = viewModel.uiState.value.form!!
+        assertEquals("Omas Rösti", form.title)
+        assertEquals(listOf("Kartoffeln", "Butter"), form.ingredients.map { it.name })
+
+        // Ein anderer Text ist ein anderes Rezept.
+        viewModel.onBackToText()
+        viewModel.onTextChange(sampleText.replace("Rösti", "Härdöpfel"))
+        viewModel.onAnalyse()
+        assertEquals(
+            "Härdöpfel",
+            viewModel.uiState.value.form
+                ?.title,
+        )
+    }
+
+    @Test
+    fun `auch nach dem Umweg ueber den Text gilt, was an der Seite geaendert wurde`() = runTest {
+        repository.saveRecipe(gespeichert)
+        val viewModel = mitLink()
+        advanceUntilIdle()
+        viewModel.onTitleChange("Berner Rösti")
+
+        viewModel.onBackToText()
+        viewModel.onAnalyse()
+        advanceUntilIdle()
+
+        assertEquals(1, web.loadCalls.size, "Noch einmal geladen waere die Korrektur weg")
+        viewModel.events.test {
+            viewModel.onSave()
+            assertEquals(RecipeImportEvent.Saved(4L, correctedExisting = true), awaitItem())
+        }
+        val rezept = repository.all().single()
+        assertEquals("Berner Rösti", rezept.title)
+        assertEquals(gespeichert.instructions, rezept.instructions)
+    }
+
     // ----------------------------------------------------- ein Link, den es schon als Rezept gibt
 
     /** Schon gespeichert - mit eigenem Foto, eigener Notiz und schon dreimal gekocht. */

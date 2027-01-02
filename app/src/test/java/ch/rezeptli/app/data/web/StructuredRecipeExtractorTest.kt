@@ -588,6 +588,26 @@ class StructuredRecipeExtractorTest {
             assertEquals(listOf("200 g Mehl", "2 Eier", "1,5 dl Milch"), zutaten)
         }
 
+        /** Aus dem "Ess-loeffel" mit weichem Trennstrich wurde sonst keine Einheit mehr. */
+        @Test
+        fun `laesst weiche Trennstriche und breitenlose Leerzeichen weg`() {
+            val recipe = extractor.extract(
+                page(
+                    """
+                    {"@type":"Recipe","name":"Kartoffel\u00ADgratin",
+                    "recipeIngredient":["2 Ess\u00ADlöffel Rahm","1 Zehe Knob\u200Blauch"],
+                    "recipeInstructions":["Kartof\u00ADfeln schälen.","Backen."]}
+                    """,
+                ),
+                "https://example.ch/gratin",
+                "Beispiel",
+            )
+
+            assertEquals("Kartoffelgratin", recipe?.title)
+            assertEquals(listOf("2 Esslöffel Rahm", "1 Zehe Knoblauch"), recipe?.ingredientLines)
+            assertEquals(listOf("Kartoffeln schälen.", "Backen."), recipe?.instructionSteps)
+        }
+
         @Test
         fun `null ist kein Text`() {
             val seite = page(

@@ -1,15 +1,17 @@
 package ch.rezeptli.app.shopping
 
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -29,6 +31,8 @@ import ch.rezeptli.app.presentation.shoppinglist.ShoppingListScreen
 import ch.rezeptli.app.presentation.shoppinglist.ShoppingListUiState
 import ch.rezeptli.app.smallscreen.GROESSTE_SCHRIFT
 import ch.rezeptli.app.smallscreen.KleinesTelefon
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,6 +53,7 @@ class ShoppingListScreenTest {
     private var stand by mutableStateOf(ShoppingListUiState(isLoading = false, items = posten))
     private val abgehakt = mutableListOf<Pair<String, Boolean>>()
     private val dazu = mutableListOf<String>()
+    private val meldungen = SnackbarHostState()
 
     private fun zeige() = composeTestRule.setContent { RezeptliTheme(reduceMotion = true) { Liste() } }
 
@@ -56,7 +61,7 @@ class ShoppingListScreenTest {
     private fun Liste() {
         ShoppingListScreen(
             uiState = stand,
-            snackbarHostState = remember { SnackbarHostState() },
+            snackbarHostState = meldungen,
             onCopy = {},
             onShare = {},
             onCheckedChange = { item, checked -> abgehakt += item.name to checked },
@@ -71,6 +76,24 @@ class ShoppingListScreenTest {
             onClearDismiss = {},
             onClearConfirm = {},
         )
+    }
+
+    /** "Rueckgaengig" lag genau auf dem Plus: Wer gleich das Naechste eintrug, holte das Entfernte zurueck. */
+    @Test
+    fun eineMeldungVerdecktDasFeldFuerNeuesNicht() {
+        lateinit var scope: CoroutineScope
+        composeTestRule.setContent {
+            scope = rememberCoroutineScope()
+            RezeptliTheme(reduceMotion = true) { Liste() }
+        }
+
+        composeTestRule.runOnIdle {
+            scope.launch { meldungen.showSnackbar("Milch entfernt", "Zurück", duration = SnackbarDuration.Indefinite) }
+        }
+
+        val knopf = composeTestRule.onNodeWithText("Zurück").assertIsDisplayed().getBoundsInRoot()
+        val feld = composeTestRule.onNode(hasSetTextAction()).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("Meldung bis ${knopf.bottom}, Feld ab ${feld.top}", knopf.bottom <= feld.top)
     }
 
     @Test

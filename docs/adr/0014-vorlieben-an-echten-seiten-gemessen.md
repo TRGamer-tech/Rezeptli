@@ -172,6 +172,18 @@ Dabei kamen Regeln dazu:
 - **Laktosefreie Milch** wird vertragen, vegan ist sie nicht. Sagt ein Titel "glutenfrei" oder
   "low carb", entscheiden die Zutaten.
 
+- **Jeder Teil einer Zutatenzeile zählt für sich.** "Butter oder vegane Margarine" galt als
+  vegan, weil der Vermerk die ganze Zeile ausnahm; ebenso "2 Eier (oder Eiersatz)", "Milch,
+  wahlweise laktosefrei" und "Poulet oder Tofu". Jetzt wird die Zeile zerlegt – an "oder",
+  "bzw.", "für", "mit", am Schrägstrich, an der Klammer –, und es gilt alles zusammen: Steckt in
+  einem Teil Milch, steckt Milch im Rezept. Damit fallen auch Rezepte weg, die sich anpassen
+  liessen. Das ist gewollt. Den Titel zerlegt die App nicht.
+
+Ein dritter Durchgang las die häufigsten Wörter der Titel, die als Zutat gar nichts auslösten.
+Vier von fünf Titeln kommen aus Österreich, und deren Namen fehlten: Fleckerl, Backerbsen,
+Biskotten und Palatschinken galten als glutenfrei, "gesalzene Erdnüssli" als frei von Nüssen.
+Ware wie diese zählt nur auf der Zutatenliste, Tiere und Käse auch im Titel.
+
 Ausnahmen nennen den ganzen Namen ("Kokosmilch", nicht "Kokos"), weil sie auch auf Wortpaare
 passen: Das blosse "Kartoffel" nahm in "Kartoffel-Gnocchi" das Gluten mit heraus, "Genuss"
 steckte in "salzige Nussmischung". Länger als zwei Wörter kann ein Eintrag nicht sein -

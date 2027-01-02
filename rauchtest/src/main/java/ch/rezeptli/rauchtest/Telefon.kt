@@ -30,6 +30,44 @@ internal class Telefon {
         befehl("logcat -b crash -c")
     }
 
+    /** Hat die CI [datei] hingelegt? */
+    fun liegtBereit(datei: String): Boolean = datei in befehl("ls $ABLAGE")
+
+    /**
+     * Installiert die App neu, ohne irgendetwas von vorher. `false`, wenn [datei] fuer einen anderen
+     * Prozessor gebaut ist als den des Emulators.
+     */
+    fun installiereFrisch(datei: String): Boolean {
+        befehl("pm uninstall $PAKET")
+        val antwort = befehl("pm install -g $ABLAGE/$datei").trim()
+        if ("NO_MATCHING_ABIS" in antwort) return false
+        check(antwort.startsWith("Success")) { "$datei: $antwort" }
+        return true
+    }
+
+    /**
+     * Installiert [datei] ueber die App, die schon da ist - wie ein Update auf dem Telefon. Nur die
+     * Baunummer darf hier kleiner sein: Die hoeheren vergibt die CI erst beim Veroeffentlichen.
+     */
+    fun aktualisiere(datei: String) {
+        val antwort = befehl("pm install -r -d -g $ABLAGE/$datei").trim()
+        check(antwort.startsWith("Success")) { "$datei: $antwort" }
+    }
+
+    /**
+     * Ein Bildschirm, so gross wie der eines heutigen Telefons: 427 mal 853 dp. Der des Emulators hat die
+     * Haelfte, und mehr als verdoppeln laesst Android 8 ihn nicht.
+     */
+    fun grosserBildschirm() {
+        befehl("wm size 640x1280")
+        befehl("wm density 240")
+    }
+
+    fun eigenerBildschirm() {
+        befehl("wm size reset")
+        befehl("wm density reset")
+    }
+
     /**
      * Schneidet die Verbindung ab: Jede Anfrage geht an einen Stellvertreter, den es nicht gibt.
      *
@@ -65,23 +103,23 @@ internal class Telefon {
     }
 
     /**
-     * Tippt an, was von [texte] zuerst zu sehen ist, und sagt, was es war. Steht beides da, gilt
-     * die Reihenfolge. Waehrend eines Uebergangs kann ein Knopf unter dem Finger verschwinden -
-     * dann wird noch einmal hingeschaut.
+     * Tippt an, was von [texte] zuerst zu sehen ist, und sagt, was es war - `null`, wenn nichts davon
+     * erscheint. Steht beides da, gilt die Reihenfolge. Waehrend eines Uebergangs kann ein Knopf unter
+     * dem Finger verschwinden - dann wird noch einmal hingeschaut.
      */
-    fun tippeEines(vararg texte: String): String {
+    fun tippeEines(vararg texte: String): String? {
         val ende = SystemClock.uptimeMillis() + WARTE_MS
         while (SystemClock.uptimeMillis() < ende) {
-            val text = texte.firstOrNull { zeigt(it, 0) } ?: continue
+            val (text, knopf) = texte.firstNotNullOfOrNull { text -> suche(text, 0)?.let { text to it } } ?: continue
             try {
-                finde(text, 0).click()
+                knopf.click()
                 geraet.waitForIdle()
                 return text
             } catch (_: StaleObjectException) {
                 SystemClock.sleep(SUCH_PAUSE_MS)
             }
         }
-        fehlt(texte.joinToString(" oder "))
+        return null
     }
 
     fun siehe(text: String, warteMs: Long = WARTE_MS) {
@@ -151,6 +189,9 @@ internal class Telefon {
 
     companion object {
         const val PAKET = "ch.rezeptli.app.debug"
+
+        /** Dorthin legt die CI die APKs fuer die Probe aufs Update. */
+        const val ABLAGE = "/data/local/tmp"
         const val START = "ch.rezeptli.app.presentation.MainActivity"
         const val START_MS = 30_000L
         const val WARTE_MS = 15_000L

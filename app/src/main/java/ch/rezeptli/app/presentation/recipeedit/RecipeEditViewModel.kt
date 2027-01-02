@@ -16,6 +16,7 @@ import ch.rezeptli.app.presentation.common.form.SavedRecipeForm
 import ch.rezeptli.app.presentation.navigation.Destinations
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 data class RecipeEditUiState(
@@ -74,6 +76,9 @@ class RecipeEditViewModel @Inject constructor(
             field = value
             savedStateHandle[KEY_SPARE_PHOTOS] = ArrayList(value)
         }
+
+    /** Legt das gewaehlte Foto ab. Wer schneller auf "Speichern" tippt, soll es trotzdem haben. */
+    private var photoJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         RecipeEditUiState(isLoading = recipeId != 0L, isNewRecipe = recipeId == 0L),
@@ -154,7 +159,10 @@ class RecipeEditViewModel @Inject constructor(
 
     fun onPhotoSelected(uri: Uri?) {
         if (uri == null) return
-        viewModelScope.launch {
+        val earlier = photoJob
+        photoJob = viewModelScope.launch {
+            // Wer zweimal waehlt, meint das zweite Foto - auch wenn das erste laenger braucht.
+            earlier?.join()
             val stored = photoStorage.savePhoto(uri) ?: return@launch
             sparePhotos += stored
             updateForm { it.copy(photoUri = stored) }
@@ -167,6 +175,8 @@ class RecipeEditViewModel @Inject constructor(
         if (_uiState.value.isSaving) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
+            // Ein grosses Foto wird noch verkleinert, oder es kommt erst aus dem Netz. Endlos wartet niemand darauf.
+            withTimeoutOrNull(PHOTO_PATIENCE_MS) { photoJob?.join() }
             val recipe = _uiState.value.form.toRecipe()
             when (val result = saveRecipe(recipe)) {
                 is SaveRecipeResult.Saved -> {
@@ -231,5 +241,6 @@ class RecipeEditViewModel @Inject constructor(
 
     private companion object {
         const val KEY_SPARE_PHOTOS = "fotosOhneRezept"
+        const val PHOTO_PATIENCE_MS = 20_000L
     }
 }

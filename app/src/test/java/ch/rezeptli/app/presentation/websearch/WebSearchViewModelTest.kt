@@ -186,6 +186,20 @@ class WebSearchViewModelTest {
         assertTrue(viewModel.uiState.value.isPartlyUnreachable)
     }
 
+    @Test
+    fun `sagt auch bei Treffern, wenn eine Quelle nicht geantwortet hat`() = runTest {
+        val web = FakeWebRecipeRepository(results = treffer)
+        val viewModel = WebSearchViewModel(SearchWebRecipesUseCase(web, profileRepository, SourceRankingService()))
+        viewModel.onQueryChange("Risotto")
+        warten()
+        assertFalse(viewModel.uiState.value.isIncomplete)
+
+        web.unreachableSources = 1
+        viewModel.onSearch()
+        warten()
+        assertTrue(viewModel.uiState.value.hasResults() && viewModel.uiState.value.isIncomplete)
+    }
+
     /** Laesst die Tipp-Pause verstreichen - sie laeuft auf der Uhr des Main-Dispatchers. */
     private fun warten() = mainDispatcher.testDispatcher.scheduler.advanceUntilIdle()
 

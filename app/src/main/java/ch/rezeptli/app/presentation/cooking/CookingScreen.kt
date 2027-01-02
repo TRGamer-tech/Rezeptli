@@ -145,6 +145,24 @@ fun CookingRoute(
         onFinish = viewModel::onFinish,
     )
 
+    uiState.timerToReplace?.let { other ->
+        AlertDialog(
+            onDismissRequest = viewModel::onReplaceDismiss,
+            title = { Text(stringResource(R.string.kochmodus_timer_ersetzen_titel)) },
+            text = { Text(stringResource(R.string.kochmodus_timer_ersetzen_text, other.title)) },
+            confirmButton = {
+                BouncyTextButton(onClick = viewModel::onReplaceConfirm) {
+                    Text(stringResource(R.string.kochmodus_timer_ersetzen_ja))
+                }
+            },
+            dismissButton = {
+                BouncyTextButton(onClick = viewModel::onReplaceDismiss) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     if (uiState.pendingExit != null) {
         AlertDialog(
             onDismissRequest = viewModel::onExitDismiss,

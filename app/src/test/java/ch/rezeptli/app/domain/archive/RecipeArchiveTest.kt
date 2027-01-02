@@ -559,13 +559,16 @@ class RecipeArchiveTest {
     }
 
     @Test
-    fun `Fotos werden nicht noch einmal gepackt, der Text schon`() {
+    fun `mit Fotos wird gar nicht gepackt, ohne schon - und nie mittendrin gewechselt`() {
         val rezept = Recipe(id = 1L, title = "Lang", instructions = "a".repeat(50_000), photoUri = "file:///f.jpg")
 
-        val datei = exportiert(rezept, fotos = FakePhotoFiles(mapOf("file:///f.jpg" to jpeg + ByteArray(200_000))))
+        val mitFoto = exportiert(rezept, fotos = FakePhotoFiles(mapOf("file:///f.jpg" to jpeg + ByteArray(200_000))))
+        val ohneFoto = exportiert(rezept.copy(photoUri = null))
 
-        // 200 KB Foto liegen darin, wie sie sind; 50 KB gleicher Text brauchen fast nichts.
-        assertTrue(datei.size in 200_000..205_000, "${datei.size} Bytes")
+        // Der Text koennte kleiner sein. Aber die Stufe zwischen zwei Eintraegen zu wechseln, zerstoert die Datei auf
+        // Android 11 und 12 - und das faellt erst beim Einlesen auf.
+        assertTrue(mitFoto.size in 250_000..256_000, "${mitFoto.size} Bytes")
+        assertTrue(ohneFoto.size < 5_000, "${ohneFoto.size} Bytes")
     }
 
     @Test

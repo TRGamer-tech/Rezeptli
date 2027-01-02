@@ -151,7 +151,8 @@ Aus dem Gebrauch der Fassung mit Frist kamen drei weitere Punkte:
   eine Verteilung ab heute; ein Tipp auf einen vergebenen Tag tauscht die beiden Gerichte,
   derselbe Tag noch einmal lässt eines weg. Ersetzt wird mit dem, was sich holen liess –
   lässt sich gar nichts holen, bleibt die Woche stehen, und was fehlte, kommt mit
-  "Erneut versuchen" später an seinen Tag.
+  "Erneut versuchen" später an seinen Tag. Auf der Einkaufsliste behält Sichtbares seinen
+  Haken. Was von der Liste genommen war, steht wieder offen da: Es gehörte zur alten Woche.
 - **Keine Dubletten beim Übernehmen.** Ein Rezept wurde an der buchstabengleichen Adresse
   wiedererkannt; kannte das andere Telefon dieselbe Seite mit "www." oder Schrägstrich am
   Ende, entstand eine zweite Kopie. Wiedererkannt wird jetzt an einer vereinheitlichten

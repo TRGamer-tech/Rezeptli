@@ -38,7 +38,10 @@
     <string name="recipe_no_ingredients">Für dieses Rezept sind keine Zutaten erfasst.</string>
     <string name="recipe_no_instructions">Für dieses Rezept ist keine Zubereitung erfasst.</string>
     <string name="recipe_prep_time">%1$d Min.</string>
-    <string name="recipe_prep_time_long">Zubereitungszeit: %1$d Minuten</string>
+    <plurals name="recipe_prep_time_long">
+        <item quantity="one">Zubereitungszeit: %1$d Minute</item>
+        <item quantity="other">Zubereitungszeit: %1$d Minuten</item>
+    </plurals>
     <string name="recipe_marked_cooked">Als heute gekocht vermerkt.</string>
     <string name="recipe_not_found">Dieses Rezept gibt es nicht mehr.</string>
     <string name="recipe_photo_description">Foto von %1$s</string>
@@ -187,6 +190,7 @@
     <string name="websearch_no_results_title">Nichts gefunden</string>
     <string name="websearch_no_results_message">Zu diesem Stichwort gibt es bei den gewählten Quellen kein Rezept. Versuch es mit einem anderen Wort oder wähle weitere Quellen.</string>
     <string name="websearch_no_results_partly">Zu diesem Stichwort gibt es kein Rezept – allerdings haben nicht alle Quellen geantwortet. Versuch es mit einem anderen Wort oder später nochmal.</string>
+    <string name="websearch_results_partly">Nicht alle Quellen haben geantwortet – vielleicht fehlen Treffer.</string>
     <string name="websearch_offline_title">Keine Verbindung</string>
     <string name="websearch_offline_message">Die Verzeichnisse der Quellen liessen sich nicht laden. Prüf dein Internet und versuch es nochmal.</string>
     <string name="websearch_retry">Nochmal versuchen</string>
@@ -349,6 +353,9 @@
     <string name="kochmodus_timer_laeuft_text">Wenn du den Kochmodus jetzt verlässt, wird der Timer gestoppt.</string>
     <string name="kochmodus_timer_laeuft_beenden">Timer stoppen und beenden</string>
     <string name="kochmodus_timer_laeuft_bleiben">Weiterkochen</string>
+    <string name="kochmodus_timer_ersetzen_titel">Es läuft noch ein Timer</string>
+    <string name="kochmodus_timer_ersetzen_text">Der Timer für «%1$s» läuft noch. Startest du diesen hier, endet der andere.</string>
+    <string name="kochmodus_timer_ersetzen_ja">Diesen starten</string>
     <string name="timer_meldung_laeuft">Timer läuft</string>
     <string name="timer_meldung_um">Zeit ist um</string>
     <string name="timer_meldung_stoppen">Stoppen</string>

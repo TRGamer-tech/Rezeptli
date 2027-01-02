@@ -62,14 +62,17 @@ class ShoppingListAggregator @Inject constructor() {
      *
      * Was der Wochenplan braucht, bleibt dabei unberuehrt: Der Plan rechnet seine Posten bei jeder
      * Aenderung neu, und was jemand daraufgelegt haette, waere dann weg. Das Dazugelegte bekommt
-     * eine eigene Zeile. Nur "Salz" ohne Menge braucht keine, wenn der Plan schon Salz vorsieht.
+     * eine eigene Zeile. Nur "Salz" ohne Menge braucht keine, solange Salz fuer den Plan noch offen
+     * auf der Liste steht. Ist das abgehakt oder weggenommen, saehe sonst niemand, dass es wieder fehlt.
      */
     fun merge(existing: List<ShoppingItem>, additions: List<ShoppingItem>): List<ShoppingItem> {
         val result = existing.toMutableList()
 
         additions.forEach { addition ->
             val index = result.indexOfFirst { !it.fromPlan && it.matchesForMerge(addition) }
-            val isPlanned = result.any { it.fromPlan && it.matchKey == addition.matchKey }
+            val isPlanned = result.any {
+                it.fromPlan && !it.isChecked && !it.isRemoved && it.matchKey == addition.matchKey
+            }
             when {
                 index >= 0 -> result[index] = combine(result[index], addition)
                 addition.isUnspecified && isPlanned -> Unit

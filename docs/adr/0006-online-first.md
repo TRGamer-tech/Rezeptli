@@ -71,7 +71,8 @@ Index als Ganzes für die Suche gedacht war, nicht für einen Stapel von ein paa
 Karten. Der tägliche Auftrag schreibt seither zusätzlich eine kleine Stapeldatei
 (`stapel.tsv.gz`): einige hundert Rezepte je Quelle, mit Vorrang für Einträge, die schon
 ein Bild nennen. Die App lädt diese eine kleine Datei statt der vollständigen
-Verzeichnisse, und der Rückfall auf den langen Weg bleibt bestehen, falls sie fehlt.
+Verzeichnisse, und der Rückfall auf den langen Weg bleibt bestehen, falls sie fehlt - auf die
+fertigen Verzeichnisse, nicht auf die Sitemaps der Anbieter.
 
 Eine Wischkarte ohne Foto ist nur eine leere Fläche mit Titel. Karten, deren Quelle im
 Verzeichnis kein Bild nennt, holen es deshalb im Hintergrund von der Rezeptseite nach

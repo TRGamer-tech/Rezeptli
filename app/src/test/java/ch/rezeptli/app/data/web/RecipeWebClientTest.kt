@@ -2,6 +2,8 @@ package ch.rezeptli.app.data.web
 
 import ch.rezeptli.app.domain.timer.MonotonicClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.charset.Charset
 import java.util.Collections
 import java.util.concurrent.TimeUnit
@@ -106,6 +109,23 @@ class RecipeWebClientTest {
         @ValueSource(strings = ["https://", "https://fooby.ch Mein Rezept", "https://a..b/x", "Rösti", "mailto:a@b.ch"])
         fun `was keine Adresse ist, gibt es nicht`(text: String) = runBlocking {
             assertEquals(WebFetchError.NotFound, fehlerBei(text))
+        }
+
+        @Test
+        fun `auch eine Adresse aus lauter Zahlen bringt die App nicht zum Absturz`() = runBlocking {
+            val gefragt = Collections.synchronizedList(mutableListOf<String>())
+            val ohneNetz = http
+                .newBuilder()
+                .addInterceptor { chain ->
+                    gefragt += chain.request().url.toString()
+                    throw IOException("kein Netz")
+                }.build()
+            val client = RecipeWebClient({ ohneNetz }, RobotsParser(), Dispatchers.IO, uhr)
+
+            val fehler = runCatching { client.fetch("https://[2001:db8::1]/rezept") }.exceptionOrNull()
+
+            assertEquals(WebFetchError.NoConnection, (fehler as? WebFetchException)?.error)
+            assertEquals(listOf("https://[2001:db8::1]/robots.txt"), gefragt)
         }
 
         @Test
@@ -244,6 +264,15 @@ class RecipeWebClientTest {
             assertEquals(listOf("/robots.txt", "/rezept"), host.anfragen.toList())
         }
 
+        /** Windows schreibt sie gern an den Anfang einer Textdatei. Mit ihr ging die erste Gruppe verloren. */
+        @Test
+        fun `uebersieht keine Regel, wenn davor eine unsichtbare Kennung steht`() = runBlocking {
+            val host = Host(robots = robots("\uFEFFUser-agent: *\nDisallow: /privat"))
+
+            assertEquals(WebFetchError.Disallowed, fehlerBei(host.url("/privat/rezept")))
+            assertEquals(null, fehlerBei(host.url("/rezept")))
+        }
+
         @ParameterizedTest
         @ValueSource(ints = [403, 404, 410])
         fun `ohne robots txt ist alles erlaubt`(code: Int) = runBlocking {
@@ -350,6 +379,16 @@ class RecipeWebClientTest {
             host.seite = { seite("wieder da") }
             vorgestellt += 601_000
             assertEquals(null, fehlerBei(host.url("/2")))
+        }
+
+        @Test
+        fun `wer schon in der Schlange steht, wenn ein Server um Ruhe bittet, fragt auch nicht mehr`() = runBlocking {
+            val host = Host(robots = robots("User-agent: *\nCrawl-delay: 0.4"), seite = { ueberlastet })
+
+            val fehler = coroutineScope { List(6) { async { fehlerBei(host.url("/$it")) } }.awaitAll() }
+
+            assertEquals(List(6) { WebFetchError.Rejected }, fehler)
+            assertEquals(1, host.seiten.size, "Gefragt hat nur der Erste")
         }
 
         @Test

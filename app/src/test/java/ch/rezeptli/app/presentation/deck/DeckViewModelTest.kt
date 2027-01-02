@@ -424,9 +424,11 @@ class DeckViewModelTest {
 
     @Test
     fun `ohne Verzeichnis heisst es kein Netz - mit Verzeichnis, aber ohne Passendes, heisst es genau das`() = runTest {
-        val ohneNetz = createViewModel(webRepository = FakeWebRecipeRepository(pool = DeckPool()))
+        val leeresNetz = FakeWebRecipeRepository(pool = DeckPool())
+        val ohneNetz = createViewModel(webRepository = leeresNetz)
         ohneNetz.onStart()
         assertTrue(ohneNetz.uiState.value.loadFailed)
+        assertEquals(1, leeresNetz.deckPoolCalls, "Ein totes Netz zweimal zu fragen heisst, zweimal so lange zu warten")
         assertFalse(ohneNetz.uiState.value.nothingFits)
         assertEquals(DeckStep.ANZAHL, ohneNetz.uiState.value.step)
 

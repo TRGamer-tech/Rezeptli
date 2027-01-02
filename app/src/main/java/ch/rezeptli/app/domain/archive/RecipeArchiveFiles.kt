@@ -72,7 +72,11 @@ class RecipeArchiveWriter internal constructor(private val limits: PhotoLimits) 
         ZipOutputStream(out.buffered()).use { zip ->
             // Ein Foto ist schon gepackt. Es noch einmal zu packen macht es nicht kleiner, dauert aber zwanzigmal
             // so lange, wie es einfach hineinzulegen.
-            zip.setLevel(Deflater.NO_COMPRESSION)
+            //
+            // Das gilt dann fuer die ganze Datei, auch fuer den Text: Wechselt die Stufe mittendrin, verschlucken
+            // Android 11 und 12 den Anfang des naechsten Eintrags - ohne Fehler, und die Sicherung liesse sich
+            // nicht mehr einlesen.
+            if (own.isNotEmpty()) zip.setLevel(Deflater.NO_COMPRESSION)
             val archived = recipes.mapIndexed { index, recipe ->
                 val photo = recipe.ownPhoto() ?: return@mapIndexed ArchivedRecipe(recipe, recipe.webPhoto())
                 val left = minOf(limits.single, limits.total - photoBytes)
@@ -89,7 +93,6 @@ class RecipeArchiveWriter internal constructor(private val limits: PhotoLimits) 
                 ArchivedRecipe(recipe, name)
             }
             // Der Text kommt zuletzt: Erst jetzt steht fest, welche Fotos wirklich dabei sind.
-            zip.setLevel(Deflater.DEFAULT_COMPRESSION)
             zip.putNextEntry(ZipEntry(RecipeArchive.JSON_ENTRY))
             zip.write(RecipeArchive.encode(archived, exportedAt, preferences).toByteArray(Charsets.UTF_8))
             zip.closeEntry()

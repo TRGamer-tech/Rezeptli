@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.service.notification.StatusBarNotification
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -36,10 +37,13 @@ class CookingTimerServiceTest {
     @Before
     fun mitteilungenErlauben() {
         // Auf dem Telefon fragt die App danach, sobald jemand einen Timer startet.
-        InstrumentationRegistry
-            .getInstrumentation()
-            .uiAutomation
-            .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        // Vor Android 13 braucht es dafuer keine Erlaubnis - und wer sie dort verteilen will, scheitert.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            InstrumentationRegistry
+                .getInstrumentation()
+                .uiAutomation
+                .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     @After
@@ -63,17 +67,19 @@ class CookingTimerServiceTest {
     fun einLaufenderTimerZeigtSeineMitteilungUndRaeumtSieBeimStoppenWeg() {
         timer.start(recipeId = 1L, stepPosition = 0, title = "Risotto", minutes = 5)
 
-        val meldung = warteAuf("Die Mitteilung des laufenden Timers erscheint") { mitteilung() }
+        // Android fuehrt sie als Mitteilung eines Vordergrund-Dienstes: Der Start wurde nicht verweigert. Auf
+        // Android 11 steht sie einen Augenblick lang ohne diesen Vermerk da.
+        val meldung = warteAuf("Die Mitteilung gehoert zu einem Vordergrund-Dienst") {
+            mitteilung()?.takeIf { it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 }
+        }
         val inhalt = meldung.notification
 
         assertEquals("Risotto", inhalt.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         assertTrue("Sie laesst sich nicht wegwischen, solange der Timer laeuft", meldung.isOngoing)
-        // Android fuehrt sie als Mitteilung eines Vordergrund-Dienstes: Der Start wurde nicht verweigert.
-        assertTrue(inhalt.flags and Notification.FLAG_FOREGROUND_SERVICE != 0)
         // Ueber "Stoppen" laesst sich der Timer auch vom Sperrbildschirm aus beenden.
         assertEquals(1, inhalt.actions?.size)
         // Die Restzeit zaehlt die Mitteilung selbst herunter.
-        assertTrue(inhalt.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue("Die Uhr laeuft mit", inhalt.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         val rest = inhalt.`when` - System.currentTimeMillis()
         assertTrue("Unerwartete Restzeit: $rest ms", rest in 4 * 60_000L..5 * 60_000L)
 

@@ -88,14 +88,22 @@ class PlanPersister @Inject constructor(
      * Mit [keep] bleibt, was die Woche schon erlebt hat: der Vermerk "gekocht", und was eingekauft
      * oder von der Liste genommen ist, soweit es reicht (siehe [withProgressOf]). Ein ganz neu
      * gebauter Plan faengt ohne all das an.
+     *
+     * Ist es eine andere Woche ([newWeek]), zaehlt davon nur, was noch sichtbar abgehakt dasteht. Was von
+     * der Liste genommen war, gehoerte zur alten: Der Rahm von letzter Woche ist gegessen, und einen
+     * Posten, der gar nicht erst erscheint, vermisst man erst am Herd.
      */
-    suspend fun save(draft: PlanDraft, keep: Boolean) {
+    suspend fun save(draft: PlanDraft, keep: Boolean, newWeek: Boolean = false) {
         val ids = draft.meals.map { idOf(it.recipe) }
         // Erst nach dem Speichern der Rezepte gelesen: Ein Vermerk von eben soll nicht verloren gehen.
         val cooked = if (keep) cookedMarks() else emptyMap()
         val writes = draft.meals.zip(ids) { meal, id -> meal.toWrite(id, cooked[meal.place to id]) }
         planRepository.savePlan(writes) { before ->
-            if (keep) draft.basket.withProgressOf(before) else draft.basket
+            when {
+                !keep -> draft.basket
+                newWeek -> draft.basket.withProgressOf(before.filterNot { it.isRemoved })
+                else -> draft.basket.withProgressOf(before)
+            }
         }
         recipeRepository.deleteUnusedPlanRecipes()
     }
@@ -578,7 +586,8 @@ data class PlacedRecipe(
  * Anders als bei [AddToPlanUseCase] sucht hier niemand nach freien Plaetzen und fragt nach:
  * Wer die Woche ueberschreibt, hat gesagt, was an welchem Tag auf den Tisch kommt, und dass
  * der bisherige Plan dafuer weicht - auch das, was schon gekocht ist. Der Einkauf wird neu
- * gerechnet; was schon abgehakt war und weiterhin reicht, bleibt abgehakt.
+ * gerechnet; was schon abgehakt war und weiterhin reicht, bleibt abgehakt. Was von der Liste
+ * genommen war, steht wieder offen da - siehe [PlanPersister.save].
  *
  * Mit [keepOthers] bleibt stehen, was sonst im Plan ist. Das braucht der zweite Anlauf: Liess
  * sich ein Rezept beim Ueberschreiben nicht laden, kommt es spaeter allein auf seinen Platz -
@@ -618,7 +627,7 @@ class OverwritePlanUseCase @Inject constructor(
         }
         val fresh = wanted.map { (recipe, place) -> meals.fresh(recipe, place, profile) }
 
-        persister.save(meals.draft(kept + fresh, profile), keep = true)
+        persister.save(meals.draft(kept + fresh, profile), keep = true, newWeek = !keepOthers)
         return fresh.size
     }
 }

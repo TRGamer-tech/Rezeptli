@@ -319,7 +319,12 @@ class MultiplayerViewModelTest {
             // Es ist noch kein einziges Rezept beim Dienst - der Code allein genuegt zum Einladen.
             assertTrue(pairing.myContributions.isEmpty())
             assertEquals(
-                ActiveRound(code = CODE, isHost = true, expiresAt = FakePairingRepository.EXPIRY),
+                ActiveRound(
+                    code = CODE,
+                    isHost = true,
+                    expiresAt = FakePairingRepository.EXPIRY,
+                    savedWishes = DietaryFilter().fingerprint,
+                ),
                 activeRounds.round,
             )
         }
@@ -1135,6 +1140,64 @@ class MultiplayerViewModelTest {
     }
 
     @Test
+    fun `wer die Nuesse in den Vorlieben nachtraegt und dann fortsetzt, hat sie in der Runde`() = runTest {
+        val vorlieben = FakeUserProfileRepository(UserProfile(country = Country.SCHWEIZ))
+        val erstes = createViewModel(profileRepository = vorlieben)
+        beitreten(erstes)
+        erstes.onLeave()
+        // Der Weg in den Tab "Vorlieben" schliesst den Bildschirm: Was danach kommt, ist ein neuer.
+        erstes.viewModelScope.cancel()
+        vorlieben.update { it.copy(intolerances = setOf(Intolerance.NUESSE), dislikes = setOf(Dislike.PILZE)) }
+
+        mitViewModel(createViewModel(profileRepository = vorlieben)) { viewModel ->
+            viewModel.onResume()
+
+            assertEquals(setOf(Intolerance.NUESSE), viewModel.state.restrictions.intolerances)
+            assertEquals(setOf(Dislike.PILZE), viewModel.state.restrictions.dislikes)
+            assertNull(viewModel.state.error)
+        }
+    }
+
+    @Test
+    fun `kommt der Nachtrag aus den Vorlieben zu spaet, sagt es die App auch nach einem Neustart`() = runTest {
+        val vorlieben = FakeUserProfileRepository(UserProfile(country = Country.SCHWEIZ))
+        val erstes = createViewModel(profileRepository = vorlieben)
+        beitreten(erstes)
+        erstes.onLeave()
+        erstes.viewModelScope.cancel()
+        pairing.partnerStarts()
+        vorlieben.update { it.copy(intolerances = setOf(Intolerance.NUESSE)) }
+
+        mitViewModel(createViewModel(profileRepository = vorlieben)) { viewModel ->
+            viewModel.onResume()
+
+            assertEquals(PairingError.TOO_LATE, viewModel.state.error)
+        }
+    }
+
+    @Test
+    fun `den Code noch einmal eintippen ist dasselbe wie fortsetzen`() = runTest {
+        val erstes = createViewModel()
+        bisZumStapel(erstes)
+        val erste = erstes.state.remainingCards.first()
+        pairing.failWith = PairingError.NO_CONNECTION
+        erstes.onSwiped(erste.id, liked = true)
+        erstes.onLeave()
+        erstes.onOwnIntoleranceToggle(Intolerance.NUESSE)
+        pairing.failWith = null
+
+        mitViewModel(erstes) { viewModel ->
+            viewModel.onCodeInputChange(CODE)
+            viewModel.onJoin()
+            assertEquals(setOf(erste.id), viewModel.state.decided)
+            assertEquals(PairingError.TOO_LATE, viewModel.state.error)
+            nachfragen()
+
+            assertEquals(listOf(SharedVote(erste.id, true)), pairing.receivedVotes)
+        }
+    }
+
+    @Test
     fun `dasselbe anders geschrieben ist nicht zu spaet - es gilt ja schon`() = runTest {
         mitViewModel { viewModel ->
             beitreten(viewModel, DietaryFilter(customDislikes = listOf("Rüebli", "Rueebli")))
@@ -1344,6 +1407,19 @@ class MultiplayerViewModelTest {
             viewModel.onDismissError()
             assertNull(viewModel.state.error)
         }
+    }
+
+    @Test
+    fun `wer in der Lobby aufhoert, meldet sich ab, auch wenn der Bildschirm schon zu ist`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onHost()
+        pairing.delayMs = 2_000
+
+        viewModel.onEndRound()
+        viewModel.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertTrue(pairing.closed)
     }
 
     @Test

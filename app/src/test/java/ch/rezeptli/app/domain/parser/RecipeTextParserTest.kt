@@ -202,6 +202,7 @@ class RecipeTextParserTest {
         assertEquals(90, minutes("1½ Stunden"))
         assertEquals(90, minutes("1 Std. 30 Min."))
         assertEquals(45, minutes("ca. 45 Min."))
+        assertEquals(20, minutes("15/20 Min."))
     }
 
     @Test

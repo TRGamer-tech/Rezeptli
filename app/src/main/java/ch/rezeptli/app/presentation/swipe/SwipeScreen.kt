@@ -2,6 +2,7 @@ package ch.rezeptli.app.presentation.swipe
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -96,7 +98,6 @@ fun SwipeScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             RezeptliTopBar(
                 title = stringResource(R.string.swipe_title),
@@ -111,70 +112,78 @@ fun SwipeScreen(
             )
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when {
-                uiState.isLoading -> RezeptliLoader()
+            Column(modifier = Modifier.fillMaxSize()) {
+                when {
+                    uiState.isLoading -> RezeptliLoader()
 
-                uiState.isFinished -> EmptyState(
-                    icon = Icons.Filled.DoneAll,
-                    title = stringResource(R.string.swipe_nothing_left),
-                    message = stringResource(
-                        R.string.swipe_progress,
-                        uiState.decidedCount,
-                        uiState.totalCount,
-                    ),
-                    primaryActionLabel = stringResource(R.string.swipe_show_results),
-                    onPrimaryAction = onShowResults,
-                    // Auch die letzte Karte kann ein Versehen gewesen sein.
-                    secondaryActionLabel = stringResource(R.string.wischen_zuruecknehmen).takeIf { uiState.canUndo },
-                    onSecondaryAction = onUndo.takeIf { uiState.canUndo },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    uiState.isFinished -> EmptyState(
+                        icon = Icons.Filled.DoneAll,
+                        title = stringResource(R.string.swipe_nothing_left),
+                        message = stringResource(
+                            R.string.swipe_progress,
+                            uiState.decidedCount,
+                            uiState.totalCount,
+                        ),
+                        primaryActionLabel = stringResource(R.string.swipe_show_results),
+                        onPrimaryAction = onShowResults,
+                        // Auch die letzte Karte kann ein Versehen gewesen sein.
+                        secondaryActionLabel = stringResource(
+                            R.string.wischen_zuruecknehmen,
+                        ).takeIf { uiState.canUndo },
+                        onSecondaryAction = onUndo.takeIf { uiState.canUndo },
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                else -> SwipeLayout(
-                    progress = {
-                        SwipeProgress(
-                            decided = uiState.decidedCount,
-                            total = uiState.totalCount,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    },
-                    stack = { platz ->
-                        SwipeCardStack(
-                            cards = uiState.cards,
-                            onSwiped = onSwiped,
-                            state = cardStackState,
-                            onInfo = { recipe -> onInfo(recipe.id) },
-                            badge = { recipe ->
-                                if (recipe.cookCount > 0) {
-                                    stringResource(R.string.herkunft_gekocht, recipe.cookCount)
-                                } else {
-                                    null
-                                }
-                            },
-                            modifier = platz.padding(horizontal = 20.dp, vertical = 8.dp),
-                        )
-                    },
-                    buttons = {
-                        // Der Rueckweg sitzt zwischen Nein und Ja - dort, wo der Daumen ohnehin ist.
-                        SwipeDecisionButtons(
-                            onNo = { cardStackState.swipe(false) },
-                            onYes = { cardStackState.swipe(true) },
-                            onUndo = onUndo,
-                            canUndo = uiState.canUndo,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 20.dp),
-                        )
-                    },
-                )
+                    else -> SwipeLayout(
+                        progress = {
+                            SwipeProgress(
+                                decided = uiState.decidedCount,
+                                total = uiState.totalCount,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        },
+                        stack = { platz ->
+                            SwipeCardStack(
+                                cards = uiState.cards,
+                                onSwiped = onSwiped,
+                                state = cardStackState,
+                                onInfo = { recipe -> onInfo(recipe.id) },
+                                badge = { recipe ->
+                                    if (recipe.cookCount > 0) {
+                                        stringResource(R.string.herkunft_gekocht, recipe.cookCount)
+                                    } else {
+                                        null
+                                    }
+                                },
+                                modifier = platz.padding(horizontal = 20.dp, vertical = 8.dp),
+                            )
+                        },
+                        buttons = {
+                            // Der Rueckweg sitzt zwischen Nein und Ja - dort, wo der Daumen ohnehin ist.
+                            SwipeDecisionButtons(
+                                onNo = { cardStackState.swipe(false) },
+                                onYes = { cardStackState.swipe(true) },
+                                onUndo = onUndo,
+                                canUndo = uiState.canUndo,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 20.dp),
+                            )
+                        },
+                    )
+                }
             }
+
+            // Oben statt unten: Dort lag die Meldung auf "Nein" und "Ja", und wer eine Karte zurueckholte,
+            // um gleich neu zu entscheiden, tippte ins Leere.
+            SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.TopCenter))
         }
     }
 

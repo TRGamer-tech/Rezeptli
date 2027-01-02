@@ -14,6 +14,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+/** Ein gezogener Stapel. Ist er leer, sagt [directoryMissing], woran es lag. */
+data class SwipeDeck(
+    val cards: List<DeckEntry> = emptyList(),
+    /** Das Verzeichnis war gar nicht zu erreichen - es lag nicht an der Auswahl. */
+    val directoryMissing: Boolean = false,
+)
+
 /**
  * Stellt den Stapel zusammen, mit dem eine Wischrunde beginnt.
  *
@@ -42,7 +49,18 @@ class BuildSwipeDeckUseCase @Inject constructor(
         exclude: Set<String> = emptySet(),
         onlyRegion: LanguageRegion? = null,
         rules: CardRules? = null,
-    ): List<DeckEntry> {
+    ): List<DeckEntry> = draw(size, exclude, onlyRegion, rules).cards
+
+    /**
+     * Dasselbe fuer alle, die bei einem leeren Stapel wissen muessen, warum. Den Vorrat dafuer noch einmal
+     * zu holen hiess, bei totem Netz ein zweites Mal so lange zu warten.
+     */
+    suspend fun draw(
+        size: Int = CuratedDeckBuilder.DEFAULT_SIZE,
+        exclude: Set<String> = emptySet(),
+        onlyRegion: LanguageRegion? = null,
+        rules: CardRules? = null,
+    ): SwipeDeck {
         val fullPool = webRepository.deckPool()
         // Der Wochenplan liest Zutaten und Zubereitung selbst, um Ernaehrung und Allergien
         // einzuhalten - das geht nur in der Sprache, die er versteht.
@@ -53,13 +71,13 @@ class BuildSwipeDeckUseCase @Inject constructor(
                 entriesBySource = fullPool.entriesBySource.filterKeys { fullPool.origins[it]?.region == onlyRegion },
             )
         }
-        if (pool.isEmpty) return emptyList()
+        if (pool.isEmpty) return SwipeDeck(directoryMissing = fullPool.isEmpty)
 
         val profile = profileRepository.profile.first()
         val geltend = rules ?: CardRules.of(profile)
 
         // Titel einzuschaetzen dauert einen Moment - nicht auf dem Hauptfaden.
-        return withContext(dispatcher) {
+        val cards = withContext(dispatcher) {
             // Verglichen wird nicht Zeichen fuer Zeichen: Ein gespeichertes Rezept kann unter
             // einer leicht anderen Adresse bekannt sein als im Verzeichnis.
             val ausgeschlossen = exclude.mapTo(HashSet()) { UrlKey.of(it) }
@@ -72,5 +90,6 @@ class BuildSwipeDeckUseCase @Inject constructor(
                 cuisinesOf = titles::cuisines,
             )
         }
+        return SwipeDeck(cards)
     }
 }

@@ -3,11 +3,14 @@ package ch.rezeptli.app.data.web
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okio.AsyncTimeout
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -32,6 +35,27 @@ internal suspend fun <T> Call.await(read: (Response) -> T): T = suspendCancellab
                 waiting.resumeWith(runCatching { response.use(read) })
         },
     )
+}
+
+/**
+ * Gibt auf, wenn nach [limit] nicht einmal der Anfang einer Antwort da ist.
+ *
+ * Ein totes Netz soll bald als solches dastehen, eine schmale Leitung aber ihre Zeit bekommen. Eine
+ * Grenze fuer den ganzen Abruf kann nicht beides, und connectTimeout zaehlt je Adresse eines Hosts.
+ */
+internal class FirstAnswerLimit(private val limit: Long, private val unit: TimeUnit) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val watch = object : AsyncTimeout() {
+            override fun timedOut() = chain.call().cancel()
+        }
+        watch.timeout(limit, unit)
+        watch.enter()
+        return try {
+            chain.proceed(chain.request())
+        } finally {
+            watch.exit()
+        }
+    }
 }
 
 /**

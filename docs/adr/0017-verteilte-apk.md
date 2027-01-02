@@ -56,12 +56,25 @@ gebraucht wird, sehen sie nicht. Das Modul `:rauchtest` bedient deshalb die fert
 aussen, auf Android 8 und 15: einrichten, alle Tabs öffnen, ein Rezept anlegen, mit Timer
 kochen, die App beenden und wieder starten.
 
+Dazu kommt das Update, so wie es auf dem Telefon geschieht: zuerst die zuletzt veröffentlichte
+APK, darin ein Rezept und etwas auf der Einkaufsliste, dann die neue darüber. Ein Test, der
+immer mit einer leeren App beginnt, sieht weder eine falsche Unterschrift noch einen
+gescheiterten Umbau der Datenbank.
+
 Der Emulator hat einen PC-Prozessor und braucht die weggelassenen Bibliotheken. Er bekommt
 dieselbe APK mit allen vier, und `tools/gleiche-apk.py` prüft, dass sonst jede Datei Byte für
 Byte gleich ist.
 
 Veröffentlicht wird die geprüfte Datei selbst, kein zweiter Bau – und erst, wenn Unit-Tests,
 Gerätetests und Rauchtest grün sind. Vorher genügte der Build.
+
+### Auf Wunsch jede Android-Version
+
+Bei jedem Push laufen die Gerätetests auf Android 11, 14 und 15. Mit der Aufgabe
+`alle-versionen` laufen sie und der Rauchtest auf jeder Version von 8 bis 15. Anlass war ein
+Fehler, den nur Android 11 und 12 zeigten: Eine Sicherung mit eigenen Fotos meldete dort
+Erfolg und liess sich nicht mehr einlesen. Auf 8, 14 und 15 war nichts davon zu sehen.
+Ausgeliefert wurde er nicht.
 
 ## Geprüft und verworfen
 

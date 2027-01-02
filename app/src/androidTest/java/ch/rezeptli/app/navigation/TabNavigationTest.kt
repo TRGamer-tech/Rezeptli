@@ -16,9 +16,11 @@ import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.navigation.Destinations
 import ch.rezeptli.app.presentation.navigation.RezeptliBottomBar
 import ch.rezeptli.app.presentation.navigation.TabZiel
+import ch.rezeptli.app.presentation.navigation.openPlanAfterBuild
 import ch.rezeptli.app.presentation.navigation.openRecipesAfterImport
 import ch.rezeptli.app.presentation.navigation.openTab
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +65,29 @@ class TabNavigationTest {
         gehe { openTab(TabZiel.PLAN) }
 
         pruefe(Destinations.PLAN)
+    }
+
+    @Test
+    fun nachDemNeubauAusDenVorliebenFuehrtZurueckNichtImKreis() {
+        zeige()
+        gehe { openTab(TabZiel.VORLIEBEN) }
+        gehe { navigate(Destinations.PLAN_BUILD) }
+
+        gehe { openPlanAfterBuild() }
+
+        pruefe(Destinations.PLAN)
+        assertNull("Unter dem Plan liegt nichts mehr", navigation.previousBackStackEntry)
+    }
+
+    @Test
+    fun nachDerEinrichtungFuehrtDerErsteBauZumPlan() {
+        zeige(start = Destinations.ONBOARDING)
+        gehe { navigate(Destinations.PLAN_BUILD) { popUpTo(Destinations.ONBOARDING) { inclusive = true } } }
+
+        gehe { openPlanAfterBuild() }
+
+        pruefe(Destinations.PLAN)
+        assertNull(navigation.previousBackStackEntry)
     }
 
     @Test

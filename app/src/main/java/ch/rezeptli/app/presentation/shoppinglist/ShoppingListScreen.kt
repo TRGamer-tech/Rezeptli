@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -37,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -148,6 +152,29 @@ fun ShoppingListScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            // Als Fusszeile, nicht im Inhalt: So steht eine Meldung darueber. Sonst lag "Rueckgaengig" genau auf
+            // dem Plus, und wer etwas entfernte und gleich das Naechste eintrug, holte das Entfernte zurueck.
+            if (!uiState.isLoading) {
+                Column(
+                    modifier = Modifier.windowInsetsPadding(
+                        ScaffoldDefaults.contentWindowInsets.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        ),
+                    ),
+                ) {
+                    if (!uiState.isEmpty) HorizontalDivider()
+                    NewItemField(
+                        value = uiState.newItemName,
+                        onValueChange = onNewItemNameChange,
+                        onAdd = onAddItem,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                    )
+                }
+            }
+        },
         topBar = {
             RezeptliTopBar(
                 title = stringResource(R.string.shopping_title),
@@ -207,14 +234,6 @@ fun ShoppingListScreen(
                     title = stringResource(R.string.shopping_empty_title),
                     message = stringResource(R.string.shopping_empty_message),
                     modifier = Modifier.weight(1f),
-                )
-                NewItemField(
-                    value = uiState.newItemName,
-                    onValueChange = onNewItemNameChange,
-                    onAdd = onAddItem,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
                 )
             }
 
@@ -287,16 +306,6 @@ fun ShoppingListScreen(
                         }
                     }
                 }
-
-                HorizontalDivider()
-                NewItemField(
-                    value = uiState.newItemName,
-                    onValueChange = onNewItemNameChange,
-                    onAdd = onAddItem,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                )
             }
         }
     }

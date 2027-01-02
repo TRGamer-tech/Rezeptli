@@ -149,7 +149,11 @@ class WebRecipeRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Der lange Weg: die Verzeichnisse aller durchsuchbaren Quellen.
+     * Der lange Weg: die Verzeichnisse aller durchsuchbaren Quellen, soweit sie fertig zu haben sind.
+     *
+     * Ihre Sitemaps geht die App fuer den Stapel nie durch. Ist unser Index einmal weg, klopften sonst
+     * alle Telefone zugleich bei elf Anbietern an, und jedes lud Dutzende Megabytes - auch noch, wenn
+     * laengst niemand mehr zusah. Dann steht besser da, dass das Verzeichnis nicht zu erreichen ist.
      *
      * Die Quellen werden gleichzeitig gefragt, und eine ausgefallene Quelle laesst die
      * anderen stehen: Ein Stapel aus zehn Quellen statt elf faellt niemandem auf, ein
@@ -161,7 +165,7 @@ class WebRecipeRepositoryImpl @Inject constructor(
         withTimeoutOrNull(LONG_WAY_LIMIT_MS) {
             RecipeSourceCatalog.SEARCHABLE.forEach { source ->
                 launch {
-                    val found = runCatching { searcher.index(source) }.getOrDefault(emptyList())
+                    val found = runCatching { searcher.readyIndex(source) }.getOrDefault(emptyList())
                     if (found.isNotEmpty()) entries[source.id] = found.toDeck(source)
                 }
             }

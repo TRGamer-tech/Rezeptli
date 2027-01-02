@@ -47,7 +47,9 @@ Suche keine hundert Seitenabrufe beim Anbieter, sondern genau einen pro Woche un
 
 Ist nach einer Woche kein neues Verzeichnis zu bekommen, gilt das alte weiter, höchstens einen
 Monat lang: Seine Adressen stimmen fast alle noch, und die Sitemaps einer Quelle durchzugehen
-kostet sie hundert Abrufe. Das ist erst der letzte Ausweg.
+kostet sie hundert Abrufe. Das ist erst der letzte Ausweg, und nur für die Suche. Der
+Wischstapel zeigt stattdessen, dass das Verzeichnis nicht zu erreichen ist: Ist unser Index
+einmal weg, klopften sonst alle Telefone zugleich bei allen Anbietern an.
 
 ### robots.txt wird gelesen und befolgt
 
@@ -78,7 +80,8 @@ so wie es ein Browser täte.
 
 Dieselben Regeln liest der nächtliche Auftrag, der das Verzeichnis baut (`tools/index-bauen.py`).
 Was sie untersagen, kommt nicht hinein. Ist die robots.txt einer Quelle nicht zu erreichen, gilt
-die Quelle an diesem Tag als ausgefallen, und es bleibt bei ihrer letzten Datei.
+die Quelle an diesem Tag als ausgefallen, und es bleibt bei ihrer letzten Datei. Untersagt sie nur
+ein einzelnes Unterverzeichnis, fehlt dieses – abgesagt hat die Quelle damit nicht.
 
 ### Import läuft durch dieselbe Kontrolle wie eingefügter Text
 

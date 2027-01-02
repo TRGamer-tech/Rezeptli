@@ -80,6 +80,7 @@ object PriceCatalog {
         val needed = when {
             // "3 Dosen Kokosmilch" sind drei Packungen - egal, wie viel in einer steckt.
             item.unit.isPack || known.namesPack(pack) -> amount * pack.size
+            item.unit == IngredientUnit.BUND && pack.isBunch -> amount * pack.size
             pack.soldWhole && item.unit.dimension == UnitDimension.COUNT -> amount * pack.size
             pack.isCounted -> piecesOf(amount, item.unit, known, pack)
             else -> gramsOf(amount, item.unit, known)
@@ -94,6 +95,9 @@ object PriceCatalog {
         /** Aus der Naehrwerttabelle: was ein Stueck, ein Bund, ein Loeffel davon wiegt. */
         val food: Food?,
     ) {
+        /** Nur das eine Wort - "gewürfelte Paprika" ist Gemuese. */
+        val isPaprika: Boolean get() = words.singleOrNull() == "paprika"
+
         /**
          * "1 Becher Rahm", "1 Tube Senf": Was der Zutatenparser nicht als Einheit kennt, steht vorn im
          * Namen. Nur beim Glas ist es nicht immer eine Packung - "1 Glas Milch" ist zum Trinken.
@@ -131,6 +135,8 @@ object PriceCatalog {
             item.unit == IngredientUnit.DOSE && !pack.label.startsWith("Dose") -> CAN
             // Ein Teeloeffel Thymian kommt aus dem Glas, ein Bund davon nicht.
             item.unit == IngredientUnit.BUND && pack === SPICE -> HERBS
+            // "2 Paprika" sind Peperoni, "1 TL Paprika" ist Pulver - und "Salz, Pfeffer, Paprika" auch.
+            known.isPaprika && (item.amount == null || item.unit in SPOONFULS) -> SPICE
             else -> pack
         }
     }
@@ -142,7 +148,6 @@ object PriceCatalog {
 
         val one = if (pack.isBunch) known.food?.bunch ?: BUNCH else known.food?.piece
         return when {
-            unit == IngredientUnit.BUND && pack.isBunch -> amount
             one == null -> amount.takeIf { unit.dimension == UnitDimension.COUNT }
             else -> gramsOf(amount, unit, known)?.let { it / one }
         }
@@ -182,6 +187,13 @@ object PriceCatalog {
         "netz",
     )
     private val GLASSES = setOf("glas", "glaeser")
+    private val SPOONFULS = setOf(
+        IngredientUnit.ESSLOEFFEL,
+        IngredientUnit.TEELOEFFEL,
+        IngredientUnit.KAFFEELOEFFEL,
+        IngredientUnit.MESSERSPITZE,
+        IngredientUnit.PRISE,
+    )
 
     private class Rule(
         val pack: PackSpec,
@@ -313,7 +325,9 @@ object PriceCatalog {
         rule(mass("1 kg", 1000.0, 3.2), "zwiebel"),
         rule(mass("250 g", 250.0, 2.6), "schalotte"),
         rule(HERBS, "frühlingszwiebel, bundzwiebel, lauchzwiebel, radieschen"),
-        rule(count("Bund", 1.0, 2.9), "suppengrün, suppengemüse"),
+        // Anders als ein Bund Kraeuter wiegt dieser ein Pfund - "300 g Suppengemüse" sind nicht deren zehn.
+        rule(mass("Bund", 500.0, 2.9), "suppengrün, suppengemüse"),
+        rule(mass("500 g", 500.0, 2.4), "petersilienwurzel, petersilwurzel, peterliwurzel"),
         rule(mass("100 g", 100.0, 1.9), "röstzwiebel"),
         rule(count("Knolle", 1.0, 0.8), "knoblauch, knobli"),
         rule(mass("2.5 kg", 2500.0, 5.1), "kartoffel, härdöpfel, erdäpfel, gschwellti"),
@@ -334,6 +348,11 @@ object PriceCatalog {
         rule(mass("500 g", 500.0, 2.6), "lauch, porree, erbse"),
         rule(mass("250 g", 250.0, 4.2), "kefen, zuckererbse, zuckerschote"),
         rule(count("Stück", 1.0, 2.5), "sellerie, fenchel"),
+        // Gebraucht werden Stangen, gekauft wird die ganze Staude.
+        rule(
+            mass("Staude", 500.0, 2.5),
+            "staudensellerie, stangensellerie, bleichsellerie, selleriestange, stangen sellerie, stange sellerie",
+        ),
         rule(mass("1 kg", 1000.0, 3.9, soldWhole = true), "kürbis, butternuss"),
         rule(mass("250 g", 250.0, 3.2), "champignon, pilz, schwammerl, seitling"),
         rule(mass("250 g", 250.0, 7.9), "eierschwämmli, eierschwamm, pfifferling"),
@@ -350,7 +369,7 @@ object PriceCatalog {
         rule(mass("Glas 360 g", 360.0, 2.2), "apfelmus, apfelkompott"),
         rule(mass("250 g", 250.0, 3.9), "beere"),
         rule(mass("500 g", 500.0, 3.9), "traube, pfirsich, aprikose, zwetschge, pflaume, kirsche"),
-        rule(count("Stück", 1.0, 2.5), "mango, granatapfel"),
+        rule(count("Stück", 1.0, 2.5), "mango, granatapfel, kokosnuss"),
         rule(count("Stück", 1.0, 3.9), "melone, ananas"),
         rule(mass("200 g", 200.0, 2.4), "rosine, sultanine, dattel, cranberry, cranberries"),
         // Teigwaren, Reis, Brot, Backen
@@ -385,6 +404,11 @@ object PriceCatalog {
         rule(mass("400 g", 400.0, 7.9), "hackfleisch, hack, ghackets"),
         rule(mass("400 g", 400.0, 9.6), "poulet, huhn, hühner, hähnchen, pute, truthahn, trute"),
         rule(mass("400 g", 400.0, 12.9), "rind, rinds, rinder, rindfleisch, steak, entrecôte, gulasch, siedfleisch"),
+        // So heisst auch das Ragout vom Wild.
+        rule(
+            mass("400 g", 400.0, 12.9),
+            "wildpfeffer, hirschpfeffer, rehpfeffer, hasenpfeffer, gamspfeffer, gämspfeffer",
+        ),
         rule(
             mass("400 g", 400.0, 8.9),
             "schwein, schweins, fleisch, geschnetzeltes, schnitzel, plätzli, kotelett, braten",
@@ -414,7 +438,7 @@ object PriceCatalog {
         rule(mass("Glas 350 g", 350.0, 2.9), "konfitüre, marmelade, gelee"),
         rule(mass("200 g", 200.0, 2.4), "keks, guetzli, biskuit, löffelbiskuit"),
         rule(mass("200 g", 200.0, 3.5), "chips, nachos"),
-        rule(volume("9 dl", 900.0, 4.9), "glace, speiseeis, vanilleeis"),
+        rule(volume("9 dl", 900.0, 4.9), "glace, speiseeis, vanilleeis, beereis"),
         rule(mass("Packung", 20.0, 1.6), "gelatine, agar agar"),
         rule(count("Stück", 1.0, 2.9), "vanille, vanilleschote, vanillestängel"),
         rule(volume("Flasche 7.5 dl", 750.0, 8.9), "wein, weisswein, rotwein, prosecco"),
@@ -431,9 +455,12 @@ object PriceCatalog {
             SPICE,
             "pfeffer, paprikapulver, curry, currypulver, kreuzkümmel, kümmel, cumin, zimt, zimtstange, oregano, " +
                 "thymian, rosmarin, majoran, lorbeer, muskat, muskatnuss, kurkuma, nelke, kardamom, safran, chili, " +
-                "chilipulver, chiliflocken, ingwerpulver, knoblauchpulver, zwiebelpulver, fenchelsamen, " +
-                "koriandersamen, gemahlener koriander, bohnenkraut, garam masala, gewürz, gewürzmischung, " +
-                "kräuter der provence, italienische kräuter, getrocknete kräuter",
+                "chilipulver, chiliflocken, ingwerpulver, knoblauchpulver, zwiebelpulver, fenchelsamen, edelsüss, " +
+                "rosenscharf, rosenpaprika, räucherpaprika, edelsüsspaprika, paprika pulver, paprika gemahlen, " +
+                "gemahlener paprika, paprika geräuchert, geräucherter paprika, geräuchertes paprika, paprika scharf, " +
+                "paprika süss, wacholder, wacholderbeere, koriandersamen, gemahlener koriander, bohnenkraut, " +
+                "garam masala, gewürz, gewürzmischung, kräuter der provence, italienische kräuter, " +
+                "getrocknete kräuter",
         ),
         rule(
             HERBS,

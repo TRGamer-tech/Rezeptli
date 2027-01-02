@@ -17,8 +17,8 @@ data class SampleEntry(
  * die Ursache der langen ersten Suche, und es schont nebenbei die Server der Anbieter:
  * ein Abruf taeglich fuer alle zusammen statt einer je Installation.
  *
- * Faellt der Index aus, geht die Suche den alten Weg ueber die Sitemaps. Die App
- * bleibt also unabhaengig von ihm.
+ * Faellt der Index aus, geht die Suche den alten Weg ueber die Sitemaps. Der Wischstapel
+ * behilft sich mit dem, was schon auf dem Geraet liegt.
  */
 
 interface PrebuiltIndex {

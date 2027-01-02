@@ -26,6 +26,7 @@ import ch.rezeptli.app.domain.usecase.BuildSwipeDeckUseCase
 import ch.rezeptli.app.domain.usecase.LoadWebRecipeUseCase
 import ch.rezeptli.app.domain.usecase.SaveRecipeResult
 import ch.rezeptli.app.domain.usecase.SaveRecipeUseCase
+import ch.rezeptli.app.domain.usecase.SwipeDeck
 import ch.rezeptli.app.domain.usecase.WebImportOutcome
 import ch.rezeptli.app.presentation.common.isDeviceFailure
 import ch.rezeptli.app.presentation.swipe.CardInfo
@@ -270,16 +271,16 @@ class DeckViewModel @Inject constructor(
             val groesse = target?.let { CuratedDeckBuilder.deckSizeFor(it) } ?: ENDLESS_INITIAL_SIZE
             val deck = ziehen(groesse, rules)
             if (meineRunde != runde) return@launch
-            merken(deck)
+            merken(deck.cards)
 
             // Ein leerer Stapel hat zwei moegliche Gruende, und die Person soll den richtigen
             // erfahren: kein Netz - oder ein Verzeichnis, in dem nichts (mehr) zur Auswahl passt.
-            val leer = deck.isEmpty()
-            val ohneVerzeichnis = leer && !_uiState.value.choice.isOwn && webRepository.deckPool().isEmpty
+            val leer = deck.cards.isEmpty()
+            val ohneVerzeichnis = leer && deck.directoryMissing
             _uiState.update {
                 it.copy(
                     step = if (leer) DeckStep.ANZAHL else DeckStep.WISCHEN,
-                    cards = deck,
+                    cards = deck.cards,
                     loadFailed = ohneVerzeichnis,
                     nothingFits = leer && !ohneVerzeichnis,
                 )
@@ -296,20 +297,20 @@ class DeckViewModel @Inject constructor(
      * liegt bei "haeufig gekocht" wirklich das Haeufigste oben. Gemischt ist halb und halb;
      * gibt eine Seite weniger her, fuellt die andere auf.
      */
-    private suspend fun ziehen(groesse: Int, rules: CardRules): List<DeckEntry> {
+    private suspend fun ziehen(groesse: Int, rules: CardRules): SwipeDeck {
         val choice = _uiState.value.choice
         val eigene = buildOwnDeck(choice, rules, exclude = eigeneGesehen)
-        if (choice.isOwn) return eigene
+        if (choice.isOwn) return SwipeDeck(eigene)
 
         val halb = eigene.size.coerceAtMost(groesse / 2)
-        val neue = buildDeck(
+        val neue = buildDeck.draw(
             size = groesse - halb,
             exclude = gesehen + gespeichert,
             onlyRegion = region,
             rules = rules,
         )
         if (eigene.isEmpty()) return neue
-        return (neue + eigene.take(groesse - neue.size)).shuffled()
+        return SwipeDeck((neue.cards + eigene.take(groesse - neue.cards.size)).shuffled())
     }
 
     private fun merken(karten: List<DeckEntry>) {
@@ -679,7 +680,7 @@ class DeckViewModel @Inject constructor(
         nachschubLaeuft = true
         val meineRunde = runde
         viewModelScope.launch {
-            val nachschub = ziehen(REFILL_SIZE, state.rules)
+            val nachschub = ziehen(REFILL_SIZE, state.rules).cards
             if (meineRunde != runde) return@launch
             merken(nachschub)
             if (nachschub.isNotEmpty()) {
