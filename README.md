@@ -106,8 +106,8 @@ Unter [Releases](https://github.com/TRGamer-tech/Rezeptli/releases) liegt eine A
 zum direkten Herunterladen aufs Handy. Sie ist gebaut wie ein Release, aber mit einem
 öffentlichen Testschlüssel unterschrieben – zum Testen gedacht, nicht zur Weitergabe.
 Veröffentlicht wird immer genau die Datei, mit der vorher ein Rauchtest auf Android 8 und 15
-bestanden hat ([ADR 0017](docs/adr/0017-verteilte-apk.md)). Zusätzlich hängt die CI bei jedem
-Push die APK als Artefakt an den Workflow-Lauf.
+bestanden hat, auch als Update über die vorige ([ADR 0017](docs/adr/0017-verteilte-apk.md)).
+Zusätzlich hängt die CI bei jedem Push die APK als Artefakt an den Workflow-Lauf.
 
 **Updates ohne Neuinstallation:** Ab Version 1.1.0 tragen alle Testbuilds dieselbe
 Unterschrift und eine steigende Build-Nummer. Eine neuere APK lässt sich deshalb einfach
