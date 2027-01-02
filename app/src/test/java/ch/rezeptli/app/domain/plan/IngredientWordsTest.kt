@@ -251,6 +251,8 @@ class IngredientWordsTest {
             "500 g Goldbrassenfilet", "500 g Branzino", "500 g Flunder", "500 g Pollack", "500 g Seewolf",
             "500 g Rochenflügel", "500 g Stör", "500 g Reinanken", "500 g Wallerfilet", "100 g Bückling",
             "4 Anschovis", "1 TL Worcestersauce", "1 TL Worcestershire-Sauce", "1 TL Worchestersauce",
+            "8 Goldbuttfilets", "500 g Glattbutt", "500 g Turbot", "500 g Cabillaud", "500 g Solefilets",
+            "500 g Bodenseefelchen", "4 Äschen", "500 g Lottefilet", "500 g Roter Thun",
         ],
     )
     fun `Fisch ist`(text: String) {
@@ -258,6 +260,14 @@ class IngredientWordsTest {
 
         assertTrue(Dislike.FISCH in traits.dislikes)
         assertEquals(DietClass.FISCH, traits.diet)
+    }
+
+    @Test
+    fun `Sole ist auch die Salzlake, und ein Löffelchen kein Felchen`() {
+        assertEquals(DietClass.VEGAN, line("200 g Oliven in Sole").diet)
+        assertEquals(DietClass.VEGAN, line("1 Löffelchen Salz").diet)
+        assertEquals(DietClass.VEGAN, recipe("Turbo Tomatensugo").diet)
+        assertEquals(DietClass.VEGAN, recipe("Glasierte Auberginen Unagi Art").diet)
     }
 
     @Test
