@@ -30,6 +30,7 @@ class RauchTest {
     fun netzZurueck() {
         telefon.beende()
         telefon.mitNetz()
+        telefon.eigenerBildschirm()
     }
 
     @Test
@@ -48,6 +49,49 @@ class RauchTest {
         telefon.tippe("Rezepte")
         telefon.siehe(TITEL)
 
+        assertEquals("Die App ist abgestuerzt.", "", telefon.abstuerze())
+    }
+
+    /**
+     * Wer die App schon hat, findet nach dem Update alles wieder.
+     *
+     * Zuerst die zuletzt veroeffentlichte APK, darin ein Rezept und etwas auf der Einkaufsliste. Dann kommt
+     * die neue darueber, genau wie auf dem Telefon: mit derselben Unterschrift, und mit einer Datenbank,
+     * die sich beim ersten Start umbauen muss.
+     */
+    @Test
+    fun nachDemUpdateIstAllesNochDa() {
+        assumeTrue("Die bisherige APK liegt nicht bereit", telefon.liegtBereit(BISHER))
+        try {
+            assumeTrue("Die bisherige APK passt nicht auf diesen Emulator", telefon.installiereFrisch(BISHER))
+            telefon.grosserBildschirm()
+            telefon.ohneNetz()
+            telefon.starte()
+            einrichten()
+            telefon.zeigt("Rezepte", Telefon.WARTE_MS)
+            telefon.beende()
+
+            telefon.starte()
+            telefon.tippe("Rezepte")
+            rezeptAnlegen()
+            telefon.beende()
+            telefon.starte()
+            telefon.tippe("Einkauf")
+            telefon.schreibe(POSTEN, 0)
+            telefon.tippe("Auf die Liste setzen")
+            telefon.siehe(POSTEN)
+            telefon.beende()
+        } finally {
+            // Auch wenn es vorher scheitert: Die anderen Tests meinen die neue App.
+            telefon.aktualisiere(NEU)
+        }
+
+        telefon.starte()
+        telefon.tippe("Einkauf")
+        telefon.siehe(POSTEN)
+        telefon.tippe("Rezepte")
+        telefon.siehe(TITEL)
+        kochenMitTimer()
         assertEquals("Die App ist abgestuerzt.", "", telefon.abstuerze())
     }
 
@@ -109,6 +153,9 @@ class RauchTest {
 
     private companion object {
         const val TITEL = "Rauchtest-Suppe"
+        const val POSTEN = "Rauchtest-Salz"
+        const val BISHER = "bisher.apk"
+        const val NEU = "neu.apk"
         const val MEHR_SCHRITTE_ALS_NOETIG = 15
         const val PLAN_MS = 120_000L
     }

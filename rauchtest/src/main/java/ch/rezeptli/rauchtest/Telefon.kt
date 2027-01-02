@@ -30,6 +30,41 @@ internal class Telefon {
         befehl("logcat -b crash -c")
     }
 
+    /** Hat die CI [datei] hingelegt? */
+    fun liegtBereit(datei: String): Boolean = datei in befehl("ls $ABLAGE")
+
+    /**
+     * Installiert die App neu, ohne irgendetwas von vorher. `false`, wenn [datei] fuer einen anderen
+     * Prozessor gebaut ist als den des Emulators.
+     */
+    fun installiereFrisch(datei: String): Boolean {
+        befehl("pm uninstall $PAKET")
+        val antwort = befehl("pm install -g $ABLAGE/$datei").trim()
+        if ("NO_MATCHING_ABIS" in antwort) return false
+        check(antwort.startsWith("Success")) { "$datei: $antwort" }
+        return true
+    }
+
+    /**
+     * Installiert [datei] ueber die App, die schon da ist - wie ein Update auf dem Telefon. Nur die
+     * Baunummer darf hier kleiner sein: Die hoeheren vergibt die CI erst beim Veroeffentlichen.
+     */
+    fun aktualisiere(datei: String) {
+        val antwort = befehl("pm install -r -d -g $ABLAGE/$datei").trim()
+        check(antwort.startsWith("Success")) { "$datei: $antwort" }
+    }
+
+    /** Ein Bildschirm, wie ihn ein heutiges Telefon hat. Der des Emulators ist viel kleiner. */
+    fun grosserBildschirm() {
+        befehl("wm size 1080x2340")
+        befehl("wm density 420")
+    }
+
+    fun eigenerBildschirm() {
+        befehl("wm size reset")
+        befehl("wm density reset")
+    }
+
     /**
      * Schneidet die Verbindung ab: Jede Anfrage geht an einen Stellvertreter, den es nicht gibt.
      *
@@ -151,6 +186,9 @@ internal class Telefon {
 
     companion object {
         const val PAKET = "ch.rezeptli.app.debug"
+
+        /** Dorthin legt die CI die APKs fuer die Probe aufs Update. */
+        const val ABLAGE = "/data/local/tmp"
         const val START = "ch.rezeptli.app.presentation.MainActivity"
         const val START_MS = 30_000L
         const val WARTE_MS = 15_000L

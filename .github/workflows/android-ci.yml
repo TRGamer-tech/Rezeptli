@@ -322,6 +322,15 @@ jobs:
           # Dieselbe APK fuer den Emulator, der einen anderen Prozessor hat als ein Telefon.
           ./gradlew :app:assembleVerteilung :rauchtest:assembleVerteilung -Prezeptli.emulator --console=plain 2>&1 | tee -a /tmp/rauch.log
 
+      - name: Bisherige APK holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Fuer die Probe aufs Update: Ueber sie kommt im Rauchtest die neue. Gibt es noch keine,
+          # entfaellt die Probe.
+          gh release download apk-debug -R "$GITHUB_REPOSITORY" -p '*.apk' -O /tmp/bisher.apk \
+            || echo "Noch keine APK veröffentlicht"
+
       - name: Geprüft wird, was verteilt wird
         run: |
           tools/pruefe-unterschrift.sh /tmp/rezeptli.apk
@@ -344,7 +353,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # Zur Zeile mit der Bash siehe den Job darueber.
-          script: bash -c 'set -o pipefail; ./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator -Pandroid.testInstrumentationRunnerArguments.netz=$NETZ --console=plain 2>&1 | tee -a /tmp/rauch.log'
+          script: bash -c 'set -o pipefail; adb push app/build/outputs/apk/verteilung/app-verteilung.apk /data/local/tmp/neu.apk; if [ -f /tmp/bisher.apk ]; then adb push /tmp/bisher.apk /data/local/tmp/bisher.apk; fi; ./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator -Pandroid.testInstrumentationRunnerArguments.netz=$NETZ --console=plain 2>&1 | tee -a /tmp/rauch.log'
 
       - name: Fehler zusammenfassen
         if: failure()
