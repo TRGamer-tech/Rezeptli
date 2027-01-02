@@ -1,5 +1,6 @@
 package ch.rezeptli.app.presentation.recipeedit
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import ch.rezeptli.app.data.local.PhotoStorage
@@ -21,6 +22,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -222,6 +224,60 @@ class RecipeEditViewModelTest {
         assertEquals(neuesFoto, repository.current(8L)?.photoUri)
         coVerify(exactly = 1) { photoStorage.deletePhoto(altesFoto) }
         coVerify(exactly = 0) { photoStorage.deletePhoto(neuesFoto) }
+    }
+
+    @Test
+    fun `wer speichert, bevor das Foto verkleinert ist, bekommt es trotzdem`() = runTest {
+        val viewModel = createViewModel(mitFoto())
+        advanceUntilIdle()
+
+        coEvery { photoStorage.savePhoto(any()) } coAnswers {
+            delay(3_000)
+            neuesFoto
+        }
+        viewModel.onPhotoSelected(mockk())
+        viewModel.onSave()
+        advanceUntilIdle()
+        viewModel.leave()
+        advanceUntilIdle()
+
+        assertEquals(neuesFoto, repository.current(8L)?.photoUri)
+        coVerify(exactly = 1) { photoStorage.deletePhoto(altesFoto) }
+        coVerify(exactly = 0) { photoStorage.deletePhoto(neuesFoto) }
+    }
+
+    @Test
+    fun `kommt das Foto nie an, wird das Rezept ohne es gespeichert`() = runTest {
+        val viewModel = createViewModel(mitFoto())
+        advanceUntilIdle()
+
+        coEvery { photoStorage.savePhoto(any()) } coAnswers { awaitCancellation() }
+        viewModel.onPhotoSelected(mockk())
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertEquals(altesFoto, repository.current(8L)?.photoUri)
+        coVerify(exactly = 0) { photoStorage.deletePhoto(altesFoto) }
+    }
+
+    @Test
+    fun `wer zweimal waehlt, bekommt das zweite Foto - auch wenn das erste laenger braucht`() = runTest {
+        val viewModel = createViewModel(mitFoto())
+        advanceUntilIdle()
+        val gross = mockk<Uri>()
+        val klein = mockk<Uri>()
+        coEvery { photoStorage.savePhoto(gross) } coAnswers {
+            delay(3_000)
+            "file:///fotos/gross.jpg"
+        }
+        coEvery { photoStorage.savePhoto(klein) } returns neuesFoto
+
+        viewModel.onPhotoSelected(gross)
+        viewModel.onPhotoSelected(klein)
+        advanceUntilIdle()
+
+        assertEquals(neuesFoto, viewModel.uiState.value.form.photoUri)
     }
 
     @Test
