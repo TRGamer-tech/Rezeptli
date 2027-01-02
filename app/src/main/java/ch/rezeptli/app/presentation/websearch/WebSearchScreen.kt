@@ -137,6 +137,15 @@ fun WebSearchScreen(
                 }
             }
 
+            if (uiState.isIncomplete) {
+                Text(
+                    text = stringResource(R.string.websearch_results_partly),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+
             when {
                 // Ohne Netz ist "nichts gefunden" gelogen - gesucht wurde gar nicht.
                 uiState.isUnreachable -> EmptyState(

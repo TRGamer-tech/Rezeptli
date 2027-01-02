@@ -190,6 +190,7 @@
     <string name="websearch_no_results_title">Nichts gefunden</string>
     <string name="websearch_no_results_message">Zu diesem Stichwort gibt es bei den gewählten Quellen kein Rezept. Versuch es mit einem anderen Wort oder wähle weitere Quellen.</string>
     <string name="websearch_no_results_partly">Zu diesem Stichwort gibt es kein Rezept – allerdings haben nicht alle Quellen geantwortet. Versuch es mit einem anderen Wort oder später nochmal.</string>
+    <string name="websearch_results_partly">Nicht alle Quellen haben geantwortet – vielleicht fehlen Treffer.</string>
     <string name="websearch_offline_title">Keine Verbindung</string>
     <string name="websearch_offline_message">Die Verzeichnisse der Quellen liessen sich nicht laden. Prüf dein Internet und versuch es nochmal.</string>
     <string name="websearch_retry">Nochmal versuchen</string>

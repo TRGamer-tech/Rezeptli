@@ -40,6 +40,9 @@ class WebRecipeSearcher @Inject constructor(
     private val prepared = ConcurrentHashMap<String, Prepared>()
     private val preparing = ConcurrentHashMap<String, Mutex>()
 
+    /** Gelesen und aufbereitet wird immer nur ein Verzeichnis - siehe [prepare]. */
+    private val building = Mutex()
+
     /** Steht in [query] ueberhaupt etwas, wonach sich suchen laesst? */
     fun isSearchable(query: String): Boolean = tokenize(query).isNotEmpty()
 
@@ -78,11 +81,24 @@ class WebRecipeSearcher @Inject constructor(
     internal suspend fun titles(source: RecipeSource): TitleIndex {
         prepared[source.id]?.fresh()?.let { return it }
         return preparing.getOrPut(source.id) { Mutex() }.withLock {
-            prepared[source.id]?.fresh() ?: TitleIndex(index(source)).also {
+            prepared[source.id]?.fresh() ?: prepare(source).also {
                 // Ein leeres Verzeichnis heisst, dass gerade nichts zu holen war - das merkt man sich nicht.
                 if (it.size > 0) prepared[source.id] = Prepared(it)
             }
         }
+    }
+
+    /**
+     * Liest ein Verzeichnis und bereitet es auf - eines nach dem andern.
+     *
+     * Hunderttausend Eintraege belegen dabei ein paar Dutzend Megabyte. Alle Quellen zugleich waren einem
+     * kleinen Telefon zu viel, und dann fehlte ausgerechnet die groesste in den Treffern. Geladen wird
+     * dagegen nebeneinander: Auf einen traegen Server soll niemand sonst warten.
+     */
+    private suspend fun prepare(source: RecipeSource): TitleIndex {
+        building.withLock { store.read(source.id)?.let { return TitleIndex(it) } }
+        val loaded = index(source)
+        return building.withLock { TitleIndex(loaded) }
     }
 
     /**

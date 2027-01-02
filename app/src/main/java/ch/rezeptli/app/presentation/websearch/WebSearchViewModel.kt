@@ -45,6 +45,10 @@ data class WebSearchUiState(
     /** Nichts gefunden, aber auch nicht ueberall nachgesehen. */
     val isPartlyUnreachable: Boolean get() = isEmptyResult && unreachableSources > 0 && !isUnreachable
 
+    /** Es gibt Treffer, aber nicht jede Quelle liess sich durchsuchen - das sieht man den Treffern nicht an. */
+    val isIncomplete: Boolean
+        get() = hasSearched && !isSearching && results.isNotEmpty() && unreachableSources > 0
+
     companion object {
         /** Zum Start die drei Quellen mit dem groessten Rezeptbestand. */
         val DEFAULT_SOURCES = setOf("swissmilk", "gutekueche", "bettybossi")

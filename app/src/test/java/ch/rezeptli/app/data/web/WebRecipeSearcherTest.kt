@@ -6,11 +6,14 @@ import ch.rezeptli.app.fake.FakeWebIndexStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -228,6 +231,42 @@ class WebRecipeSearcherTest {
 
         assertEquals(2, results.size)
         assertEquals(gelesen, store.reads)
+    }
+
+    /** Alle zugleich passten nicht in den Speicher eines kleinen Telefons: Dann fehlte still das groesste. */
+    @Test
+    fun `liest und bereitet immer nur ein Verzeichnis auf`() = runTest {
+        var offen = 0
+        var hoechstens = 0
+        val store = object : WebIndexStore by FakeWebIndexStore() {
+            override suspend fun read(sourceId: String): List<SitemapEntry> {
+                offen += 1
+                hoechstens = maxOf(hoechstens, offen)
+                delay(100)
+                offen -= 1
+                return listOf(SitemapEntry("https://a.ch/$sourceId", "Roesti"))
+            }
+        }
+        val searcher = searcher(FakePageFetcher(), store)
+
+        val groessen = RecipeSourceCatalog.SEARCHABLE.map { async { searcher.titles(it).size } }.awaitAll()
+
+        assertEquals(RecipeSourceCatalog.SEARCHABLE.map { 1 }, groessen)
+        assertEquals(1, hoechstens)
+    }
+
+    @Test
+    fun `auf eine traege Quelle warten die anderen dabei nicht`() = runTest {
+        val prebuilt = FakePrebuiltIndex(listOf(SitemapEntry("https://a.ch/1", "Roesti"))).apply {
+            latencyMs = { if (it == source.id) 60_000 else 1_000 }
+        }
+        val searcher = searcher(FakePageFetcher(), prebuilt = prebuilt)
+
+        launch { searcher.titles(source) }
+        delay(1)
+        searcher.titles(RecipeSourceCatalog.BETTY_BOSSI)
+
+        assertEquals(1_001, currentTime)
     }
 
     @Test
