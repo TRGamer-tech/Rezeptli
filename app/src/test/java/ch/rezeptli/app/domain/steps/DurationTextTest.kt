@@ -38,6 +38,8 @@ class DurationTextTest {
         "10/12 Minuten kochen, 12",
         "20/25 min à 180°, 25",
         "1/2 Minute ziehen lassen, 1",
+        "1/2 Min. ziehen lassen, 1",
+        "2/3 Minuten anbraten, 3",
         "2-3 Stunden kühl stellen, 180",
         "Im 180 °C heissen Ofen ca. 45 Min. backen, 45",
         "'20 Minuten backen, dann 5 Minuten ruhen lassen', 20",
