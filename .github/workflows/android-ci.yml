@@ -207,6 +207,11 @@ jobs:
           # Die Tastatur etwa liess sich nur hier ueber einem Eingabefeld nachstellen.
           - api: 35
             zusatz: ' (Android 15)'
+          # Die Mitte zwischen der aeltesten unterstuetzten Version und heute. Android 11 und 12
+          # bringen einen eigenen Packer mit, der eine Sicherung mit Fotos stillschweigend zerstoert
+          # haette - auf 8, 14 und 15 war nichts davon zu sehen.
+          - api: 30
+            zusatz: ' (Android 11)'
 
     steps:
       - name: Checkout
