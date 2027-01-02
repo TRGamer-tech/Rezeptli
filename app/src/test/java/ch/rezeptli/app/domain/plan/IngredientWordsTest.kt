@@ -697,6 +697,53 @@ class IngredientWordsTest {
         assertEquals(setOf(Dislike.RIND, Dislike.SCHWEIN), line("400 g Gehacktes").dislikes)
     }
 
+    // ------------------------------------------------------------------ Franzoesisch und Italienisch
+
+    @Test
+    fun `ein nicht uebersetztes Rezept gilt nicht als frei von allem`() {
+        listOf(
+            "100 g de noix",
+            "50 g de noisettes",
+            "noix de cajou",
+            "100 g d'amandes",
+            "50 g di noci",
+            "80 g mandorle",
+        ).forEach { assertTrue(Intolerance.NUESSE in line(it).allergens, it) }
+        listOf("20 cl de lait", "50 g de beurre", "2 yaourts", "1 l di latte", "100 g di burro", "2 dl di panna")
+            .forEach { assertTrue(Intolerance.LAKTOSE in line(it).allergens, it) }
+        listOf("3 œufs", "2 uova", "3 tuorli").forEach { assertTrue(Intolerance.EIER in line(it).allergens, it) }
+        listOf("250 g de farine", "400 g de pâtes", "200 g di farina 00", "100 g di pangrattato", "farine de blé")
+            .forEach { assertTrue(Intolerance.GLUTEN in line(it).allergens, it) }
+        listOf("500 g de moules", "300 g di gamberi")
+            .forEach { assertTrue(Intolerance.MEERESFRUECHTE in line(it).allergens, it) }
+        listOf("4 tranches de saumon", "400 g di merluzzo").forEach { assertEquals(DietClass.FISCH, line(it).diet, it) }
+        listOf("500 g de viande hachée", "1 magret de canard", "300 g di manzo", "4 côtes de porc", "500 g di carne")
+            .forEach { assertEquals(DietClass.FLEISCH, line(it).diet, it) }
+    }
+
+    @Test
+    fun `Muskatnuss, Kokosmilch und Reismehl sind auch dort keine Nuss, keine Milch und kein Gluten`() {
+        listOf(
+            "1 pincée de noix de muscade",
+            "100 g de noix de coco",
+            "20 cl de lait de coco",
+            "200 g de farine de riz",
+            "noce moscata",
+            "200 ml di latte di cocco",
+            "150 g di farina di riso",
+            "200 g di grano saraceno",
+        ).forEach {
+            assertEquals(emptySet<Intolerance>(), line(it).allergens, it)
+            assertEquals(DietClass.VEGAN, line(it).diet, it)
+        }
+        assertEquals(DietClass.VEGAN, recipe("Chili sin Carne").diet)
+        assertEquals(DietClass.FLEISCH, recipe("Chili con Carne").diet)
+        // Rillettes gibt es auch aus Forellen.
+        assertEquals(DietClass.FISCH, recipe("Forellen-Rillettes").diet)
+        assertEquals(DietClass.FLEISCH, line("150 g de rillettes").diet)
+        assertFalse(Intolerance.GLUTEN in recipe("Fond de Gibier").allergens)
+    }
+
     // ------------------------------------------------------------------ an echten Seiten gefunden
 
     @Test
