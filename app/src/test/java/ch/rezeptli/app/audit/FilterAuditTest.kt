@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -74,7 +75,9 @@ class FilterAuditTest {
                 val web: PageFetcher = RecipeWebClient({ client }, RobotsParser(), Dispatchers.IO, uhr)
                 val deutsch = RecipeSourceCatalog.SEARCHABLE.filter { it.country.region == LanguageRegion.DEUTSCH }
                 run(entries.orEmpty(), deutsch, pagesPerSource = pagesPerSource()) { url, source ->
-                    runCatching { web.fetch(url, source).text }.getOrNull()
+                    runCatching { web.fetch(url, source).text }
+                        .onFailure { refusals.getOrPut(source.id) { ConcurrentHashMap() }.merge("$it", 1, Int::plus) }
+                        .getOrNull()
                 }
             }
         }
@@ -84,6 +87,9 @@ class FilterAuditTest {
         datei.writeText(out.toString())
         println(out)
     }
+
+    /** Warum eine Quelle ihre Seiten nicht herausgab, und wie oft - damit "nicht geladen" kein Raetsel bleibt. */
+    private val refusals = ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>()
 
     private fun pagesPerSource(): Int = System.getenv("REZEPTLI_AUDIT_SEITEN")?.toIntOrNull() ?: DEFAULT_PAGES
 
@@ -221,6 +227,7 @@ class FilterAuditTest {
         line("Quelle: versucht / gelesen / nicht geladen / kein Rezept / keine Zutaten")
         stats.forEach { (id, z) ->
             line("  $id: ${z[TRIED]} / ${z[READ]} / ${z[FAILED]} / ${z[NO_RECIPE]} / ${z[NO_INGREDIENTS]}")
+            refusals[id]?.forEach { (reason, count) -> line("    $count mal: ${reason.take(LINE_LIMIT)}") }
         }
         line("Gelesen: ${loaded.size} Seiten")
         if (unreadable.isNotEmpty()) {
