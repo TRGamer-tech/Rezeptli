@@ -82,6 +82,11 @@ class RecipeImportViewModel @Inject constructor(
             if (value == null) savedOriginal.clear() else savedOriginal.store(value)
         }
 
+    /** Das korrigierte Formular und der Text dazu, seit jemand von dort zum Text zurueckging. */
+    private var putAside: PutAside? = null
+
+    private class PutAside(val text: String, val form: RecipeFormState, val loadedForm: RecipeFormState?)
+
     private val _uiState = MutableStateFlow(RecipeImportUiState())
     val uiState: StateFlow<RecipeImportUiState> = _uiState.asStateFlow()
 
@@ -121,6 +126,7 @@ class RecipeImportViewModel @Inject constructor(
     fun onClearText() {
         loading?.cancel()
         loadedForm = null
+        putAside = null
         _uiState.update { RecipeImportUiState() }
     }
 
@@ -129,9 +135,18 @@ class RecipeImportViewModel @Inject constructor(
      *
      * Das Ergebnis wird in beiden Faellen nur angezeigt, nie direkt gespeichert: Erst
      * die Bestaetigung der Nutzerin legt das Rezept an.
+     *
+     * Ging sie vom Vorschlag zum Text zurueck und hat ihn nicht veraendert, steht der Vorschlag
+     * wieder da, wie sie ihn verlassen hat. Neu ausgewertet waeren ihre Korrekturen weg.
      */
     fun onAnalyse() {
-        _uiState.value.link?.let(::loadFromUrl) ?: onParse()
+        val kept = putAside?.takeIf { it.text == _uiState.value.rawText }
+        if (kept != null) {
+            loadedForm = kept.loadedForm
+            _uiState.update { it.copy(form = kept.form, nothingFound = false) }
+        } else {
+            _uiState.value.link?.let(::loadFromUrl) ?: onParse()
+        }
     }
 
     private fun loadFromUrl(url: String) {
@@ -169,6 +184,8 @@ class RecipeImportViewModel @Inject constructor(
     }
 
     fun onBackToText() {
+        val state = _uiState.value
+        putAside = state.form?.let { PutAside(state.rawText, it, loadedForm) }
         _uiState.update { it.copy(form = null, webError = null) }
     }
 
