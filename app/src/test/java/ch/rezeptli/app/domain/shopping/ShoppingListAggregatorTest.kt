@@ -230,6 +230,19 @@ class ShoppingListAggregatorTest {
     }
 
     @Test
+    fun `ist das Geplante schon gekauft oder weggenommen, steht neu Gebrauchtes wieder offen da`() {
+        val geplant = ShoppingItem(id = 4L, name = "Petersilie", matchKey = "petersilie", fromPlan = true)
+        val dazu = ShoppingItem(name = "Petersilie", matchKey = "petersilie")
+
+        listOf(geplant.copy(isChecked = true), geplant.copy(isChecked = true, isRemoved = true)).forEach { erledigt ->
+            assertEquals(
+                setOf(erledigt, dazu),
+                aggregator.merge(listOf(erledigt), listOf(dazu)).toSet(),
+            )
+        }
+    }
+
+    @Test
     fun `haengt unbekannte Posten einfach an`() {
         val existing = aggregator.aggregate(listOf(recipe("A", ingredient("Butter", 100.0, IngredientUnit.GRAMM))))
         val additions = aggregator.aggregate(listOf(recipe("B", ingredient("Mehl", 500.0, IngredientUnit.GRAMM))))
