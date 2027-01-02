@@ -126,6 +126,7 @@ fun WebSearchScreen(
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 uiState.sources.forEach { source ->

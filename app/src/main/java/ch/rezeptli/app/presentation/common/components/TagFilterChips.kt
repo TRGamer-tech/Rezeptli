@@ -41,7 +41,10 @@ fun TagFilterChips(
     val shortlist = TagShortlist.of(byUse = tags, selected = selected, expanded = expanded)
 
     Column(modifier = modifier) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             shortlist.visible.forEach { tag ->
                 RezeptliFilterChip(
                     selected = tag in selected,

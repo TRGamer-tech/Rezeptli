@@ -33,6 +33,8 @@ import ch.rezeptli.app.R
 import ch.rezeptli.app.presentation.common.components.IconMotion
 import ch.rezeptli.app.presentation.common.components.MotionIcon
 import ch.rezeptli.app.presentation.common.components.popOnChange
+import ch.rezeptli.app.presentation.common.components.shrinkToFit
+import ch.rezeptli.app.presentation.common.components.widestOf
 
 /**
  * Die fuenf Orte, die immer erreichbar sind.
@@ -150,6 +152,8 @@ fun RezeptliBottomBar(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val aktuell = backStackEntry?.destination?.route
     val offenVorgelesen = pluralStringResource(R.plurals.shopping_open_badge, openShoppingItems, openShoppingItems)
+    val stil = MaterialTheme.typography.labelMedium
+    val breitestes = widestOf(TabZiel.entries.map { stringResource(it.labelRes) }, stil)
 
     NavigationBar(
         modifier = modifier,
@@ -184,12 +188,15 @@ fun RezeptliBottomBar(
                     }
                 },
                 label = {
-                    // Eine Zeile, immer: Ein umbrechendes Etikett schiebt die ganze Leiste hoeher.
+                    // Eine Zeile, immer: Ein umbrechendes Etikett schiebt die ganze Leiste hoeher. Mit grosser
+                    // Schrift stand dann aber "Vorlieb" und "Einkau" da. Nun werden alle fuenf gleich viel kleiner,
+                    // bis auch das laengste passt.
                     Text(
                         text = stringResource(ziel.labelRes),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = stil,
                         maxLines = 1,
                         softWrap = false,
+                        modifier = Modifier.shrinkToFit(breitestes, LABEL_SHARE),
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
@@ -203,6 +210,9 @@ fun RezeptliBottomBar(
         }
     }
 }
+
+/** Ein Hauch Luft, damit die Nachbarn nicht aneinanderstossen. */
+private const val LABEL_SHARE = 0.96f
 
 /** Mehr Stellen passen nicht in den Punkt am Symbol - und ab hier ist es ohnehin "viel". */
 private const val MAX_BADGE = 99

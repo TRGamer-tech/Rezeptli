@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import ch.rezeptli.app.R
 import ch.rezeptli.app.domain.model.RecipeSummary
 import ch.rezeptli.app.presentation.common.components.RecipeImage
+import ch.rezeptli.app.presentation.common.components.WholeWordText
 import ch.rezeptli.app.presentation.common.theme.MotionScheme
 import ch.rezeptli.app.presentation.common.theme.RezeptliTheme
 import ch.rezeptli.app.presentation.common.theme.Tokens
@@ -381,7 +382,7 @@ private fun SwipeCardContent(
                 .padding(horizontal = 22.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
+            WholeWordText(
                 text = card.title,
                 // Titel aus Verzeichnissen sind oft lang - so passen sie in drei Zeilen.
                 style = MaterialTheme.typography.headlineSmall,

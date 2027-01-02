@@ -90,6 +90,7 @@ import ch.rezeptli.app.presentation.common.components.BouncyFilledIconButton
 import ch.rezeptli.app.presentation.common.components.ChoiceChipGroup
 import ch.rezeptli.app.presentation.common.components.IconMotion
 import ch.rezeptli.app.presentation.common.components.MotionIcon
+import ch.rezeptli.app.presentation.common.components.WholeWordText
 import ch.rezeptli.app.presentation.common.components.popOnChange
 import ch.rezeptli.app.presentation.common.components.pressScale
 import ch.rezeptli.app.presentation.common.formatMoney
@@ -250,10 +251,9 @@ fun StoreGrid(
                             .weight(1f)
                             .aspectRatio(1.9f),
                     ) {
-                        Text(
+                        WholeWordText(
                             text = chain.label,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )
@@ -344,13 +344,14 @@ fun PersonStepper(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Text(
+            WholeWordText(
                 text = if (persons == 1) {
                     stringResource(R.string.setup_personen_eine)
                 } else {
                     stringResource(R.string.setup_personen_anzahl, persons)
                 },
                 style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -409,10 +410,11 @@ fun MealSlotPicker(
                         .weight(1f)
                         .heightIn(min = 64.dp),
                 ) {
-                    Text(
+                    WholeWordText(
                         text = slot.label,
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }
@@ -558,10 +560,11 @@ fun DietPicker(
                             .weight(1f)
                             .heightIn(min = 72.dp),
                     ) {
-                        Text(
+                        WholeWordText(
                             text = diet?.label() ?: stringResource(R.string.setup_ernaehrung_keine),
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
                 }
@@ -581,7 +584,7 @@ fun DietPicker(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
+                WholeWordText(
                     text = Diet.KOHLENHYDRATARM.label(),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
@@ -719,7 +722,7 @@ fun AppliancePicker(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(text = appliance.emoji(), style = MaterialTheme.typography.headlineMedium)
-                            Text(
+                            WholeWordText(
                                 text = appliance.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = TextAlign.Center,
@@ -785,7 +788,7 @@ fun ThemePicker(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
-                            Text(
+                            WholeWordText(
                                 text = choice.label(),
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center,

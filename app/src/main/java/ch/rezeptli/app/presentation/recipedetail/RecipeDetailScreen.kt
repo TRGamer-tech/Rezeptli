@@ -77,6 +77,7 @@ import ch.rezeptli.app.presentation.common.components.RemoveRecipeDialog
 import ch.rezeptli.app.presentation.common.components.RezeptliLoader
 import ch.rezeptli.app.presentation.common.components.RezeptliTopBar
 import ch.rezeptli.app.presentation.common.components.SectionCard
+import ch.rezeptli.app.presentation.common.components.WholeWordText
 import ch.rezeptli.app.presentation.common.components.entrance
 import ch.rezeptli.app.presentation.common.components.pressScale
 import ch.rezeptli.app.presentation.common.components.rememberEntranceState
@@ -364,7 +365,7 @@ private fun RecipeDetailContent(
         }
 
         item(key = "titel") {
-            Text(
+            WholeWordText(
                 text = recipe.title,
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier
