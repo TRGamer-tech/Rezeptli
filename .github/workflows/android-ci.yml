@@ -257,7 +257,9 @@ jobs:
           # --no-build-cache: Room schreibt das Schema waehrend der Kompilierung. Kommt die
           # Kompilierung aus dem Cache, wird nichts geschrieben, und der Migrationstest
           # findet seine Schema-Datei nicht (so geschehen bei 5.json).
-          script: bash -c 'set -o pipefail; ./gradlew connectedDebugAndroidTest --no-build-cache --console=plain 2>&1 | tee /tmp/ui.log'
+          # hide_error_dialogs: Haengt auf dem Emulator die Tastatur, legt Android "reagiert nicht"
+          # ueber alles. Kein Test danach bekam noch den Fokus, und zehn scheiterten fuer einen.
+          script: bash -c 'set -o pipefail; adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest --no-build-cache --console=plain 2>&1 | tee /tmp/ui.log'
 
       - name: Fehler zusammenfassen
         if: failure()
@@ -353,7 +355,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # Zur Zeile mit der Bash siehe den Job darueber.
-          script: bash -c 'set -o pipefail; adb push app/build/outputs/apk/verteilung/app-verteilung.apk /data/local/tmp/neu.apk; if [ -f /tmp/bisher.apk ]; then adb push /tmp/bisher.apk /data/local/tmp/bisher.apk; fi; ./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator -Pandroid.testInstrumentationRunnerArguments.netz=$NETZ --console=plain 2>&1 | tee -a /tmp/rauch.log'
+          script: bash -c 'set -o pipefail; adb shell settings put global hide_error_dialogs 1; adb push app/build/outputs/apk/verteilung/app-verteilung.apk /data/local/tmp/neu.apk; if [ -f /tmp/bisher.apk ]; then adb push /tmp/bisher.apk /data/local/tmp/bisher.apk; fi; ./gradlew :rauchtest:connectedVerteilungAndroidTest -Prezeptli.emulator -Pandroid.testInstrumentationRunnerArguments.netz=$NETZ --console=plain 2>&1 | tee -a /tmp/rauch.log'
 
       - name: Fehler zusammenfassen
         if: failure()
