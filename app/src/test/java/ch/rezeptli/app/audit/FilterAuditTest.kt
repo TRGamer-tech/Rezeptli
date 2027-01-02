@@ -156,7 +156,8 @@ class FilterAuditTest {
         fetch: suspend (String, RecipeSource) -> String?,
     ) {
         section("SEITEN")
-        val random = Random(SEED)
+        // Jeder Lauf zieht andere Seiten: Was auf denselben zu sehen war, ist beim zweiten Mal keine Neuigkeit.
+        val random = Random(System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: SEED)
         val pilzTitel = SUSPECTS.getValue(Dislike.PILZE)
         val stats = mutableMapOf<String, IntArray>()
         val unreadable = Collections.synchronizedList(mutableListOf<String>())
@@ -316,9 +317,9 @@ class FilterAuditTest {
         titleOnly.forEach { line("  $it") }
         line("\n-- Zutatenwoerter, die nichts ausloesen (Wort Seiten)")
         line(
+            // Alle, auch die seltenen: Gerade unter ihnen steckt, was die Listen noch nicht kennen.
             neutral.entries
                 .sortedByDescending { it.value }
-                .take(TOP_NEUTRAL)
                 .joinToString(", ") { "${it.key} ${it.value}" },
         )
     }
@@ -446,7 +447,6 @@ class FilterAuditTest {
         const val PAGE_TIMEOUT_MS = 25_000L
         const val TOP_TRIGGERS = 45
         const val TOP_SUSPECTS = 40
-        const val TOP_NEUTRAL = 450
         const val TITLE_ONLY_LIMIT = 40
         const val LINE_LIMIT = 400
         const val EXAMPLE_LIMIT = 60
