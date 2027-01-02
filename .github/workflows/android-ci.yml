@@ -367,6 +367,15 @@ jobs:
           PY
           grep -E "^e: |^ERROR|Missing class|FAILED" /tmp/rauch.log | head -30 || true
 
+      - name: Sagen, wenn das Update nicht geprüft wurde
+        if: success()
+        run: |
+          # Die verteilte APK gibt es nur fuer Telefone. Nicht jeder Emulator kann sie ausfuehren, und
+          # dann entfaellt die Probe - aber nicht, ohne dass es jemand erfaehrt.
+          if grep -q "nachDemUpdateIstAllesNochDa.*SKIPPED" /tmp/rauch.log; then
+            echo "::warning::Android ${{ matrix.android }}: Das Update über die bisherige APK wurde nicht geprüft."
+          fi
+
       - name: APK hochladen
         # Nur einmal, und nur aus dem Lauf, der mit ihr bestanden hat.
         if: matrix.api == 35
