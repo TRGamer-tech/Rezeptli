@@ -97,7 +97,9 @@ Schon der erste Tausch holte vierzig Seiten für eine einzige Mahlzeit.
   liegt als Datei im Cache (`PlanStockFile`), höchstens 160 Rezepte und sieben Tage lang. Android
   darf ihn löschen; dann dauert es einmal länger.
 - **Aufhören, sobald es reicht.** Seiten zählen, wie sie eintreffen. Nach zwanzig Sekunden genügt
-  eine volle Woche, und eine Seite, die zwölf Sekunden lang nicht kommt, wird aufgegeben.
+  eine volle Woche, nach dreissig, was da ist: Wer sehr streng auswählt, bekommt sie auch nach
+  der letzten Seite nicht voll. Eine Seite, die zwölf Sekunden lang nicht kommt, wird aufgegeben.
+- **Nichts war umsonst.** Wer vorher weggeht, findet das Geladene beim nächsten Mal im Vorrat.
 - **Niemand hält die anderen auf.** Zwölf Abrufe zugleich, höchstens zwei je Quelle – wie beim
   Prüfen neuer Karten. Wer nicht antwortet, blockiert nur seine eigenen Seiten.
 

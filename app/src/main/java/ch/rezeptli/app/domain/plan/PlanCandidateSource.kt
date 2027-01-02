@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
@@ -57,6 +58,7 @@ class FreshNeed(
  *   Neustart ([PlanStock]). Geladen wird nur, was daran fehlt.
  * - **Nicht auf alle warten.** Die Seiten zaehlen, wie sie eintreffen, und sobald genug beisammen
  *   ist, hoert das Laden auf. Frueher wartete jeder Plan auf die langsamste von vierzig Seiten.
+ *   Spaetestens nach einer halben Minute geht es mit dem weiter, was da ist.
  * - **Niemand haelt die anderen auf.** Je Anbieter laufen hoechstens zwei Abrufe zugleich. Das schont
  *   die Seiten, und wer nicht antwortet, blockiert nur seine eigenen.
  *
@@ -144,20 +146,29 @@ class PlanCandidateSource @Inject constructor(
         if (entries.isEmpty()) return emptyList()
 
         val loaded = mutableListOf<PlanCandidate>()
-        coroutineScope {
-            val pages = pagesOf(entries)
-            withTimeoutOrNull(PATIENCE_MS) { pages.receiveInto(loaded) { loaded.count(need.isUnused) >= missing } }
-            // Nach dieser Zeit genuegt, was die Woche fuellt. Kam bis dahin gar nichts, kommt auch nichts mehr.
-            if (loaded.isNotEmpty()) pages.receiveInto(loaded) { need.suffices(ready + loaded) }
-            coroutineContext.cancelChildren()
-        }
-        if (loaded.isNotEmpty()) {
-            val all = stock.updateAndGet { before ->
-                (before.orEmpty() + loaded).distinctBy { it.key }.takeLast(MAX_STOCK)
+        try {
+            coroutineScope {
+                val pages = pagesOf(entries)
+                withTimeoutOrNull(PATIENCE_MS) { pages.receiveInto(loaded) { loaded.count(need.isUnused) >= missing } }
+                // Nach dieser Zeit genuegt, was die Woche fuellt. Kam bis dahin gar nichts, kommt auch nichts mehr.
+                // Und passt fast nichts, wird die Woche nie voll - dann ist bald darauf ganz Schluss.
+                if (loaded.isNotEmpty()) {
+                    withTimeoutOrNull(LAST_CALL_MS) { pages.receiveInto(loaded) { need.suffices(ready + loaded) } }
+                }
+                coroutineContext.cancelChildren()
             }
-            store.write(all.orEmpty().map { it.recipe })
+        } finally {
+            // Auch wer vorher weggeht, hat auf diese Seiten gewartet.
+            keep(loaded)
         }
         return loaded
+    }
+
+    /** Legt das Geladene in den Vorrat - im Speicher sofort, auf der Platte auch dann noch, wenn niemand mehr wartet. */
+    private suspend fun keep(loaded: List<PlanCandidate>) {
+        if (loaded.isEmpty()) return
+        val all = stock.updateAndGet { before -> (before.orEmpty() + loaded).distinctBy { it.key }.takeLast(MAX_STOCK) }
+        withContext(NonCancellable) { store.write(all.orEmpty().map { it.recipe }) }
     }
 
     /** Liest die Seiten nebeneinander und liefert die Rezepte, wie sie eintreffen. */
@@ -217,5 +228,8 @@ class PlanCandidateSource @Inject constructor(
 
         /** So lange wird auf genug Auswahl gewartet. Danach genuegt eine volle Woche. */
         const val PATIENCE_MS = 20_000L
+
+        /** Und so lange noch auf die volle Woche. */
+        const val LAST_CALL_MS = 10_000L
     }
 }
