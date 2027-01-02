@@ -145,15 +145,9 @@ fun RezeptliNavHost(
             }
 
             screen(Destinations.PLAN_BUILD) {
-                val toPlan: () -> Unit = {
-                    navController.navigate(Destinations.PLAN) {
-                        popUpTo(Destinations.PLAN_BUILD) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
                 PlanBuildRoute(
-                    onBuilt = toPlan,
-                    onSkip = toPlan,
+                    onBuilt = { navController.openPlanAfterBuild() },
+                    onSkip = { navController.openPlanAfterBuild() },
                     onEditPreferences = {
                         navController.navigate(Destinations.PREFERENCES) {
                             popUpTo(Destinations.PLAN_BUILD) { inclusive = true }

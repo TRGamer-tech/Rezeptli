@@ -122,6 +122,21 @@ fun NavHostController.openRecipesAfterImport() {
 }
 
 /**
+ * Fuehrt nach dem Bauen zum Plan.
+ *
+ * Liegt er schon weiter unten - gebaut wurde von dort oder aus den Vorlieben -, geht es zu ihm
+ * zurueck. Frueher kam ein zweiter obendrauf: "Zurueck" fuehrte vom Plan zu den Vorlieben und von
+ * dort wieder zum Plan.
+ */
+fun NavHostController.openPlanAfterBuild() {
+    if (popBackStack(Destinations.PLAN, inclusive = false)) return
+    navigate(Destinations.PLAN) {
+        popUpTo(Destinations.PLAN_BUILD) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+/**
  * [openShoppingItems] steht als Zahl am Einkaufswagen - so sieht man von ueberall, ob noch
  * etwas zu besorgen ist. Vorgelesen wird sie als Zustand des Tabs: Was am Symbol haengt, laesst
  * Material weg, sobald ein Tab beschriftet ist.
